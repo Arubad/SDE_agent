@@ -25,6 +25,7 @@ from backend.core.llm import LLMUnavailable, haiku_json
 from backend.core.redact import redact
 from backend.core.trace import current_trace
 from backend.tutor.db import session_scope
+from backend.tutor.exports import notes
 from backend.tutor.jobs.queue import PermanentError, RetryableError
 from backend.tutor.learner import store
 from backend.tutor.models import Roadmap, TutorSession
@@ -274,6 +275,7 @@ def curate_session(ctx, job) -> dict:
         _resolve_weak_spots(ctx, reply, mastery_log, slug)
     covered, changes = session_coverage(state, {sk["id"] for sk in store.skills(spec)} if spec else set())
     _commit(ctx, sid, title, summary, keep_raw, covered, changes)
+    notes.export_quietly(ctx.engine, ctx.settings, slug)  # a notes folder problem never fails the curation
     if not keep_raw:
         _delete_thread(url, str(sid))
     return done(facts=n_written, updated=n_updated, skipped=n_skipped)

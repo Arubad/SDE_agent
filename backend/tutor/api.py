@@ -190,6 +190,7 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
             yield
 
     app = FastAPI(title="Roadmap Tutor", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.settings = settings  # the notes routes read notes_dir and notes_export
 
     @app.exception_handler(OperationalError)
     async def _db_unavailable(request: Request, exc: OperationalError):

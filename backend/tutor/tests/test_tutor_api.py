@@ -41,7 +41,7 @@ def _clean(engine):
 
 
 def _app(engine, tmp_path, **kw):
-    settings = Settings(web_dist=tmp_path / "no-dist", **kw.pop("settings", {}))
+    settings = Settings(web_dist=tmp_path / "no-dist", **{"notes_dir": tmp_path / "notes", **kw.pop("settings", {})})
     return create_app(settings, engine=engine, **kw)
 
 
@@ -111,7 +111,8 @@ def test_tutor_routes_503_without_checkpointer(engine, tmp_path, monkeypatch):
                   c.get(f"/api/sessions/{uuid.uuid4()}"), _turn(c, str(uuid.uuid4()), {"action": "start"}),
                   c.post(f"/api/sessions/{uuid.uuid4()}/end"), c.get("/api/roadmaps/rm/skills"),
                   c.get("/api/roadmaps/rm/study-settings"), c.put("/api/roadmaps/rm/study-settings", json={}),
-                  c.get("/api/roadmaps/rm/plan")):
+                  c.get("/api/roadmaps/rm/plan"), c.get("/api/roadmaps/rm/plan.ics"),
+                  c.post("/api/roadmaps/rm/notes"), c.get("/api/roadmaps/rm/notes.zip")):
             assert r.status_code == 503 and r.json() == {"error": "Database unavailable"}
 
 

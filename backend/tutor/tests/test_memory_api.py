@@ -33,7 +33,7 @@ def _clean(engine):
 
 @pytest.fixture
 def client(engine, tmp_path):
-    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash"), engine=engine)
+    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash", notes_dir=tmp_path / "notes"), engine=engine)
     with local_client(app) as c:
         yield c
 
@@ -41,14 +41,14 @@ def client(engine, tmp_path):
 @pytest.fixture
 def lenient_client(engine, tmp_path):
     """Answers 500 to an unhandled error instead of raising it into the test."""
-    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash"), engine=engine)
+    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash", notes_dir=tmp_path / "notes"), engine=engine)
     with local_client(app, raise_server_exceptions=False) as c:
         yield c
 
 
 @pytest.fixture
 def no_saver_client(engine, tmp_path):
-    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash"), engine=engine)
+    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash", notes_dir=tmp_path / "notes"), engine=engine)
     with local_client(app) as c:
         c.app.state.saver = None
         yield c
@@ -387,3 +387,44 @@ def test_sweep_cleans_a_partial_revoke(engine, db_url):
     with session_scope(engine) as s:
         assert s.query(LearnerFact).count() == 0
         assert s.get(TutorSession, uuid.UUID(kept)).raw_kept is False
+
+
+# --- notes folder -----------------------------------------------------------------------------------------
+
+def _curated(engine, rm_id, title):
+    return _session(engine, rm_id, title=title, summary="s", curated_at=datetime.now(timezone.utc),
+                    skills=["cache-basics"], mastery_changes=[{"skill_id": "cache-basics", "before": 0.1, "after": 0.4}])
+
+
+def test_delete_session_rebuilds_the_notes(client, engine, db_url, tmp_path):
+    rm = _roadmap(engine)
+    keep, gone = _curated(engine, rm, "Keep me"), _curated(engine, rm, "Delete me")
+    assert client.post("/api/roadmaps/rm/notes").json()["written"] >= 4
+    folder = tmp_path / "notes" / "rm" / "sessions"
+    assert len(list(folder.glob("*.md"))) == 2
+    _seed(db_url, gone, [{"role": "user", "content": "hi"}])
+    assert client.delete(f"/api/sessions/{gone}").status_code == 204
+    assert [p.name[11:] for p in folder.glob("*.md")] == ["Keep me.md"]
+    assert keep
+
+
+def test_reset_progress_rebuilds_the_notes(client, engine, tmp_path):
+    rm = _roadmap(engine)
+    with session_scope(engine) as s:
+        s.add(SkillProgress(roadmap_id=rm, skill_id="cache-basics", mastery=0.8))
+    client.post("/api/roadmaps/rm/notes")
+    note = tmp_path / "notes" / "rm" / "skills" / "CACHE-BASICS.md"
+    assert "Mastery: 80%" in note.read_text()
+    assert client.delete("/api/roadmaps/rm/progress/cache-basics").status_code == 204
+    assert "Mastery: 0%" in note.read_text()
+
+
+def test_a_notes_failure_does_not_fail_the_delete(engine, tmp_path):
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash", notes_dir=blocker), engine=engine)
+    rm = _roadmap(engine)
+    with local_client(app) as c:
+        assert c.delete("/api/roadmaps/rm/progress/cache-basics").status_code == 204
+        sid = _session(engine, rm)
+        assert c.delete(f"/api/sessions/{sid}").status_code == 204

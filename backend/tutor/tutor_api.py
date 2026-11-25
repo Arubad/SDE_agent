@@ -25,7 +25,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 
 from backend.tutor.db import session_scope
-from backend.tutor.exports import ics
+from backend.tutor.exports import ics, notes
 from backend.tutor.learner.store import get_progress, skills as spec_skills
 from backend.tutor.models import Resource
 from backend.tutor.repo import get_roadmap_by_slug
@@ -324,3 +324,37 @@ def plan_ics(slug: str, request: Request):
                              settings=planner.get_study_settings(engine, slug), now=datetime.now(timezone.utc))
     return Response(body, media_type="text/calendar; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{slug}-study-plan.ics"'})
+
+
+def _notes_files(engine, slug: str) -> dict[str, str] | JSONResponse:
+    try:
+        return notes.render_notes(engine, slug)
+    except LookupError:
+        return _no_roadmap(slug)
+    except ValueError:
+        return _error(409, NO_SPEC.format(slug=slug))
+
+
+@router.post("/roadmaps/{slug}/notes")
+def rebuild_notes(slug: str, request: Request):
+    """Rebuild the roadmap's notes folder under NOTES_DIR (only files this exporter wrote are touched)."""
+    settings = request.app.state.settings
+    if not settings.notes_export:
+        return _error(409, "Notes export is turned off (NOTES_EXPORT=false). The zip download still works.")
+    files = _notes_files(request.app.state.engine, slug)
+    if isinstance(files, JSONResponse):
+        return files
+    try:
+        return notes.write_notes(settings.notes_dir, slug, files)
+    except OSError as exc:
+        return _error(503, f"Couldn't write notes to {settings.notes_dir}: {type(exc).__name__}")
+
+
+@router.get("/roadmaps/{slug}/notes.zip")
+def notes_zip(slug: str, request: Request):
+    """The same notes as a zip download (works with NOTES_EXPORT off)."""
+    files = _notes_files(request.app.state.engine, slug)
+    if isinstance(files, JSONResponse):
+        return files
+    return Response(notes.zip_notes(slug, files), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{notes.safe_name(slug)}-notes.zip"'})

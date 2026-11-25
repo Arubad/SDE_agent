@@ -57,6 +57,8 @@ class Settings:
     working_memory_tokens: int = 12_000  # the tutor's working-memory window
     ingest_summaries: bool = True  # INGEST_SUMMARIES: summarise sections after ingestion
     ingest_summary_budget_usd: float = 0.50  # per roadmap; past it summary jobs are skipped
+    notes_dir: Path = REPO_ROOT / "exports" / "notes"  # NOTES_DIR: may be the learner's own Obsidian vault
+    notes_export: bool = True  # NOTES_EXPORT: false stops every write to notes_dir (the zip download still works)
 
     def validate(self) -> None:
         if self.public_mode and not config.PREMIUM_PASSCODE:
@@ -167,4 +169,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         ingest_summary_budget_usd=_parse_usd(
             "INGEST_SUMMARY_BUDGET_USD", env.get("INGEST_SUMMARY_BUDGET_USD"), d.ingest_summary_budget_usd
         ),
+        notes_dir=Path(env["NOTES_DIR"]) if (env.get("NOTES_DIR") or "").strip() else d.notes_dir,
+        notes_export=(_parse_bool("NOTES_EXPORT", env.get("NOTES_EXPORT"))
+                      if (env.get("NOTES_EXPORT") or "").strip() else d.notes_export),
     )

@@ -26,6 +26,9 @@ services:
       WEB_DIST: /app/web/dist
       SEARXNG_URL: http://searxng:8080
       PLAYWRIGHT_MCP_URL: http://playwright-mcp:8931/mcp
+      NOTES_DIR: /app/exports/notes
+    volumes:
+      - ./exports:/app/exports
     ports:
       - "127.0.0.1:8000:8000"
     # `default` reaches postgres, qdrant, searxng and phoenix; `browser` reaches only playwright-mcp

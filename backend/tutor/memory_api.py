@@ -21,6 +21,7 @@ from sqlalchemy.engine import Engine
 
 from backend.core.redact import redact_obj
 from backend.tutor.db import session_scope
+from backend.tutor.exports import notes
 from backend.tutor.learner import store
 from backend.tutor.models import LearnerFact, LearnerSettings, Roadmap, SkillProgress, StudyPlan, TutorSession
 from backend.tutor.repo import get_roadmap_by_slug
@@ -233,8 +234,12 @@ def _reset_skill(engine: Engine, slug: str, skill_id: str) -> str | None:
 
 @router.delete("/roadmaps/{slug}/progress/{skill_id}")
 async def reset_progress(slug: str, skill_id: str, request: Request):
-    problem = await asyncio.to_thread(_reset_skill, request.app.state.engine, slug, skill_id)
-    return _error(404, problem) if problem else Response(status_code=204)
+    engine = request.app.state.engine
+    problem = await asyncio.to_thread(_reset_skill, engine, slug, skill_id)
+    if problem:
+        return _error(404, problem)
+    await asyncio.to_thread(notes.export_quietly, engine, request.app.state.settings, slug)
+    return Response(status_code=204)
 
 
 def _session_status(engine: Engine, sid: uuid.UUID) -> str | None:
@@ -242,9 +247,13 @@ def _session_status(engine: Engine, sid: uuid.UUID) -> str | None:
         return s.scalar(select(TutorSession.status).where(TutorSession.id == sid))
 
 
-def _drop_session(engine: Engine, sid: uuid.UUID) -> None:
+def _drop_session(engine: Engine, sid: uuid.UUID) -> str | None:
+    """Delete the session; the slug of its roadmap, for the notes rebuild."""
     with session_scope(engine) as s:
+        slug = s.scalar(select(Roadmap.slug).join(TutorSession, TutorSession.roadmap_id == Roadmap.id)
+                        .where(TutorSession.id == sid))
         s.execute(delete(TutorSession).where(TutorSession.id == sid))
+        return slug
 
 
 @router.delete("/sessions/{session_id}")
@@ -262,7 +271,9 @@ async def delete_session(session_id: str, request: Request):
     if saver is None:
         return _unavailable()
     await checkpoint.delete_thread(saver, str(sid))
-    await asyncio.to_thread(_drop_session, engine, sid)  # a queued curation job finds no session and skips
+    slug = await asyncio.to_thread(_drop_session, engine, sid)  # a queued curation job finds no session and skips
+    if slug:
+        await asyncio.to_thread(notes.export_quietly, engine, request.app.state.settings, slug)
     return Response(status_code=204)
 
 

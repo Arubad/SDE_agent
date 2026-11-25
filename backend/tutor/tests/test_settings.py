@@ -138,3 +138,13 @@ def test_tutor_overrides():
 def test_tutor_settings_rejected(env):
     with pytest.raises(SettingsError):
         load_settings(env)
+
+
+def test_notes_settings(tmp_path):
+    d = load_settings({})
+    assert d.notes_dir == Path(__file__).resolve().parents[3] / "exports" / "notes" and d.notes_export is True
+    s = load_settings({"NOTES_DIR": str(tmp_path), "NOTES_EXPORT": "false"})
+    assert s.notes_dir == tmp_path and s.notes_export is False
+    assert load_settings({"NOTES_DIR": "  ", "NOTES_EXPORT": ""}).notes_dir == d.notes_dir
+    with pytest.raises(SettingsError):
+        load_settings({"NOTES_EXPORT": "maybe"})

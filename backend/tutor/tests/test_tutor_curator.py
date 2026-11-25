@@ -38,6 +38,7 @@ def anyio_backend():
 def _clean(engine):
     with session_scope(engine) as s:
         s.execute(text("DELETE FROM learner_facts"))
+        s.execute(text("INSERT INTO learner_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING"))  # memory tests drop it
         s.execute(text("UPDATE learner_settings SET consent_personal = NULL, consent_raw_messages = NULL, "
                        "retention_days = 90"))
 
@@ -48,8 +49,9 @@ def _consent(engine, personal=None, raw=None):
                   {"p": personal, "r": raw})
 
 
-def _ctx(engine, db_url):
-    return JobContext(engine=engine, settings=Settings(database_url=db_url), embedder=HashEmbedder())
+def _ctx(engine, db_url, **settings):
+    settings.setdefault("notes_export", False)  # the default notes folder is the repo's exports/: never in a test
+    return JobContext(engine=engine, settings=Settings(database_url=db_url, **settings), embedder=HashEmbedder())
 
 
 def _job(sid):
@@ -309,7 +311,7 @@ def test_embedder_falls_back_to_the_index_and_fails_without_one(engine, db_url, 
     facts = [{"kind": "fact", "text": "likes go", "replaces": None}]
     sid = _ended(engine)
     _seed(db_url, sid)
-    bare = JobContext(engine=engine, settings=Settings(database_url=db_url))
+    bare = JobContext(engine=engine, settings=Settings(database_url=db_url, notes_export=False))
     with fake_llm.script([_reply(facts=facts)]), pytest.raises(PermanentError, match="no embedder"):
         curate_session(bare, _job(sid))
     bare.index = type("Idx", (), {"embedder": HashEmbedder()})()
@@ -355,7 +357,7 @@ def test_lifespan_requeues_uncurated_sessions_without_workers(engine, db_url, tm
     from backend.tutor.tests.clients import local_client
 
     sid = _ended(engine)
-    app = create_app(Settings(web_dist=tmp_path / "no-dist", database_url=db_url, ingest_workers=0), engine=engine)
+    app = create_app(Settings(web_dist=tmp_path / "no-dist", database_url=db_url, ingest_workers=0, notes_export=False), engine=engine)
     with local_client(app):
         for _ in range(50):  # the maintenance task runs in the background
             with session_scope(engine) as s:
@@ -413,3 +415,32 @@ async def test_stale_uncurated_thread_dropped_only_without_raw_consent(engine, d
 
 async def _has_thread_async(saver, sid) -> bool:
     return await saver.aget_tuple({"configurable": {"thread_id": sid}}) is not None
+
+
+def _slug(engine, sid) -> str:
+    with session_scope(engine) as s:
+        return s.execute(text("SELECT r.slug FROM roadmaps r JOIN tutor_sessions t ON t.roadmap_id = r.id "
+                              "WHERE t.id = :i"), {"i": sid}).scalar_one()
+
+
+def test_curation_writes_the_notes_folder(engine, db_url, clear_memo, tmp_path):
+    sid = _ended(engine)
+    _seed(db_url, sid, today={"session": {"skills": ["cache-basics"]}},
+          mastery_log=[{"skill_id": "cache-basics", "before": 0.0, "after": 0.5}])
+    with fake_llm.script([_reply(title="Cache day", summary="We cached.")]):
+        curate_session(_ctx(engine, db_url, notes_dir=tmp_path / "notes", notes_export=True), _job(sid))
+    folder = tmp_path / "notes" / _slug(engine, sid)
+    session_note = next((folder / "sessions").glob("*Cache day.md")).read_text()
+    assert "[[CACHE-BASICS]]: 0% → 50%" in session_note and "We cached." in session_note
+    assert (folder / "Caching.md").exists() and (folder / ".roadmap-tutor.json").exists()
+
+
+def test_curation_survives_an_unwritable_notes_dir(engine, db_url, clear_memo, tmp_path, caplog):
+    blocker = tmp_path / "a-file"
+    blocker.write_text("x")
+    sid = _ended(engine)
+    _seed(db_url, sid)
+    with fake_llm.script([_reply()]):
+        out = curate_session(_ctx(engine, db_url, notes_dir=blocker, notes_export=True), _job(sid))
+    assert _row(engine, sid).curated_at is not None and out["facts"] == 0
+    assert "notes export failed" in caplog.text

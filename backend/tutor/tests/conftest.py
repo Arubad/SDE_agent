@@ -62,3 +62,23 @@ def engine(db_url):
     eng = make_engine(db_url)
     yield eng
     eng.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _never_write_the_default_notes_dir(monkeypatch):
+    """Tests write notes only under tmp paths. Record every write root (an exception inside the code under test may
+    be swallowed on purpose) and fail the test that touches the repo's `exports/` directory."""
+    from backend.tutor.exports import notes
+    from backend.tutor.settings import REPO_ROOT
+
+    roots, real = [], notes.write_notes
+
+    def spy(root, slug, files):
+        roots.append(os.path.abspath(root))
+        if os.path.abspath(root).startswith(str(REPO_ROOT / "exports")):
+            raise AssertionError("a test would write into the repo's exports/ directory")
+        return real(root, slug, files)
+
+    monkeypatch.setattr(notes, "write_notes", spy)
+    yield
+    assert not [r for r in roots if r.startswith(str(REPO_ROOT / "exports"))], roots
