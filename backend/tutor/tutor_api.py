@@ -16,15 +16,17 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import aclosing
+from datetime import datetime, timezone
 from typing import get_args
 
 import anyio
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 
 from backend.tutor.db import session_scope
-from backend.tutor.learner.store import get_progress
+from backend.tutor.exports import ics
+from backend.tutor.learner.store import get_progress, skills as spec_skills
 from backend.tutor.models import Resource
 from backend.tutor.repo import get_roadmap_by_slug
 from backend.tutor.tutor import planner, sessions
@@ -299,3 +301,26 @@ def get_plan(slug: str, request: Request):
         return _no_roadmap(slug)
     plan = planner.active_plan(engine, slug)
     return {"plan": plan, "today": planner.today_card(engine, slug, plan) if plan else None}
+
+
+NO_PLAN = "No active study plan yet. Start a tutor session to make one."
+
+
+@router.get("/roadmaps/{slug}/plan.ics")
+def plan_ics(slug: str, request: Request):
+    """The active plan as a calendar download: one event per session, at the learner's study time and zone."""
+    engine = request.app.state.engine
+    with session_scope(engine) as s:
+        rm = get_roadmap_by_slug(s, slug)
+        if rm is None:
+            return _no_roadmap(slug)
+        roadmap_id, title = str(rm.id), rm.title
+        titles = {sk["id"]: sk["title"] for sk in spec_skills(rm.spec)} if (rm.spec or {}).get("stages") else {}
+    plan = planner.active_plan(engine, slug)
+    version = planner.active_version(engine, slug)
+    if plan is None or version is None:
+        return _error(404, NO_PLAN)
+    body = ics.plan_calendar(roadmap_id=roadmap_id, roadmap_title=title, plan=plan, version=version, titles=titles,
+                             settings=planner.get_study_settings(engine, slug), now=datetime.now(timezone.utc))
+    return Response(body, media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{slug}-study-plan.ics"'})
