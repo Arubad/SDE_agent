@@ -62,8 +62,8 @@ Notes on the diagram:
 - In **qa** mode (free Q&A, no plan): `start` ends the turn with no reply, `research` and `new_topic` still go to
   the researcher, every other button or route goes to the teacher. The UI shows only the composer and "Teach me
   something new" there.
-- `exercise` is classified but not built: the coordinator route goes to `exercise_stub`, which replies "Code
-  exercises arrive in a later version; here is the concept instead." and then the teacher answers.
+- `exercise` is still classified, but the tutor does not run code: the coordinator route goes to `exercise_stub`,
+  which replies "This tutor doesn't run code exercises; here is the concept instead." and then the teacher answers.
 - A text or action turn while an interrupt is pending **abandons** that interrupt (R5): the learner moved on, the
   state before it is kept. Only a resume needs a pending interrupt (`BadResume` otherwise).
 - One turn at a time per session (a second one gets `Busy`, HTTP 409). Ending a session, or creating a new one on
@@ -338,8 +338,15 @@ Safety rests on these controls:
 
 ## Known limits
 
-- **No exercises or flashcards until Phase 5.** The `exercise` intent gets the fixed reply above; `run_code` and the
-  user-toggled flashcard mode (FSRS) arrive with the sandbox.
+- **No code exercises, sandbox or flashcards.** The owner dropped them (2026-11-25). The `exercise` intent gets the
+  fixed reply above. There is no `run_code` and no flashcard mode. `skill_progress.next_review_at` stays and is unused.
+- **A shorter plan leaves old calendar events behind.** The `.ics` has no `METHOD:CANCEL`, so after a replan with
+  fewer sessions, delete the extra events in your calendar app.
+- **Notes for sessions curated before migration 0011 have no skills or mastery changes**, because those sessions
+  stored neither.
+- **The notes folder lock is per process.** Two API processes writing one folder are not serialised.
+- **A bind-mounted export folder must be writable by uid 10001** on Linux (the `tutor` user in the image). Otherwise
+  note writes fail. The curator stays quiet about it, and `POST /api/roadmaps/{slug}/notes` returns 503.
 - **Curation needs `INGEST_WORKERS` of at least 1.** `curate_session` and `summarize_document` are jobs on the
   durable queue; with `INGEST_WORKERS=0` they wait, summaries and facts are not written, and (without raw consent)
   the sweep drops the thread after 24 h, so that session's summary input is lost.
@@ -361,3 +368,40 @@ Safety rests on these controls:
   so the cap can be passed by up to one batch per worker.
 - The semantic answer cache for factual Q&A moves to Phase 6, where the cost eval measures it. Phase 4 memoises only
   deterministic calls (`llm_memo`).
+
+## Exports
+
+Two exports turn your progress into files. Neither contains remembered facts or raw chat messages. Every string in
+them is redacted.
+
+**Calendar.** `GET /api/roadmaps/{slug}/plan.ics` serves the active study plan as an iCalendar file. There is one
+event per planned session, on your study days, at your study time (default 19:00) in your time zone (default UTC),
+as long as your minutes per day. Set the time and zone with the study settings in the web app, which offers the
+device's zone. Events are written in UTC, converted from your local time with the zone database, so daylight saving
+is right on each date and the file needs no `VTIMEZONE` block. The UID is `{roadmap_id}-{index}@roadmap-tutor` and
+`SEQUENCE` is the plan version, so importing the file again after a replan updates the events in place. With no
+active plan the route returns 404: "No active study plan yet. Start a tutor session to make one."
+
+**Notes.** One Obsidian-friendly Markdown note per ended session, a note per skill and a hub note, in
+`NOTES_DIR/<roadmap folder>/`:
+
+- `<Roadmap title>.md`, the hub: the stages, with a wikilink to each skill;
+- `skills/<Skill>.md`: objectives, prerequisites and unlocks, weak spots, the sessions that covered it, resources;
+- `sessions/<YYYY-MM-DD> <title>.md`: the summary, and the skills covered with their mastery change;
+- `.roadmap-tutor.json`: the manifest of files this exporter wrote.
+
+The curator syncs the folder after each session, and so do deleting a session and resetting progress. The web app's
+"Update notes folder" button (`POST /api/roadmaps/{slug}/notes`) rebuilds it, and "Download notes (.zip)"
+(`GET /api/roadmaps/{slug}/notes.zip`) works even when folder writes are off. `NOTES_DIR` defaults to
+`<repo>/exports/notes`, and compose bind-mounts `./exports` at `/app/exports`. You can point it at an Obsidian vault.
+`NOTES_EXPORT=false` stops every write to the folder. A failed write in the curator or a delete route is logged
+(path and exception type only) and never fails the request.
+
+The writer only touches files listed in its manifest. A file of yours with the same name as one of ours, or
+differing only in letter case, is skipped, reported as `skipped`, and never overwritten or deleted. Files are
+claimed in the manifest before they are written, so a sync that stops halfway still owns what it started. Syncs into
+one folder are serialised within one process. Note and folder names pass through `safe_name`: characters that break
+links or file systems become spaces, names are capped at 80 characters, and names that collide get a suffix.
+
+**Background jobs.** A running job refreshes its lease every 120 s (`HEARTBEAT_S`), so the 600 s reaper only requeues
+jobs whose worker died.

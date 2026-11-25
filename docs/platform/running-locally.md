@@ -98,7 +98,7 @@ Set these in `backend/.env` (they are listed there, commented, with their defaul
 |---|---|---|
 | `SEARXNG_URL` | `http://127.0.0.1:8888` | Search service. Compose sets it to the `searxng` container. An empty value turns search off. |
 | `YOUTUBE_API_KEY` | none | Free YouTube Data API key. Official Data API for metadata, playlists and top comments (the source of comment timestamps). Without it, metadata comes from yt-dlp (title, channel, description, duration, chapters; no cookies, no download), then oEmbed (title and channel only), and no comments are read. |
-| `TRANSCRIPT_ROUTES` | `captions` | Comma list from `captions`, `ytdlp_cookies`, `gemini`, tried in order. `gemini` uses `GEMINI_API_KEY`. |
+| `TRANSCRIPT_ROUTES` | `captions` | Comma list from `captions`, `ytdlp_cookies`, `gemini`, `whisper`, tried in order. `gemini` uses `GEMINI_API_KEY`. `whisper` needs [local Whisper](#local-whisper). |
 | `YTDLP_COOKIES_BROWSER` | none | Browser whose cookies yt-dlp uses (for example `chrome`). Required when `ytdlp_cookies` is on. |
 | `INGEST_WORKERS` | `2` | Worker threads in the API. `0` starts none (and then the tutor's curator and summaries do not run). |
 | `CRAWL_MAX_DEPTH` / `CRAWL_MAX_PAGES` | `2` / `50` | Crawl limits for one documentation resource. |
@@ -114,7 +114,42 @@ the opt-in `gemini` route (Google's official API with the video URL, using `GEMI
 YouTube's terms: the default `captions` route (youtube-transcript-api reads an undocumented endpoint, not the
 official API), the yt-dlp metadata fallback used when no key is set, and the opt-in `ytdlp_cookies` route (yt-dlp
 with your browser's cookies). You are responsible for following YouTube's terms. To stay on official paths, set
-`YOUTUBE_API_KEY` and `TRANSCRIPT_ROUTES=gemini`.
+`YOUTUBE_API_KEY` and `TRANSCRIPT_ROUTES=gemini`. The opt-in `whisper` route downloads the video's audio (yt-dlp,
+no browser cookies) and transcribes it on your machine. YouTube's terms do not sanction that download either.
+
+### Local Whisper
+
+Off by default. It is the last resort for videos with no captions, for example `TRANSCRIPT_ROUTES=captions,whisper`.
+
+1. Install it: `pip install -r requirements-whisper.txt` (`faster-whisper==1.2.1`), or build the image with
+   `INSTALL_WHISPER=true docker compose build api`. The image is about 150 MB larger. Compose keeps downloaded
+   models in the `whisper_models` volume.
+2. Add `whisper` to `TRANSCRIPT_ROUTES`. Startup fails with a message if `faster-whisper` is not installed.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3` or `turbo`. Bigger is slower and more accurate. The model downloads on first use. |
+| `WHISPER_MAX_DURATION_S` | `3600` | Videos longer than this are skipped before any download. Minimum 60. |
+
+Audio only goes to a temporary folder that is deleted afterwards. It runs on the CPU (int8), one transcription at a
+time per process, so a long video takes a while. The video job keeps its lease alive while it runs. A failed video
+shows one of `whisper_too_long`, `whisper_download_failed`, `whisper_empty` or `whisper_error` in the ingestion
+report.
+
+## Exports
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTES_DIR` | `<repo>/exports/notes` | Where session notes are synced. May be an Obsidian vault. Compose sets `/app/exports/notes` and bind-mounts `./exports` there. |
+| `NOTES_EXPORT` | `true` | `false` stops every write to `NOTES_DIR`. The zip download still works. |
+
+The calendar is `GET /api/roadmaps/{slug}/plan.ics` (import it into your calendar app), and the tutor tab has
+download buttons for it and for the notes. Set your study time and time zone in the study settings first. What the
+files hold, and how the notes writer protects your own files, is in [tutor.md](tutor.md#exports).
+
+On Linux, an export folder you bind-mount must be writable by uid 10001, the `tutor` user in the image, or notes
+writes fail: the curator says nothing, and `POST /api/roadmaps/{slug}/notes` returns 503. For example
+`mkdir -p exports && sudo chown 10001 exports`.
 
 ## Tutor settings
 
@@ -227,9 +262,8 @@ This publishes the app on a public HTTPS URL for as long as it runs. Only do it 
 ## Why not hosted?
 
 The full platform needs an always-on host with about 8 GB of RAM (the API with its embedding models,
-Qdrant, Postgres, search, a headless browser, Phoenix and headroom for Whisper), a persistent disk, Docker
-for the code sandbox, HTTPS, and per-visitor isolation and abuse limits, because it runs strangers' code and
-stores memory. The free hosts don't fit. A Hugging Face Space is one container with no Docker, no persistent
+Qdrant, Postgres, search, a headless browser, Phoenix and headroom for Whisper), a persistent disk, HTTPS, and
+per-visitor isolation and abuse limits, because it stores memory. The free hosts don't fit. A Hugging Face Space is one container with no Docker, no persistent
 disk and a YouTube-blocked IP, and this one must stay on ZeroGPU. Render's free tier sleeps and has 512 MB of
 RAM and no Docker. GCP's free e2-micro has 1 GB of RAM, and AWS's free plan is time-limited credits. Paying
 for it costs, roughly, $8–15 a month for a budget 4 vCPU / 8 GB VPS (Hetzner-class) or $40–50 on mainstream

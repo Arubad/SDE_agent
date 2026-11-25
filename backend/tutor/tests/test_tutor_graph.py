@@ -148,7 +148,7 @@ async def test_exercise_routes_to_stub_then_teacher(rt, sid):
         events = await run(rt, sid, {"text": "give me a coding exercise"})
     assert nodes(events) == ["coordinator", "exercise_stub", "teacher"]
     assert replies(events) == [EXERCISE_TEXT, PLACEHOLDER_TEXT]
-    assert EXERCISE_TEXT == "Code exercises arrive in a later version; here is the concept instead."
+    assert EXERCISE_TEXT == "This tutor doesn't run code exercises; here is the concept instead."
     stub = next(e for e in events if e["type"] == "reply")
     assert stub == {"type": "reply", "text": EXERCISE_TEXT, "sources": {"roadmap": [], "web": []}, "notice": None}
 

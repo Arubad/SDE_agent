@@ -35,7 +35,7 @@ from backend.core.trace import current_trace
 from backend.tutor.tutor.coordinator import classify
 from backend.tutor.tutor.state import TurnEvent, TutorState, reply_event
 
-EXERCISE_TEXT = "Code exercises arrive in a later version; here is the concept instead."
+EXERCISE_TEXT = "This tutor doesn't run code exercises; here is the concept instead."
 PLACEHOLDER_TEXT = "(not built yet)"
 
 ROUTE_MAP = {"continue_lesson": "teacher", "question": "teacher", "quiz_me": "assessor",

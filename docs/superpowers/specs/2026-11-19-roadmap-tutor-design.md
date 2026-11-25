@@ -590,3 +590,50 @@ building it. The details are in `docs/platform/tutor.md`.
     `web.fetch`'s `final_url` and browser `Page URL:` lines, never from URLs inside a fetched page or snapshot.
   - **M7, memory tools:** no agent can `remember` or `forget`. The teacher has `learner.recall` only. Facts are
     written by the curator and edited by the learner.
+
+## Phase 5 amendments (owner's scope cut and the Phase 5 build, 2026-11-25)
+This section supersedes the earlier text where they differ. The details are in `docs/platform/tutor.md` and
+`docs/platform/running-locally.md`.
+- **The owner's scope cut:**
+  - Code exercises, the code sandbox (Docker and Colab backends, `sandbox-runner`, `run_code`), the Colab MCP server
+    and flashcards (FSRS, flashcard mode) are dropped. Phase 5 keeps the `.ics` export, the notes export and the
+    opt-in local Whisper route.
+  - The anti-goal on the agent entering flashcard mode is moot, because there is no flashcard mode. The `PUBLIC_MODE`
+    line about enabling the sandbox is moot too.
+  - Phase 4's D1 (exercises and flashcards move to Phase 5) is superseded: they are dropped, not moved.
+- **E1, time and zone:** `study_settings` gains `study_time` (`"HH:MM"`, default `"19:00"`) and `timezone` (IANA name,
+  default `"UTC"`). Events are written in UTC, converted with `zoneinfo`, so DST is right per date and no `VTIMEZONE`
+  block is needed. `tzdata` is a platform dependency.
+- **E2, stable UIDs:** the UID is `{roadmap_id}-{session index}@roadmap-tutor` and `SEQUENCE` is the plan version, so
+  a re-import after a replan updates events in place.
+- **E3, what a session covered:** the curator saves `skills` and `mastery_changes` (`{skill_id, before, after}`) on
+  `tutor_sessions` (migration 0011), because the checkpoint thread is deleted after curation.
+- **E4, notes layout:** under `NOTES_DIR/<roadmap folder>/`: a hub `<Roadmap title>.md`, `skills/<Skill>.md`,
+  `sessions/<YYYY-MM-DD> <title>.md` for each ended and curated session, and the manifest `.roadmap-tutor.json`.
+- **E5, file names:** `safe_name` applies NFC, replaces link- and file-system-breaking characters with a space, caps
+  names at 80 characters and falls back to `untitled`. Case-insensitive collisions get a suffix.
+- **E6, frontmatter:** scalars are written with `json.dumps` (a valid YAML double-quoted string), so no YAML library
+  is needed.
+- **E7, when notes are written:** by the curator after each session, by delete-session and reset-progress, and by
+  `POST /api/roadmaps/{slug}/notes`. A failed write is logged and never fails the caller. `NOTES_EXPORT=false` stops
+  folder writes; the zip still works. The writer touches only files in its manifest, skips a file of the user's with
+  the same name (or differing in case) and reports it as `skipped`, claims files in the manifest before writing, and
+  serialises syncs per folder within one process. Notes hold no learner facts or raw messages and are redacted.
+- **E8, Whisper:** it runs inline in the `video` job as route `whisper`, opt-in through `TRANSCRIPT_ROUTES`. One
+  transcription at a time per process, CPU int8, audio only and never with browser cookies, in a temp dir that is
+  deleted afterwards. `WHISPER_MODEL` (default `base`) and `WHISPER_MAX_DURATION_S` (default 3600). Failure reasons:
+  `whisper_too_long`, `whisper_download_failed`, `whisper_empty`, `whisper_error`.
+- **E9, job heartbeat:** a running job refreshes `locked_at` every `HEARTBEAT_S = 120` s, fenced on `locked_by`, so
+  the 600 s reaper requeues only jobs whose worker died. It applies to every job type.
+- **E10, installing Whisper:** `requirements-whisper.txt` (`faster-whisper==1.2.1`), or the image build arg
+  `INSTALL_WHISPER=true`, with a `whisper_models` volume in compose. Settings validation fails at startup when
+  `whisper` is a route and the package is missing. The image is about 150 MB larger.
+- **E11, the `exercise` route:** it stays in the coordinator's enum, so routing is unchanged. Its fixed reply is "This
+  tutor doesn't run code exercises; here is the concept instead." `SkillProgress.next_review_at` stays, unused.
+- **Known limits:**
+  - A plan with fewer sessions leaves the extra old calendar events behind, because there is no `METHOD:CANCEL`.
+  - Whisper is CPU-bound and runs one transcription at a time.
+  - An export folder bind-mounted on Linux must be writable by uid 10001 (the image's `tutor` user), or notes writes
+    fail. The curator stays quiet about it, and `POST /notes` returns 503.
+  - The notes folder lock is per process, so two processes syncing one folder are not serialised.
+  - Notes for sessions curated before migration 0011 have no skills or mastery changes.

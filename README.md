@@ -331,8 +331,12 @@ approve them.
   export and delete them;
 - per-turn budgets of 6 steps, 60,000 tokens and $0.02.
 
-Still to come: code exercises and flashcards (Phase 5, with the sandbox), and the tutor, memory and red-team evals
-(Phase 6). The graph, the memory layers, consent and retention, and the known limits are in
+Exports: a calendar file (`.ics`) of your study plan, and Markdown notes (one per session, one per skill and a hub)
+that sync to a folder, which can be an Obsidian vault, or download as a zip. They hold progress only, never remembered
+facts or raw messages.
+
+Dropped by choice: code exercises, a code sandbox and flashcards. The tutor says so when you ask for an exercise.
+Still to come: the tutor, memory and red-team evals (Phase 6). The graph, the memory layers, consent and retention, and the known limits are in
 [docs/platform/tutor.md](docs/platform/tutor.md).
 
 **YouTube and its terms.** Paths YouTube sanctions: the YouTube Data API (metadata, comments, playlists; set a
@@ -340,9 +344,11 @@ free `YOUTUBE_API_KEY`), oEmbed, and the opt-in `gemini` transcript route (Googl
 video URL; it uses `GEMINI_API_KEY`). Paths YouTube's terms do not sanction: the default `captions` route
 (youtube-transcript-api reads an undocumented YouTube endpoint, not the official API), the yt-dlp metadata
 fallback that runs when no key is set, and the opt-in `ytdlp_cookies` route (yt-dlp with your browser cookies,
-needs `YTDLP_COOKIES_BROWSER`). You are responsible for following YouTube's terms. To stay on official paths, set
-`YOUTUBE_API_KEY` and `TRANSCRIPT_ROUTES=gemini`. The valid route names are `captions`, `ytdlp_cookies` and
-`gemini`. Without a key, metadata comes from yt-dlp (title, channel, description, duration and chapters; no
+needs `YTDLP_COOKIES_BROWSER`), and the opt-in `whisper` route (yt-dlp downloads the audio, without cookies, and
+local faster-whisper transcribes it; needs `pip install -r requirements-whisper.txt` or `INSTALL_WHISPER=true`).
+You are responsible for following YouTube's terms. To stay on official paths, set
+`YOUTUBE_API_KEY` and `TRANSCRIPT_ROUTES=gemini`. The valid route names are `captions`, `ytdlp_cookies`,
+`gemini` and `whisper`. Without a key, metadata comes from yt-dlp (title, channel, description, duration and chapters; no
 cookies, nothing downloaded), then oEmbed (title and channel only). The key adds top comments (the source of
 comment timestamps) and more reliable metadata, and playlist expansion uses the API instead of yt-dlp.
 
