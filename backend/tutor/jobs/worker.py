@@ -32,6 +32,22 @@ REQUEUE_EVERY_S = 60.0
 # this, was left behind by a crash (or a failed settle check); the reaper settles it. Long enough that a settle
 # hook that is still running (it only reads the KB and finalizes, in seconds) is not run a second time alongside.
 STUCK_AFTER_S = 60.0
+# A running job's lease (`locked_at`) is refreshed this often, so the 600 s lease reaper only requeues jobs whose
+# worker died, however long the handler runs.
+HEARTBEAT_S = 120
+
+
+def _beat(engine: Engine, job_id: int, worker_id: str, stop: threading.Event, every_s: float) -> None:
+    """Heartbeat loop. A failed beat is logged and the loop goes on. A lost lease (False: the job settled or was
+    reaped, maybe reclaimed) is logged once and ends the loop: the fence cannot match again, and the handler's
+    own `complete`/`fail` will be ignored the same way."""
+    while not stop.wait(every_s):
+        try:
+            if not queue.heartbeat(engine, job_id, worker_id=worker_id):
+                log.warning("heartbeat: job %s is no longer running under %s; lease lost", job_id, worker_id)
+                return
+        except Exception:
+            log.exception("heartbeat for job %s failed", job_id)
 
 
 def process_tag() -> str:
@@ -135,6 +151,7 @@ def run_one(
     on_settled: SettledHook | None = None,
     tracer_provider=None,
     roadmap_id: uuid.UUID | None = None,
+    heartbeat_s: float = HEARTBEAT_S,
 ) -> bool:
     if not handlers:
         return False
@@ -143,11 +160,19 @@ def run_one(
         return False
     trace = start_trace(f"job:{job.type}")
     status = "done"
+    stop = threading.Event()
+    beat = threading.Thread(target=_beat, args=(ctx.engine, job.id, worker_id, stop, heartbeat_s),
+                            name=f"job-heartbeat-{job.id}", daemon=True)
+    beat.start()
     try:
         try:
             with trace.span(f"job:{job.type}", kind="step", job_id=job.id, attempt=job.attempts):
                 handler = handlers[job.type]
-                result = handler(ctx, job)
+                try:
+                    result = handler(ctx, job)
+                finally:  # quiet before complete/fail, so a beat never races the settle
+                    stop.set()
+                    beat.join(1.0)
             if not queue.complete(ctx.engine, job.id, result, worker_id=worker_id):
                 status = None  # lease lost: another worker owns the job now
         except PermanentError as e:
@@ -157,6 +182,8 @@ def run_one(
         if status in ("done", "dead"):
             _maybe_settle(ctx.engine, job.roadmap_id, on_settled)
     finally:
+        stop.set()  # also covers a failure before the handler ran (e.g. unknown type)
+        beat.join(1.0)
         if tracer_provider is not None:
             from backend.tutor.telemetry import export_trace
 

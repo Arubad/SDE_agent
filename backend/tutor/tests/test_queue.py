@@ -368,3 +368,115 @@ def test_worker_ids_are_unique_across_pools_and_processes(engine, rid, ctx):
     _add(engine, rid, prefix="again")
     run_until_idle(ctx, {"t": lambda c, j: claimed.append(j.locked_by)}, roadmap_id=rid)
     assert claimed and claimed[0] != "inline" and str(os.getpid()) in claimed[0]
+
+
+# --- heartbeat -----------------------------------------------------------------------------------------------
+
+def _heartbeat_threads():
+    return [t for t in threading.enumerate() if t.name.startswith("job-heartbeat") and t.is_alive()]
+
+
+def _counting_heartbeat(monkeypatch, n, real=None):
+    """Wrap queue.heartbeat; `reached` is set after n calls. Returns (reached, calls)."""
+    real = real or queue.heartbeat
+    reached, calls = threading.Event(), []
+
+    def wrapped(engine, job_id, *, worker_id):
+        out = real(engine, job_id, worker_id=worker_id)
+        calls.append(out)
+        if len(calls) >= n:
+            reached.set()
+        return out
+
+    monkeypatch.setattr(queue, "heartbeat", wrapped)
+    return reached, calls
+
+
+def test_heartbeat_is_fenced(engine, rid, fake_clock):
+    (jid,) = _add(engine, rid)
+    assert queue.claim(engine, "w1", roadmap_id=rid).id == jid
+    fake_clock["now"] += timedelta(seconds=300)
+    assert queue.heartbeat(engine, jid, worker_id="w1") is True
+    assert _get(engine, jid).locked_at == fake_clock["now"]
+    stamp = fake_clock["now"]
+    fake_clock["now"] += timedelta(seconds=300)
+    assert queue.heartbeat(engine, jid, worker_id="w2") is False
+    assert _get(engine, jid).locked_at == stamp
+    assert queue.complete(engine, jid, worker_id="w1") is True
+    assert queue.heartbeat(engine, jid, worker_id="w1") is False  # settled: never touched again
+    assert _get(engine, jid).locked_at is None
+
+
+def test_heartbeat_keeps_lease(engine, rid, ctx, fake_clock, monkeypatch):
+    (jid,) = _add(engine, rid)
+    reached, _ = _counting_heartbeat(monkeypatch, 2)
+    release = threading.Event()
+
+    def handler(c, job):
+        fake_clock["now"] += timedelta(seconds=700)  # past the lease, as a long transcription would be
+        assert reached.wait(5)
+        assert queue.requeue_expired(engine, lease_s=600) == 0  # the heartbeat kept locked_at fresh
+        release.set()
+        return {"ok": True}
+
+    assert run_one(ctx, {"t": handler}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True
+    assert release.is_set()
+    row = _get(engine, jid)
+    assert row.status == "done" and row.result == {"ok": True}
+    assert _heartbeat_threads() == []
+
+
+def test_without_heartbeat_the_lease_would_expire(engine, rid, ctx, fake_clock):
+    (jid,) = _add(engine, rid)
+    seen = {}
+
+    def handler(c, job):
+        fake_clock["now"] += timedelta(seconds=700)
+        seen["requeued"] = queue.requeue_expired(engine, lease_s=600)
+        return None
+
+    run_one(ctx, {"t": handler}, "w1", roadmap_id=rid, heartbeat_s=3600)
+    assert seen["requeued"] == 1  # the control: the heartbeat is what saves it
+    assert _get(engine, jid).status == "queued"  # and the settle was fenced off
+
+
+def test_heartbeat_stops_after_handler(engine, rid, ctx, monkeypatch):
+    _add(engine, rid, n=2)
+    reached, calls = _counting_heartbeat(monkeypatch, 1)
+
+    def ok(c, job):
+        assert reached.wait(5)
+
+    def boom(c, job):
+        raise PermanentError("x")
+
+    assert run_one(ctx, {"t": ok}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True
+    assert _heartbeat_threads() == []
+    n = len(calls)
+    assert run_one(ctx, {"t": boom}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True  # also on failure
+    assert _heartbeat_threads() == []
+    stable = len(calls)
+    threading.Event().wait(0.1)
+    assert len(calls) == stable >= n  # nothing beats after run_one returned
+
+
+def test_heartbeat_errors_are_logged_and_the_loop_continues(engine, rid, ctx, monkeypatch, caplog):
+    (jid,) = _add(engine, rid)
+    real = queue.heartbeat
+    first = []
+
+    def flaky(engine_, job_id, *, worker_id):
+        if not first:
+            first.append(1)
+            raise RuntimeError("db down")
+        return real(engine_, job_id, worker_id=worker_id)
+
+    reached, _ = _counting_heartbeat(monkeypatch, 3, real=flaky)
+
+    def handler(c, job):
+        assert reached.wait(5)
+
+    with caplog.at_level("ERROR"):
+        run_one(ctx, {"t": handler}, "w1", roadmap_id=rid, heartbeat_s=0.02)
+    assert _get(engine, jid).status == "done"
+    assert any("heartbeat" in r.getMessage() for r in caplog.records)

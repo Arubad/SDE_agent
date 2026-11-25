@@ -139,6 +139,18 @@ def complete(engine: Engine, job_id: int, result: dict | None = None, *, worker_
     return bool(res.rowcount)
 
 
+def heartbeat(engine: Engine, job_id: int, *, worker_id: str) -> bool:
+    """Refresh the lease (`locked_at`) of a running job, fenced on (running, locked_by=worker_id) like `complete`
+    and `fail`. Returns False when the job is no longer ours (settled, or reaped and maybe reclaimed)."""
+    with Session(engine) as s:
+        res = s.execute(
+            update(Job).where(Job.id == job_id, Job.status == "running", Job.locked_by == worker_id)
+            .values(locked_at=clock())
+        )
+        s.commit()
+    return bool(res.rowcount)
+
+
 def backoff_seconds(attempts: int) -> float:
     base = min((2**attempts) * BACKOFF_BASE_S, BACKOFF_CAP_S)
     return base * (1 + random.uniform(-JITTER, JITTER))
