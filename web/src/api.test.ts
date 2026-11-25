@@ -178,3 +178,39 @@ describe("api", () => {
     expect(fetchMock.mock.calls[1][1].method).toBe("POST");
   });
 });
+
+describe("downloadFile", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubDom() {
+    const a = { href: "", download: "", click: vi.fn(), remove: vi.fn() };
+    vi.stubGlobal("document", { createElement: vi.fn(() => a), body: { appendChild: vi.fn() } });
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
+    return a;
+  }
+
+  it("fetches with the access code and saves the blob under the given name", async () => {
+    const { downloadFile, setCode } = await load();
+    setCode("abc");
+    const fetchMock = vi.fn().mockResolvedValue(new Response("x", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const a = stubDom();
+    await downloadFile("/api/f", "f.txt");
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get("X-Access-Code")).toBe("abc");
+    expect(a.download).toBe("f.txt");
+    expect(a.click).toHaveBeenCalled();
+  });
+
+  it("throws ApiError carrying the JSON error message", async () => {
+    const { downloadFile, ApiError } = await load();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(404, { error: "No active study plan yet." })));
+    await expect(downloadFile("/api/f", "f")).rejects.toMatchObject({ status: 404, message: "No active study plan yet." });
+    await expect(downloadFile("/api/f", "f")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("falls back to a generic message on a non-JSON error", async () => {
+    const { downloadFile } = await load();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("boom", { status: 500 })));
+    await expect(downloadFile("/api/f", "f")).rejects.toMatchObject({ status: 500, message: "Request failed (HTTP 500)." });
+  });
+});

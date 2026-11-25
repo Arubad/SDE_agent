@@ -51,6 +51,10 @@ export interface StudySettings {
   session_minutes: number;
   study_days: number[];
   deadline: string | null;
+  /** "HH:MM", 24 h, in `timezone`. */
+  study_time: string;
+  /** IANA zone name. */
+  timezone: string;
 }
 export type StudySettingsInput = Partial<Omit<StudySettings, "effective_weekly_hours">>;
 export interface PlanView {
@@ -90,4 +94,15 @@ export function putStudySettings(slug: string, settings: StudySettingsInput): Pr
 
 export function getPlan(slug: string): Promise<PlanView> {
   return request<PlanView>(roadmapPath(slug, "/plan"));
+}
+
+export interface NotesRebuild {
+  dir: string;
+  written: number;
+  removed: number;
+  skipped: number;
+}
+
+export function rebuildNotes(slug: string): Promise<NotesRebuild> {
+  return request<NotesRebuild>(roadmapPath(slug, "/notes"), { method: "POST" });
 }

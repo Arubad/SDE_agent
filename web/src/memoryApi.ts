@@ -1,6 +1,5 @@
 // Client for the Memory & privacy API (backend/tutor/memory_api.py).
-import { ApiError, request } from "./api";
-import { getCode } from "./storage";
+import { ApiError, downloadFile, request } from "./api";
 
 export interface LearnerSettings {
   consent_personal: boolean | null;
@@ -50,19 +49,5 @@ export async function applyConsent(
   }
 }
 
-/** Downloads the full export. A plain link cannot send the access code, so it is fetched as a blob. */
-export async function downloadExport(): Promise<void> {
-  const headers = new Headers();
-  const code = getCode();
-  if (code) headers.set("X-Access-Code", code);
-  const res = await fetch("/api/learner/export", { headers });
-  if (!res.ok) throw new ApiError(res.status, `Export failed (HTTP ${res.status}).`);
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = EXPORT_NAME;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
+/** Downloads the full export. */
+export const downloadExport = (): Promise<void> => downloadFile("/api/learner/export", EXPORT_NAME);

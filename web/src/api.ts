@@ -75,6 +75,31 @@ export async function request<T>(path: string, init: RequestInit = {}, candidate
   return body as T;
 }
 
+/** Downloads a file. A plain link cannot send the access code, so it is fetched as a blob. Non-2xx throws an
+ *  ApiError with the JSON `error` message, and a 401 clears the stored code like `request` does. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const headers = new Headers();
+  const code = getCode();
+  if (code) headers.set("X-Access-Code", code);
+  const res = await fetch(path, { headers });
+  if (!res.ok) {
+    const body: unknown = await res.json().catch(() => null);
+    if (res.status === 401) {
+      clearCode();
+      throw new Unauthorized(errorMessage(res.status, body));
+    }
+    throw new ApiError(res.status, errorMessage(res.status, body));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function getHealth(): Promise<Health> {
   return request<Health>("/api/health");
 }

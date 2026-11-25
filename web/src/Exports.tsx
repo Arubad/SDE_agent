@@ -1,0 +1,54 @@
+import { useState } from "react";
+import { type ApiError, downloadFile, isAuthError, roadmapPath } from "./api";
+import { rebuildNotes } from "./tutorApi";
+
+/** What each export button does. Each returns the message to show (null when there is nothing to say);
+ *  an auth error is rethrown for the caller to send to the passcode screen. */
+export function exportActions(slug: string) {
+  const run = async (task: () => Promise<string | null>): Promise<string | null> => {
+    try {
+      return await task();
+    } catch (err) {
+      if (isAuthError(err)) throw err;
+      return err instanceof Error ? err.message : "Something went wrong.";
+    }
+  };
+  const file = (rest: string, name: string) => run(async () => (await downloadFile(roadmapPath(slug, rest), name), null));
+  return {
+    calendar: () => file("/plan.ics", `${slug}-study-plan.ics`),
+    zip: () => file("/notes.zip", `${slug}-notes.zip`),
+    rebuild: () => run(async () => `Notes written to ${(await rebuildNotes(slug)).dir}`),
+  };
+}
+
+/** Calendar and notes downloads for the Tutor tab, and a rebuild of the notes folder on the server. */
+export function Exports({ slug, onUnauthorized }: { slug: string; onUnauthorized: (err: ApiError) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const actions = exportActions(slug);
+
+  async function go(action: () => Promise<string | null>) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const text = await action();
+      if (text) setMessage({ text, ok: text.startsWith("Notes written to ") });
+    } catch (err) {
+      onUnauthorized(err as ApiError);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card stack" aria-label="Exports">
+      <h3>Exports</h3>
+      <div className="row">
+        <button type="button" className="secondary" disabled={busy} onClick={() => go(actions.calendar)}>Download calendar (.ics)</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => go(actions.zip)}>Download notes (.zip)</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => go(actions.rebuild)}>Update notes folder</button>
+      </div>
+      {message && (message.ok ? <p className="muted small" role="status">{message.text}</p> : <p className="error" role="alert">{message.text}</p>)}
+    </section>
+  );
+}

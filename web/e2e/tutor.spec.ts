@@ -83,6 +83,15 @@ test("consent, ingest, session with a quiz, curated summary on the next session,
   await list.locator('li[data-state="learning"] button').click();
   await expect(page.getByRole("complementary", { name: /^Skill:/ }).getByText("Mastery: 35%")).toBeVisible();
 
+  // 6b. A plan exists now: the calendar downloads as an .ics with events.
+  await page.getByRole("tab", { name: "Tutor" }).click();
+  const icsDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download calendar (.ics)" }).click();
+  const ics = await icsDownload;
+  expect(ics.suggestedFilename()).toBe(`${slug}-study-plan.ics`);
+  const icsPath = await ics.path();
+  expect(readFileSync(icsPath, "utf-8")).toContain("BEGIN:VEVENT");
+
   // 7. End the session; the curator runs on the worker and its summary lands on the Sessions tab.
   await page.getByRole("tab", { name: "Tutor" }).click();
   await page.getByRole("button", { name: "End session" }).click();

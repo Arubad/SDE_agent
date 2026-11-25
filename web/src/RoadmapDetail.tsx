@@ -20,6 +20,7 @@ import { IngestProgress } from "./IngestProgress";
 import { IngestReport } from "./IngestReport";
 import { SkillMap } from "./SkillMap";
 import { SpecReview } from "./SpecReview";
+import { Exports } from "./Exports";
 import { StudySettings } from "./StudySettings";
 import { SessionList } from "./tutor/SessionList";
 import { Tutor } from "./tutor/Tutor";
@@ -256,7 +257,12 @@ export function RoadmapDetail({
       <div id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`} className="stack">
         {shown === "overview" && body}
         {shown === "skills" && <SkillMap slug={slug} onUnauthorized={onUnauthorized} />}
-        {shown === "tutor" && <StudySettings slug={slug} onUnauthorized={onUnauthorized} />}
+        {shown === "tutor" && (
+          <>
+            <StudySettings slug={slug} onUnauthorized={onUnauthorized} />
+            <Exports slug={slug} onUnauthorized={onUnauthorized} />
+          </>
+        )}
         {shown === "tutor" && (
           <Tutor
             slug={slug}
