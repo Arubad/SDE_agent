@@ -302,6 +302,9 @@ def test_breaker_rechecked_after_throttle_wait(yt):
     assert calls == []
 
 
+from yt_dlp.utils import match_filter_func as real_match_filter_func  # noqa: E402  (before yt_dlp is faked)
+
+
 def _whisper_router(yt, whisper_fn):
     return _router(yt, routes=("captions", "whisper"), whisper_fn=whisper_fn)
 
@@ -328,7 +331,8 @@ def test_whisper_too_long_skips_download(yt):
     assert ok.get("nocaps00001", None)[0] == "whisper"
 
 
-@pytest.mark.parametrize("exc,reason", [(WhisperDownloadError("x"), "whisper_download_failed"),
+@pytest.mark.parametrize("exc,reason", [(video.WhisperTooLong("x"), "whisper_too_long"),
+                                        (WhisperDownloadError("x"), "whisper_download_failed"),
                                         (NoCaptions("x"), "whisper_empty"),
                                         (RuntimeError("x"), "whisper_error")])
 def test_whisper_reasons(yt, exc, reason):
@@ -373,7 +377,8 @@ def test_whisper_transcribe_cleans_up_and_uses_no_cookies(monkeypatch):
 
     yt_mod = types.ModuleType("yt_dlp")
     yt_mod.YoutubeDL = FakeYDL
-    yt_mod.utils = types.SimpleNamespace(DownloadError=type("DownloadError", (Exception,), {}))
+    yt_mod.utils = types.SimpleNamespace(DownloadError=type("DownloadError", (Exception,), {}),
+                                         match_filter_func=real_match_filter_func)
     fw = types.ModuleType("faster_whisper")
     fw.WhisperModel = FakeModel
     monkeypatch.setitem(sys.modules, "yt_dlp", yt_mod)
@@ -387,6 +392,11 @@ def test_whisper_transcribe_cleans_up_and_uses_no_cookies(monkeypatch):
     assert "cookiesfrombrowser" not in opts and "cookiefile" not in opts
     assert opts["max_filesize"] == 200 * 1024 * 1024
     assert opts["format"] == "bestaudio[ext=m4a]/bestaudio" and not opts.get("postprocessors")
+    keep = opts["match_filter"]  # live streams and anything over the cap are rejected; unknown duration is tolerated
+    assert keep({"id": "v", "title": "t", "duration": 3600}, incomplete=False) is None
+    assert keep({"id": "v", "title": "t"}, incomplete=False) is None
+    assert keep({"id": "v", "title": "t", "duration": 3601}, incomplete=False)
+    assert keep({"id": "v", "title": "t", "is_live": True, "duration": 60}, incomplete=False)
     assert seen["urls"] == ["https://www.youtube.com/watch?v=vid"]
     assert seen["model"] == ("base", {"device": "cpu", "compute_type": "int8"})
     assert seen["transcribe"][1]["vad_filter"] is True
@@ -410,6 +420,9 @@ def test_whisper_transcribe_maps_download_errors_and_empty(monkeypatch):
         def download(self, urls):
             if mode["fail"]:
                 raise DownloadError("private video")
+            if mode.get("long"):  # yt-dlp skips a rejected video without raising: no file is produced
+                assert self.opts["match_filter"]({"id": "v", "title": "t", "duration": 99999}, incomplete=False)
+                return
             Path(self.opts["outtmpl"].replace("%(id)s", "v").replace("%(ext)s", "m4a")).write_bytes(b"a")
 
     class FakeModel:
@@ -421,7 +434,7 @@ def test_whisper_transcribe_maps_download_errors_and_empty(monkeypatch):
 
     yt_mod = types.ModuleType("yt_dlp")
     yt_mod.YoutubeDL = FakeYDL
-    yt_mod.utils = types.SimpleNamespace(DownloadError=DownloadError)
+    yt_mod.utils = types.SimpleNamespace(DownloadError=DownloadError, match_filter_func=real_match_filter_func)
     fw = types.ModuleType("faster_whisper")
     fw.WhisperModel = FakeModel
     monkeypatch.setitem(sys.modules, "yt_dlp", yt_mod)
@@ -431,5 +444,9 @@ def test_whisper_transcribe_maps_download_errors_and_empty(monkeypatch):
     with pytest.raises(WhisperDownloadError):
         video.whisper_transcribe("v", s)
     mode["fail"] = False
+    mode["long"] = True  # filtered out by the duration or live-stream filter, not a failed download
+    with pytest.raises(video.WhisperTooLong):
+        video.whisper_transcribe("v", s)
+    mode["long"] = False
     with pytest.raises(NoCaptions):
         video.whisper_transcribe("v", s)

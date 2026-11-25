@@ -117,6 +117,10 @@ class WhisperDownloadError(Exception):
     """yt-dlp could not fetch the audio (private, removed, over the size cap, no network)."""
 
 
+class WhisperTooLong(Exception):
+    """yt-dlp's match filter rejected the video: a live stream, or longer than WHISPER_MAX_DURATION_S."""
+
+
 WHISPER_MAX_FILESIZE = 200 * 1024 * 1024
 WHISPER_FORMAT = "bestaudio[ext=m4a]/bestaudio"
 _WHISPER_SEM = threading.Semaphore(1)  # one transcription at a time per process
@@ -139,16 +143,32 @@ def whisper_transcribe(video_id: str, settings: Settings) -> list[Cue]:
     directory that is gone when this returns or raises."""
     import yt_dlp
 
+    # Reject live streams (a download that never ends, kept alive by the job heartbeat) and anything over the cap.
+    # `<=?` tolerates a missing duration, as yt-dlp does for an unknown field: those videos are still downloaded,
+    # bounded by max_filesize. A rejected video is skipped without an error and leaves no file; `rejected` is how
+    # that is told apart from a failed download.
+    rejected: list[str] = []
+    keep = yt_dlp.utils.match_filter_func(f"!is_live & duration <=? {settings.whisper_max_duration_s}")
+
+    def match_filter(info, *, incomplete=False):
+        reason = keep(info, incomplete=incomplete)
+        if reason:
+            rejected.append(str(reason))
+        return reason
+
     with _WHISPER_SEM, tempfile.TemporaryDirectory() as tmp:
         opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": WHISPER_FORMAT,
-                "max_filesize": WHISPER_MAX_FILESIZE, "outtmpl": str(Path(tmp) / "%(id)s.%(ext)s")}
+                "max_filesize": WHISPER_MAX_FILESIZE, "match_filter": match_filter,
+                "outtmpl": str(Path(tmp) / "%(id)s.%(ext)s")}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
         except yt_dlp.utils.DownloadError as e:
             raise WhisperDownloadError(str(e)) from e
         files = sorted(p for p in Path(tmp).iterdir() if p.is_file())
-        if not files:  # yt-dlp skips a file over max_filesize without raising
+        if not files:  # yt-dlp skips a rejected video, or a file over max_filesize, without raising
+            if rejected:
+                raise WhisperTooLong(rejected[0])
             raise WhisperDownloadError("yt-dlp produced no audio file")
         segments, _info = _whisper_model(settings.whisper_model).transcribe(str(files[0]), vad_filter=True)
         cues = [Cue(seg.start, seg.end - seg.start, seg.text.strip()) for seg in segments if seg.text.strip()]
@@ -209,6 +229,8 @@ class TranscriptRouter:
                 return [], "whisper_too_long"  # nothing is downloaded
             try:
                 return self._whisper(video_id, self._settings), None
+            except WhisperTooLong:
+                return [], "whisper_too_long"  # a live stream, or longer than the cap with no duration up front
             except WhisperDownloadError:
                 return [], "whisper_download_failed"
             except NoCaptions:
