@@ -10,6 +10,8 @@ services:
     build:
       context: .
       dockerfile: docker/api.Dockerfile
+      args:
+        INSTALL_WHISPER: ${INSTALL_WHISPER:-false}
     image: roadmap-tutor-api:local
     env_file:
       - path: backend/.env
@@ -29,6 +31,8 @@ services:
       NOTES_DIR: /app/exports/notes
     volumes:
       - ./exports:/app/exports
+      # faster-whisper model downloads (only used with TRANSCRIPT_ROUTES=whisper); /home/tutor is the image user's home
+      - whisper_models:/home/tutor/.cache/huggingface
     ports:
       - "127.0.0.1:8000:8000"
     # `default` reaches postgres, qdrant, searxng and phoenix; `browser` reaches only playwright-mcp
@@ -143,3 +147,4 @@ networks:
 volumes:
   pgdata:
   qdrant_data:
+  whisper_models:

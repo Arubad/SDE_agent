@@ -20,7 +20,7 @@ log = logging.getLogger(__name__)
 
 SEGMENTS = (("creator", "creator chapters"), ("comments", "comment timestamps"),
             ("transcript_split", "transcript-split"), ("whole", "whole"))
-ROUTES = (("captions", "captions"), ("ytdlp_cookies", "yt-dlp"), ("gemini", "Gemini"))
+ROUTES = (("captions", "captions"), ("ytdlp_cookies", "yt-dlp"), ("gemini", "Gemini"), ("whisper", "Whisper"))
 DEAD_REASON = {"chunk_embed": "index_error"}
 
 

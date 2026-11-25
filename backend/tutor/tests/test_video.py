@@ -1,5 +1,8 @@
 from pathlib import Path
 
+import sys
+import types
+
 import pytest
 
 from backend.core.llm import LLMUnavailable
@@ -7,7 +10,9 @@ from backend.tutor.ingest.embed import HashEmbedder
 from backend.tutor.ingest.net import (CaptionsBlocked, Chapter, Cue, NoCaptions, VideoMeta,
                                       fixture_net)
 from backend.tutor.ingest.segment import choose_segments, parse_timestamps, topic_shift_split
-from backend.tutor.ingest.video import CircuitBreaker, Throttle, TranscriptRouter, video_document
+from backend.tutor.ingest import video
+from backend.tutor.ingest.video import (CircuitBreaker, Throttle, TranscriptRouter, WhisperDownloadError,
+                                        video_document)
 from backend.tutor.settings import Settings
 
 FIX = Path(__file__).parent / "fixtures" / "net"
@@ -18,13 +23,14 @@ def yt():
     return fixture_net(FIX).youtube
 
 
-def _router(yt, routes=("captions",), gemini_fn=None, ytdlp_fn=None, sleeps=None, clock=None):
+def _router(yt, routes=("captions",), gemini_fn=None, ytdlp_fn=None, sleeps=None, clock=None, whisper_fn=None):
     sleeps = sleeps if sleeps is not None else []
     now = [0.0]
     return TranscriptRouter(
         Settings(transcript_routes=routes, ytdlp_cookies_browser="firefox"), yt,
         gemini_fn=gemini_fn or (lambda *a, **k: pytest.fail("gemini called")),
         ytdlp_fn=ytdlp_fn or (lambda *a, **k: pytest.fail("ytdlp called")),
+        whisper_fn=whisper_fn or (lambda *a, **k: pytest.fail("whisper called")),
         breaker=CircuitBreaker(1800, clock=lambda: now[0]), throttle=Throttle(3.0, clock=lambda: now[0],
                                                                               sleep=sleeps.append),
         sleep=sleeps.append)
@@ -294,3 +300,136 @@ def test_breaker_rechecked_after_throttle_wait(yt):
     r = TranscriptRouter(Settings(), Counting(), breaker=breaker, throttle=throttle, sleep=lambda s: None)
     assert r.get("x", VideoMeta("x", "t", "c", "", 10.0)) == (None, [], "captions_blocked")
     assert calls == []
+
+
+def _whisper_router(yt, whisper_fn):
+    return _router(yt, routes=("captions", "whisper"), whisper_fn=whisper_fn)
+
+
+def test_whisper_route_used_after_captions_fail(yt):
+    calls = []
+    r = _whisper_router(yt, lambda v, st: calls.append(v) or [Cue(0, 2, "hello")])
+    assert r.get("nocaps00001", VideoMeta("nocaps00001", "t", "c", "", 600.0)) == (
+        "whisper", [Cue(0, 2, "hello")], None)
+    assert calls == ["nocaps00001"]
+
+
+def test_whisper_too_long_skips_download(yt):
+    def boom(*a, **k):
+        raise AssertionError("downloaded")
+
+    r = _whisper_router(yt, boom)
+    meta = VideoMeta("nocaps00001", "t", "c", "", 3601.0)
+    assert r.get("nocaps00001", meta) == (None, [], "whisper_too_long")
+    # exactly at the cap is allowed; unknown (0) or missing meta proceeds
+    ok = _whisper_router(yt, lambda v, st: [Cue(0, 1, "x")])
+    assert ok.get("nocaps00001", VideoMeta("nocaps00001", "t", "c", "", 3600.0))[0] == "whisper"
+    assert ok.get("nocaps00001", VideoMeta("nocaps00001", "t", "c", "", 0.0))[0] == "whisper"
+    assert ok.get("nocaps00001", None)[0] == "whisper"
+
+
+@pytest.mark.parametrize("exc,reason", [(WhisperDownloadError("x"), "whisper_download_failed"),
+                                        (NoCaptions("x"), "whisper_empty"),
+                                        (RuntimeError("x"), "whisper_error")])
+def test_whisper_reasons(yt, exc, reason):
+    def fail(*a, **k):
+        raise exc
+
+    r = _whisper_router(yt, fail)
+    assert r.get("nocaps00001", VideoMeta("nocaps00001", "t", "c", "", 60.0)) == (None, [], reason)
+
+
+def test_whisper_transcribe_cleans_up_and_uses_no_cookies(monkeypatch):
+    seen = {}
+
+    class FakeYDL:
+        def __init__(self, opts):
+            seen["opts"] = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def download(self, urls):
+            seen["urls"] = urls
+            path = Path(seen["opts"]["outtmpl"].replace("%(id)s", "vid").replace("%(ext)s", "m4a"))
+            path.write_bytes(b"audio")
+            seen["audio"] = path
+
+    class Seg:
+        def __init__(self, start, end, text):
+            self.start, self.end, self.text = start, end, text
+
+    class FakeModel:
+        def __init__(self, name, **kw):
+            seen["model"] = (name, kw)
+
+        def transcribe(self, path, **kw):
+            seen["transcribe"] = (path, kw)
+            assert Path(path).exists()  # still there while transcribing
+            return iter([Seg(0.0, 2.5, " one "), Seg(2.5, 3.0, "  "), Seg(3.0, 5.0, "two")]), object()
+
+    yt_mod = types.ModuleType("yt_dlp")
+    yt_mod.YoutubeDL = FakeYDL
+    yt_mod.utils = types.SimpleNamespace(DownloadError=type("DownloadError", (Exception,), {}))
+    fw = types.ModuleType("faster_whisper")
+    fw.WhisperModel = FakeModel
+    monkeypatch.setitem(sys.modules, "yt_dlp", yt_mod)
+    monkeypatch.setitem(sys.modules, "faster_whisper", fw)
+    monkeypatch.setattr(video, "_WHISPER_MODELS", {})
+
+    cues = video.whisper_transcribe("vid", Settings(transcript_routes=("whisper",)))
+    assert [c.text for c in cues] == ["one", "two"]
+    assert cues[0] == Cue(0.0, 2.5, "one") and cues[1] == Cue(3.0, 2.0, "two")
+    opts = seen["opts"]
+    assert "cookiesfrombrowser" not in opts and "cookiefile" not in opts
+    assert opts["max_filesize"] == 200 * 1024 * 1024
+    assert opts["format"] == "bestaudio[ext=m4a]/bestaudio" and not opts.get("postprocessors")
+    assert seen["urls"] == ["https://www.youtube.com/watch?v=vid"]
+    assert seen["model"] == ("base", {"device": "cpu", "compute_type": "int8"})
+    assert seen["transcribe"][1]["vad_filter"] is True
+    assert not seen["audio"].exists() and not seen["audio"].parent.exists()
+
+
+def test_whisper_transcribe_maps_download_errors_and_empty(monkeypatch):
+    DownloadError = type("DownloadError", (Exception,), {})
+    mode = {"fail": True}
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def download(self, urls):
+            if mode["fail"]:
+                raise DownloadError("private video")
+            Path(self.opts["outtmpl"].replace("%(id)s", "v").replace("%(ext)s", "m4a")).write_bytes(b"a")
+
+    class FakeModel:
+        def __init__(self, *a, **k):
+            pass
+
+        def transcribe(self, path, **kw):
+            return iter([]), object()
+
+    yt_mod = types.ModuleType("yt_dlp")
+    yt_mod.YoutubeDL = FakeYDL
+    yt_mod.utils = types.SimpleNamespace(DownloadError=DownloadError)
+    fw = types.ModuleType("faster_whisper")
+    fw.WhisperModel = FakeModel
+    monkeypatch.setitem(sys.modules, "yt_dlp", yt_mod)
+    monkeypatch.setitem(sys.modules, "faster_whisper", fw)
+    monkeypatch.setattr(video, "_WHISPER_MODELS", {})
+    s = Settings(transcript_routes=("whisper",))
+    with pytest.raises(WhisperDownloadError):
+        video.whisper_transcribe("v", s)
+    mode["fail"] = False
+    with pytest.raises(NoCaptions):
+        video.whisper_transcribe("v", s)

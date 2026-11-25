@@ -1,6 +1,7 @@
 """Platform settings, read from the environment (backend/.env is loaded by backend.core.config)."""
 from __future__ import annotations
 
+import importlib.util
 import math
 import os
 from collections.abc import Mapping
@@ -12,7 +13,8 @@ from backend.core import config
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"", "0", "false", "no", "off"}
-TRANSCRIPT_ROUTES = ("captions", "ytdlp_cookies", "gemini")
+TRANSCRIPT_ROUTES = ("captions", "ytdlp_cookies", "gemini", "whisper")
+WHISPER_MODELS = ("tiny", "base", "small", "medium", "large-v3", "turbo")
 EMBEDDERS = ("bge", "hash")
 
 
@@ -58,11 +60,17 @@ class Settings:
     ingest_summaries: bool = True  # INGEST_SUMMARIES: summarise sections after ingestion
     ingest_summary_budget_usd: float = 0.50  # per roadmap; past it summary jobs are skipped
     notes_dir: Path = REPO_ROOT / "exports" / "notes"  # NOTES_DIR: may be the learner's own Obsidian vault
+    whisper_model: str = "base"  # WHISPER_MODEL: faster-whisper model for the opt-in "whisper" transcript route
+    whisper_max_duration_s: int = 3600  # WHISPER_MAX_DURATION_S: longer videos are not downloaded or transcribed
     notes_export: bool = True  # NOTES_EXPORT: false stops every write to notes_dir (the zip download still works)
 
     def validate(self) -> None:
         if self.public_mode and not config.PREMIUM_PASSCODE:
             raise SettingsError("PUBLIC_MODE=true requires PREMIUM_PASSCODE to be set")
+        if "whisper" in self.transcript_routes and importlib.util.find_spec("faster_whisper") is None:
+            raise SettingsError(
+                "TRANSCRIPT_ROUTES=whisper needs faster-whisper: pip install -r requirements-whisper.txt, "
+                "or build the image with INSTALL_WHISPER=true")
 
 
 def _parse_bool(name: str, raw: str | None) -> bool:
@@ -124,6 +132,9 @@ def _parse_routes(raw: str | None, cookies_browser: str | None, default: tuple[s
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
     d = Settings()
+    whisper_model = (env.get("WHISPER_MODEL") or d.whisper_model).strip().lower()
+    if whisper_model not in WHISPER_MODELS:
+        raise SettingsError(f"WHISPER_MODEL must be one of {WHISPER_MODELS} (got {env.get('WHISPER_MODEL')!r})")
     embedder = (env.get("EMBEDDER") or d.embedder).strip().lower()
     if embedder not in EMBEDDERS:
         raise SettingsError(f"EMBEDDER must be one of {EMBEDDERS} (got {env.get('EMBEDDER')!r})")
@@ -168,6 +179,10 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
                           if (env.get("INGEST_SUMMARIES") or "").strip() else d.ingest_summaries),
         ingest_summary_budget_usd=_parse_usd(
             "INGEST_SUMMARY_BUDGET_USD", env.get("INGEST_SUMMARY_BUDGET_USD"), d.ingest_summary_budget_usd
+        ),
+        whisper_model=whisper_model,
+        whisper_max_duration_s=_parse_int(
+            "WHISPER_MAX_DURATION_S", env.get("WHISPER_MAX_DURATION_S"), d.whisper_max_duration_s, 60
         ),
         notes_dir=Path(env["NOTES_DIR"]) if (env.get("NOTES_DIR") or "").strip() else d.notes_dir,
         notes_export=(_parse_bool("NOTES_EXPORT", env.get("NOTES_EXPORT"))

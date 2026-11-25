@@ -656,6 +656,12 @@ def test_video_summary_format():
         "2 videos: 0 creator chapters, 0 comment timestamps, 0 transcript-split, 2 whole; transcripts 0/2")
 
 
+def test_report_counts_whisper():
+    assert video_summary(2, {"whole": 2}, 2, {"captions": 1, "whisper": 1}) == (
+        "2 videos: 0 creator chapters, 0 comment timestamps, 0 transcript-split, 2 whole; "
+        "transcripts 2/2 (captions 1, Whisper 1)")
+
+
 def test_cli_ingest_report_recheck(engine, db_url, tmp_path, monkeypatch, capsys):
     from backend.tutor.__main__ import main
 

@@ -1,3 +1,4 @@
+import importlib.util
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,7 @@ def test_transcript_routes_parse():
     assert load_settings({"TRANSCRIPT_ROUTES": "gemini,captions"}).transcript_routes == ("gemini", "captions")
     assert load_settings({}).transcript_routes == ("captions",)
     with pytest.raises(SettingsError):
-        load_settings({"TRANSCRIPT_ROUTES": "whisper"})
+        load_settings({"TRANSCRIPT_ROUTES": "bogus"})
     with pytest.raises(SettingsError):
         load_settings({"TRANSCRIPT_ROUTES": "ytdlp_cookies"})
     s = load_settings({"TRANSCRIPT_ROUTES": "ytdlp_cookies", "YTDLP_COOKIES_BROWSER": "firefox"})
@@ -148,3 +149,26 @@ def test_notes_settings(tmp_path):
     assert load_settings({"NOTES_DIR": "  ", "NOTES_EXPORT": ""}).notes_dir == d.notes_dir
     with pytest.raises(SettingsError):
         load_settings({"NOTES_EXPORT": "maybe"})
+
+
+def test_whisper_not_default_and_requires_package(monkeypatch):
+    assert load_settings({}).transcript_routes == ("captions",)
+    s = load_settings({"TRANSCRIPT_ROUTES": "captions,whisper"})
+    assert s.transcript_routes == ("captions", "whisper")
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n: None)
+    with pytest.raises(SettingsError, match="needs faster-whisper"):
+        s.validate()
+    monkeypatch.setattr(importlib.util, "find_spec", lambda n: object())
+    s.validate()
+    load_settings({}).validate()
+    with pytest.raises(SettingsError, match="WHISPER_MODEL"):
+        load_settings({"WHISPER_MODEL": "huge"})
+
+
+def test_whisper_settings_defaults_and_overrides():
+    d = load_settings({})
+    assert (d.whisper_model, d.whisper_max_duration_s) == ("base", 3600)
+    s = load_settings({"WHISPER_MODEL": " Large-V3 ", "WHISPER_MAX_DURATION_S": "120"})
+    assert (s.whisper_model, s.whisper_max_duration_s) == ("large-v3", 120)
+    with pytest.raises(SettingsError, match="WHISPER_MAX_DURATION_S"):
+        load_settings({"WHISPER_MAX_DURATION_S": "59"})

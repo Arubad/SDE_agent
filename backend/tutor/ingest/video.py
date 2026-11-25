@@ -113,6 +113,50 @@ def ytdlp_subtitles(video_id: str, browser: str | None) -> list[Cue]:
     return cues
 
 
+class WhisperDownloadError(Exception):
+    """yt-dlp could not fetch the audio (private, removed, over the size cap, no network)."""
+
+
+WHISPER_MAX_FILESIZE = 200 * 1024 * 1024
+WHISPER_FORMAT = "bestaudio[ext=m4a]/bestaudio"
+_WHISPER_SEM = threading.Semaphore(1)  # one transcription at a time per process
+_WHISPER_LOCK = threading.Lock()
+_WHISPER_MODELS: dict[str, object] = {}
+
+
+def _whisper_model(name: str):
+    with _WHISPER_LOCK:
+        model = _WHISPER_MODELS.get(name)
+        if model is None:
+            from faster_whisper import WhisperModel  # lazy: the package is optional
+
+            model = _WHISPER_MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8")
+        return model
+
+
+def whisper_transcribe(video_id: str, settings: Settings) -> list[Cue]:
+    """Audio only, transcribed locally on CPU. Never uses browser cookies; the audio lives in a temporary
+    directory that is gone when this returns or raises."""
+    import yt_dlp
+
+    with _WHISPER_SEM, tempfile.TemporaryDirectory() as tmp:
+        opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": WHISPER_FORMAT,
+                "max_filesize": WHISPER_MAX_FILESIZE, "outtmpl": str(Path(tmp) / "%(id)s.%(ext)s")}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+        except yt_dlp.utils.DownloadError as e:
+            raise WhisperDownloadError(str(e)) from e
+        files = sorted(p for p in Path(tmp).iterdir() if p.is_file())
+        if not files:  # yt-dlp skips a file over max_filesize without raising
+            raise WhisperDownloadError("yt-dlp produced no audio file")
+        segments, _info = _whisper_model(settings.whisper_model).transcribe(str(files[0]), vad_filter=True)
+        cues = [Cue(seg.start, seg.end - seg.start, seg.text.strip()) for seg in segments if seg.text.strip()]
+    if not cues:
+        raise NoCaptions("whisper heard no speech")
+    return cues
+
+
 def _is_429(e: Exception) -> bool:
     msg = str(e).lower()
     return "429" in msg or "too many requests" in msg
@@ -120,10 +164,10 @@ def _is_429(e: Exception) -> bool:
 
 class TranscriptRouter:
     def __init__(self, settings: Settings, youtube: YouTube, gemini_fn=llm.gemini_generate, *,
-                 ytdlp_fn=ytdlp_subtitles, breaker: CircuitBreaker | None = None,
+                 ytdlp_fn=ytdlp_subtitles, whisper_fn=whisper_transcribe, breaker: CircuitBreaker | None = None,
                  throttle: Throttle | None = None, sleep: Callable[[float], None] = time.sleep):
         self._settings, self._yt = settings, youtube
-        self._gemini, self._ytdlp = gemini_fn, ytdlp_fn
+        self._gemini, self._ytdlp, self._whisper = gemini_fn, ytdlp_fn, whisper_fn
         self._breaker = breaker or CAPTIONS_BREAKER
         self._throttle = throttle or CAPTIONS_THROTTLE
         self._sleep = sleep
@@ -133,7 +177,7 @@ class TranscriptRouter:
         reason = "captions_blocked"
         for route in self._settings.transcript_routes:
             try:
-                cues, reason = self._try(route, video_id)
+                cues, reason = self._try(route, video_id, meta)
             except Exception:  # a route must never take the job down; record and try the next
                 cues, reason = [], f"{route.split('_')[0]}_error"
             if cues:
@@ -142,7 +186,7 @@ class TranscriptRouter:
                 reason = "no_captions" if route == "captions" else f"{route}_empty"
         return None, [], reason
 
-    def _try(self, route: str, video_id: str) -> tuple[list[Cue], str | None]:
+    def _try(self, route: str, video_id: str, meta: VideoMeta | None = None) -> tuple[list[Cue], str | None]:
         if route == "captions":
             return self._captions(video_id)
         if route == "ytdlp_cookies":
@@ -160,6 +204,15 @@ class TranscriptRouter:
                 return [], "gemini_quota"
             cues = parse_gemini_transcript(text)
             return cues, (None if cues else "gemini_empty")
+        if route == "whisper":
+            if meta is not None and meta.duration_s and meta.duration_s > self._settings.whisper_max_duration_s:
+                return [], "whisper_too_long"  # nothing is downloaded
+            try:
+                return self._whisper(video_id, self._settings), None
+            except WhisperDownloadError:
+                return [], "whisper_download_failed"
+            except NoCaptions:
+                return [], "whisper_empty"
         return [], f"unknown_route_{route}"
 
     def _captions(self, video_id: str) -> tuple[list[Cue], str | None]:

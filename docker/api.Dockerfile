@@ -22,11 +22,17 @@ RUN pip install torch --index-url https://download.pytorch.org/whl/cpu
 COPY requirements.txt requirements-platform.txt ./
 RUN pip install -r requirements-platform.txt
 
+# Opt-in local Whisper transcript route (TRANSCRIPT_ROUTES=whisper): docker compose build --build-arg INSTALL_WHISPER=true
+ARG INSTALL_WHISPER=false
+COPY requirements-whisper.txt ./
+RUN if [ "$INSTALL_WHISPER" = "true" ]; then pip install -r requirements-whisper.txt; fi
+
 COPY backend ./backend
 COPY --from=web /web/dist ./web/dist
 
 # Code stays root-owned and read-only for the runtime user
-RUN useradd --create-home --uid 10001 tutor
+RUN useradd --create-home --uid 10001 tutor \
+ && install -d -o tutor -g tutor /home/tutor/.cache/huggingface
 USER tutor
 
 # Secrets arrive only through the container environment (compose env_file); never read backend/.env here.
