@@ -59,7 +59,9 @@ class Settings:
     working_memory_tokens: int = 12_000  # the tutor's working-memory window
     ingest_summaries: bool = True  # INGEST_SUMMARIES: summarise sections after ingestion
     ingest_summary_budget_usd: float = 0.50  # per roadmap; past it summary jobs are skipped
-    notes_dir: Path = REPO_ROOT / "exports" / "notes"  # NOTES_DIR: may be the learner's own Obsidian vault
+    # NOTES_DIR: may be the learner's own Obsidian vault. Outside the repo on purpose: deploy_to_hf.py uploads the repo
+    # root, so a notes folder inside it could be swept up. A relative NOTES_DIR resolves against the repo root.
+    notes_dir: Path = Path.home() / "RoadmapTutor" / "notes"
     whisper_model: str = "base"  # WHISPER_MODEL: faster-whisper model for the opt-in "whisper" transcript route
     whisper_max_duration_s: int = 3600  # WHISPER_MAX_DURATION_S: longer videos are not downloaded or transcribed
     notes_export: bool = True  # NOTES_EXPORT: false stops every write to notes_dir (the zip download still works)
@@ -71,6 +73,12 @@ class Settings:
             raise SettingsError(
                 "TRANSCRIPT_ROUTES=whisper needs faster-whisper: pip install -r requirements-whisper.txt, "
                 "or build the image with INSTALL_WHISPER=true")
+
+
+def _notes_dir(raw: str) -> Path:
+    """`~` expands; a relative path is relative to the repo root, not to whatever directory the server started in."""
+    path = Path(raw.strip()).expanduser()
+    return path if path.is_absolute() else REPO_ROOT / path
 
 
 def _parse_bool(name: str, raw: str | None) -> bool:
@@ -184,7 +192,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         whisper_max_duration_s=_parse_int(
             "WHISPER_MAX_DURATION_S", env.get("WHISPER_MAX_DURATION_S"), d.whisper_max_duration_s, 60
         ),
-        notes_dir=Path(env["NOTES_DIR"]) if (env.get("NOTES_DIR") or "").strip() else d.notes_dir,
+        notes_dir=_notes_dir(env["NOTES_DIR"]) if (env.get("NOTES_DIR") or "").strip() else d.notes_dir,
         notes_export=(_parse_bool("NOTES_EXPORT", env.get("NOTES_EXPORT"))
                       if (env.get("NOTES_EXPORT") or "").strip() else d.notes_export),
     )

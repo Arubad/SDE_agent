@@ -30,7 +30,8 @@ services:
       PLAYWRIGHT_MCP_URL: http://playwright-mcp:8931/mcp
       NOTES_DIR: /app/exports/notes
     volumes:
-      - ./exports:/app/exports
+      # notes live outside the repo (deploy_to_hf.py uploads the repo root); NOTES_HOST_DIR overrides the host folder
+      - ${NOTES_HOST_DIR:-${HOME}/RoadmapTutor/notes}:/app/exports/notes
       # faster-whisper model downloads (only used with TRANSCRIPT_ROUTES=whisper); /home/tutor is the image user's home
       - whisper_models:/home/tutor/.cache/huggingface
     ports:

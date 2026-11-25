@@ -143,7 +143,10 @@ def test_tutor_settings_rejected(env):
 
 def test_notes_settings(tmp_path):
     d = load_settings({})
-    assert d.notes_dir == Path(__file__).resolve().parents[3] / "exports" / "notes" and d.notes_export is True
+    assert d.notes_dir == Path.home() / "RoadmapTutor" / "notes" and d.notes_export is True
+    repo = Path(__file__).resolve().parents[3]
+    assert load_settings({"NOTES_DIR": "my/notes"}).notes_dir == repo / "my" / "notes"  # not the cwd
+    assert load_settings({"NOTES_DIR": "~/vault"}).notes_dir == Path.home() / "vault"
     s = load_settings({"NOTES_DIR": str(tmp_path), "NOTES_EXPORT": "false"})
     assert s.notes_dir == tmp_path and s.notes_export is False
     assert load_settings({"NOTES_DIR": "  ", "NOTES_EXPORT": ""}).notes_dir == d.notes_dir

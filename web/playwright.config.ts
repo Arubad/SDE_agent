@@ -1,3 +1,4 @@
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
@@ -16,6 +17,8 @@ const ingestEnv = {
   EMBEDDER: "hash",
   PLATFORM_QDRANT_URL: ":memory:",
   INGEST_WORKERS: "1",
+  // Tutor sessions export notes after they are curated: keep them out of the real default folder (~/RoadmapTutor).
+  NOTES_DIR: path.join(os.tmpdir(), "roadmap-tutor-e2e-notes"),
 };
 
 function server(port: number, database: string, extraEnv: Record<string, string>) {

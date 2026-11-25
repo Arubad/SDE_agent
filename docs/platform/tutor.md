@@ -345,8 +345,14 @@ Safety rests on these controls:
 - **Notes for sessions curated before migration 0011 have no skills or mastery changes**, because those sessions
   stored neither.
 - **The notes folder lock is per process.** Two API processes writing one folder are not serialised.
-- **A bind-mounted export folder must be writable by uid 10001** on Linux (the `tutor` user in the image). Otherwise
-  note writes fail. The curator stays quiet about it, and `POST /api/roadmaps/{slug}/notes` returns 503.
+- **A bind-mounted notes folder must be writable by uid 10001** on Linux (the `tutor` user in the image): the host
+  folder (default `~/RoadmapTutor/notes`) needs `mkdir -p ~/RoadmapTutor/notes && sudo chown -R 10001 ~/RoadmapTutor/notes`.
+  Otherwise note writes fail. The curator stays quiet about it, and `POST /api/roadmaps/{slug}/notes` returns 503.
+- **After changing the study time or zone, delete the imported calendar and import again.** Without a replan the UID
+  and `SEQUENCE` stay the same, so some calendar apps will not update the events.
+- **Whisper and unknown durations.** The yt-dlp match filter (`!is_live & duration <=? WHISPER_MAX_DURATION_S`)
+  tolerates a video whose duration is unknown, as yt-dlp does for a missing field. Those are still downloaded,
+  bounded by the 200 MB size cap. Live streams and videos over the cap are skipped and reported as `whisper_too_long`.
 - **Curation needs `INGEST_WORKERS` of at least 1.** `curate_session` and `summarize_document` are jobs on the
   durable queue; with `INGEST_WORKERS=0` they wait, summaries and facts are not written, and (without raw consent)
   the sweep drops the thread after 24 h, so that session's summary input is lost.
@@ -393,15 +399,19 @@ active plan the route returns 404: "No active study plan yet. Start a tutor sess
 The curator syncs the folder after each session, and so do deleting a session and resetting progress. The web app's
 "Update notes folder" button (`POST /api/roadmaps/{slug}/notes`) rebuilds it, and "Download notes (.zip)"
 (`GET /api/roadmaps/{slug}/notes.zip`) works even when folder writes are off. `NOTES_DIR` defaults to
-`<repo>/exports/notes`, and compose bind-mounts `./exports` at `/app/exports`. You can point it at an Obsidian vault.
+`~/RoadmapTutor/notes`, outside the repo on purpose (`deploy_to_hf.py` uploads the repo root). Compose bind-mounts
+that host folder, or `NOTES_HOST_DIR` if set, at `/app/exports/notes`, so the folder the web app reports is the
+container path. You can point it at an Obsidian vault. A relative `NOTES_DIR` is resolved against the repo root, which
+puts it inside the repo again: keep it elsewhere, because the HF deploy script can sweep up folders in the repo.
 `NOTES_EXPORT=false` stops every write to the folder. A failed write in the curator or a delete route is logged
 (path and exception type only) and never fails the request.
 
 The writer only touches files listed in its manifest. A file of yours with the same name as one of ours, or
-differing only in letter case, is skipped, reported as `skipped`, and never overwritten or deleted. Files are
+differing only in letter case, is skipped, reported as `skipped`, and never overwritten or deleted. The manifest also
+records a sha256 of each file it wrote: If you edit an exported note, the exporter stops updating it and leaves it alone; delete it to get a fresh copy. Files are
 claimed in the manifest before they are written, so a sync that stops halfway still owns what it started. Syncs into
 one folder are serialised within one process. Note and folder names pass through `safe_name`: characters that break
-links or file systems become spaces, names are capped at 80 characters, and names that collide get a suffix.
+links or file systems become spaces, names are capped at 80 characters and 200 bytes, and names that collide get a suffix.
 
 **Background jobs.** A running job refreshes its lease every 120 s (`HEARTBEAT_S`), so the 600 s reaper only requeues
 jobs whose worker died.

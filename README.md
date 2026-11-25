@@ -332,7 +332,8 @@ approve them.
 - per-turn budgets of 6 steps, 60,000 tokens and $0.02.
 
 Exports: a calendar file (`.ics`) of your study plan, and Markdown notes (one per session, one per skill and a hub)
-that sync to a folder, which can be an Obsidian vault, or download as a zip. They hold progress only, never remembered
+that sync to a folder (default `~/RoadmapTutor/notes`, outside the repo), which can be an Obsidian vault, or download
+as a zip. They hold progress only, never remembered
 facts or raw messages.
 
 Dropped by choice: code exercises, a code sandbox and flashcards. The tutor says so when you ask for an exercise.

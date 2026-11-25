@@ -611,18 +611,26 @@ This section supersedes the earlier text where they differ. The details are in `
 - **E4, notes layout:** under `NOTES_DIR/<roadmap folder>/`: a hub `<Roadmap title>.md`, `skills/<Skill>.md`,
   `sessions/<YYYY-MM-DD> <title>.md` for each ended and curated session, and the manifest `.roadmap-tutor.json`.
 - **E5, file names:** `safe_name` applies NFC, replaces link- and file-system-breaking characters with a space, caps
-  names at 80 characters and falls back to `untitled`. Case-insensitive collisions get a suffix.
+  names at 80 characters and 200 UTF-8 bytes (cut on a character boundary, so every name stays under the 255-byte file
+  name limit with a suffix and `.md`) and falls back to `untitled`. Case-insensitive collisions get a suffix.
 - **E6, frontmatter:** scalars are written with `json.dumps` (a valid YAML double-quoted string), so no YAML library
   is needed.
-- **E7, when notes are written:** by the curator after each session, by delete-session and reset-progress, and by
+- **E7, when notes are written** (into `NOTES_DIR`, default `~/RoadmapTutor/notes`, outside the repo because
+  `deploy_to_hf.py` uploads the repo root; compose mounts `${NOTES_HOST_DIR:-${HOME}/RoadmapTutor/notes}` at
+  `/app/exports/notes`; a relative `NOTES_DIR` resolves against the repo root): by the curator after each session, by delete-session and reset-progress, and by
   `POST /api/roadmaps/{slug}/notes`. A failed write is logged and never fails the caller. `NOTES_EXPORT=false` stops
   folder writes; the zip still works. The writer touches only files in its manifest, skips a file of the user's with
   the same name (or differing in case) and reports it as `skipped`, claims files in the manifest before writing, and
-  serialises syncs per folder within one process. Notes hold no learner facts or raw messages and are redacted.
+  serialises syncs per folder within one process (the render happens inside the lock, so a stale render cannot undo a
+  delete). The manifest records a sha256 of every file it wrote; a file the learner edited is released, left alone
+  and counted as `skipped`. Body fields are escaped: no raw HTML, no injected headings or wikilinks. Notes hold no
+  learner facts or raw messages and are redacted.
 - **E8, Whisper:** it runs inline in the `video` job as route `whisper`, opt-in through `TRANSCRIPT_ROUTES`. One
   transcription at a time per process, CPU int8, audio only and never with browser cookies, in a temp dir that is
   deleted afterwards. `WHISPER_MODEL` (default `base`) and `WHISPER_MAX_DURATION_S` (default 3600). Failure reasons:
-  `whisper_too_long`, `whisper_download_failed`, `whisper_empty`, `whisper_error`.
+  `whisper_too_long`, `whisper_download_failed`, `whisper_empty`, `whisper_error`. A yt-dlp match filter
+  (`!is_live & duration <=? cap`) rejects live streams and over-long videos, reported as `whisper_too_long`; an unknown
+  duration is tolerated (still downloaded, within the 200 MB cap).
 - **E9, job heartbeat:** a running job refreshes `locked_at` every `HEARTBEAT_S = 120` s, fenced on `locked_by`, so
   the 600 s reaper requeues only jobs whose worker died. It applies to every job type.
 - **E10, installing Whisper:** `requirements-whisper.txt` (`faster-whisper==1.2.1`), or the image build arg
@@ -632,8 +640,11 @@ This section supersedes the earlier text where they differ. The details are in `
   tutor doesn't run code exercises; here is the concept instead." `SkillProgress.next_review_at` stays, unused.
 - **Known limits:**
   - A plan with fewer sessions leaves the extra old calendar events behind, because there is no `METHOD:CANCEL`.
+  - After changing the study time or zone, delete the imported calendar and import again: without a replan the UID and
+    `SEQUENCE` do not change, so some calendar apps will not update the events.
   - Whisper is CPU-bound and runs one transcription at a time.
-  - An export folder bind-mounted on Linux must be writable by uid 10001 (the image's `tutor` user), or notes writes
-    fail. The curator stays quiet about it, and `POST /notes` returns 503.
+  - The host notes folder (default `~/RoadmapTutor/notes`) bind-mounted on Linux must be writable by uid 10001 (the
+    image's `tutor` user): `mkdir -p ~/RoadmapTutor/notes && sudo chown -R 10001 ~/RoadmapTutor/notes`. Otherwise notes
+    writes fail. The curator stays quiet about it, and `POST /notes` returns 503.
   - The notes folder lock is per process, so two processes syncing one folder are not serialised.
   - Notes for sessions curated before migration 0011 have no skills or mastery changes.

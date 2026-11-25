@@ -38,6 +38,18 @@ describe("Exports", () => {
     expect(await exportActions("k8s").rebuild()).toBe("Notes written to /notes/k8s");
   });
 
+  it("mentions the files it left alone, and keeps the plain text when there are none", async () => {
+    rebuild.mockResolvedValueOnce({ dir: "/notes/k8s", written: 3, removed: 0, skipped: 2 });
+    expect(await exportActions("k8s").rebuild()).toBe(
+      "Notes written to /notes/k8s (2 left alone because you edited them or they're yours)",
+    );
+  });
+
+  it("tells the learner that edited notes are left alone", () => {
+    const html = renderToStaticMarkup(<Exports slug="k8s" onUnauthorized={() => {}} />);
+    expect(html).toContain("If you edit an exported note, the exporter stops updating it and leaves it alone; delete it to get a fresh copy.");
+  });
+
   it("returns the API's message when the rebuild fails", async () => {
     rebuild.mockRejectedValueOnce(new ApiError(503, "Couldn't write notes to /notes: PermissionError"));
     expect(await exportActions("k8s").rebuild()).toBe("Couldn't write notes to /notes: PermissionError");

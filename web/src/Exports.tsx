@@ -17,7 +17,12 @@ export function exportActions(slug: string) {
   return {
     calendar: () => file("/plan.ics", `${slug}-study-plan.ics`),
     zip: () => file("/notes.zip", `${slug}-notes.zip`),
-    rebuild: () => run(async () => `Notes written to ${(await rebuildNotes(slug)).dir}`),
+    rebuild: () =>
+      run(async () => {
+        const { dir, skipped } = await rebuildNotes(slug);
+        const left = skipped ? ` (${skipped} left alone because you edited them or they're yours)` : "";
+        return `Notes written to ${dir}${left}`;
+      }),
   };
 }
 
@@ -48,6 +53,9 @@ export function Exports({ slug, onUnauthorized }: { slug: string; onUnauthorized
         <button type="button" className="secondary" disabled={busy} onClick={() => go(actions.zip)}>Download notes (.zip)</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => go(actions.rebuild)}>Update notes folder</button>
       </div>
+      <p className="muted small">
+        If you edit an exported note, the exporter stops updating it and leaves it alone; delete it to get a fresh copy.
+      </p>
       {message && (message.ok ? <p className="muted small" role="status">{message.text}</p> : <p className="error" role="alert">{message.text}</p>)}
     </section>
   );

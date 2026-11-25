@@ -129,7 +129,7 @@ Off by default. It is the last resort for videos with no captions, for example `
 | Variable | Default | Meaning |
 |---|---|---|
 | `WHISPER_MODEL` | `base` | `tiny`, `base`, `small`, `medium`, `large-v3` or `turbo`. Bigger is slower and more accurate. The model downloads on first use. |
-| `WHISPER_MAX_DURATION_S` | `3600` | Videos longer than this are skipped before any download. Minimum 60. |
+| `WHISPER_MAX_DURATION_S` | `3600` | Live streams and videos longer than this are skipped (`whisper_too_long`); a video with no known duration is still downloaded, within the 200 MB cap. Minimum 60. |
 
 Audio only goes to a temporary folder that is deleted afterwards. It runs on the CPU (int8), one transcription at a
 time per process, so a long video takes a while. The video job keeps its lease alive while it runs. A failed video
@@ -140,16 +140,19 @@ report.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NOTES_DIR` | `<repo>/exports/notes` | Where session notes are synced. May be an Obsidian vault. Compose sets `/app/exports/notes` and bind-mounts `./exports` there. |
+| `NOTES_DIR` | `~/RoadmapTutor/notes` | Where session notes are synced. May be an Obsidian vault. Kept outside the repo because `deploy_to_hf.py` uploads the repo root; a relative path resolves against the repo root, so a folder inside the repo can be swept up by that script. Compose sets `/app/exports/notes` and bind-mounts `${NOTES_HOST_DIR:-~/RoadmapTutor/notes}` there. |
 | `NOTES_EXPORT` | `true` | `false` stops every write to `NOTES_DIR`. The zip download still works. |
 
 The calendar is `GET /api/roadmaps/{slug}/plan.ics` (import it into your calendar app), and the tutor tab has
 download buttons for it and for the notes. Set your study time and time zone in the study settings first. What the
 files hold, and how the notes writer protects your own files, is in [tutor.md](tutor.md#exports).
 
-On Linux, an export folder you bind-mount must be writable by uid 10001, the `tutor` user in the image, or notes
-writes fail: the curator says nothing, and `POST /api/roadmaps/{slug}/notes` returns 503. For example
-`mkdir -p exports && sudo chown 10001 exports`.
+Under compose, the web app shows the container path: `/app/exports/notes` is the host folder `~/RoadmapTutor/notes`,
+or `NOTES_HOST_DIR` if you set it. If you edit an exported note, the exporter stops updating it and leaves it alone; delete it to get a fresh copy.
+
+On Linux, the host folder (default `~/RoadmapTutor/notes`) must be writable by uid 10001, the `tutor` user in the
+image, or notes writes fail: the curator says nothing, and `POST /api/roadmaps/{slug}/notes` returns 503:
+`mkdir -p ~/RoadmapTutor/notes && sudo chown -R 10001 ~/RoadmapTutor/notes`.
 
 ## Tutor settings
 
