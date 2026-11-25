@@ -1,4 +1,5 @@
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -409,12 +410,16 @@ def test_heartbeat_is_fenced(engine, rid, fake_clock):
 
 def test_heartbeat_keeps_lease(engine, rid, ctx, fake_clock, monkeypatch):
     (jid,) = _add(engine, rid)
-    reached, _ = _counting_heartbeat(monkeypatch, 2)
+    _, calls = _counting_heartbeat(monkeypatch, 2)
     release = threading.Event()
 
     def handler(c, job):
         fake_clock["now"] += timedelta(seconds=700)  # past the lease, as a long transcription would be
-        assert reached.wait(5)
+        after = len(calls)  # beats before the jump saw the old clock; one more may be in flight: wait for two after it
+        deadline = time.monotonic() + 5
+        while len(calls) < after + 2 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert len(calls) >= after + 2
         assert queue.requeue_expired(engine, lease_s=600) == 0  # the heartbeat kept locked_at fresh
         release.set()
         return {"ok": True}
