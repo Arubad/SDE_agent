@@ -173,7 +173,7 @@ def test_settings_defaults_are_not_written(engine):
     slug = _slug(engine, new_session(engine))
     got = get_study_settings(engine, slug)
     assert got == {"weekly_hours": None, "effective_weekly_hours": 3, "session_minutes": 45,
-                   "study_days": [0, 1, 2, 3, 4], "deadline": None}
+                   "study_days": [0, 1, 2, 3, 4], "deadline": None, "study_time": "19:00", "timezone": "UTC"}
     with session_scope(engine) as s:
         assert s.scalars(select(planner.StudySettings)).all() == []
 
@@ -408,3 +408,17 @@ def _grader_group(builder):
         builder.add_edge("grader", planner.ENTRY)
 
     return Group("grader", None, wire)
+
+
+def test_study_time_and_zone_defaults_and_validation(engine):
+    roadmap_slug = _slug(engine, new_session(engine))
+    v = planner.get_study_settings(engine, roadmap_slug)
+    assert (v["study_time"], v["timezone"]) == ("19:00", "UTC")
+    v = planner.put_study_settings(engine, roadmap_slug, study_time="07:30", timezone="Asia/Kolkata")
+    assert (v["study_time"], v["timezone"]) == ("07:30", "Asia/Kolkata")
+    for bad in ("7:30", "24:00", "19:60", "", 1930):
+        with pytest.raises(ValueError, match="study_time must be HH:MM"):
+            planner.put_study_settings(engine, roadmap_slug, study_time=bad)
+    for bad in ("Mars/Olympus", "../etc/passwd", "", None):
+        with pytest.raises(ValueError, match="timezone must be an IANA time zone"):
+            planner.put_study_settings(engine, roadmap_slug, timezone=bad)

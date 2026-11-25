@@ -188,11 +188,28 @@ def _resolve_weak_spots(ctx, reply: dict, mastery_log: list[dict], slug: str) ->
             store.set_mastery(ctx.engine, slug, entry["skill_id"], entry["mastery"], left)
 
 
-def _commit(ctx, sid: uuid.UUID, title: str | None, summary: str, keep_raw: bool) -> None:
+def session_coverage(state: dict, known: set[str]) -> tuple[list[str], list[dict]]:
+    """What a session covered, from its final graph state: the skill ids (planned for the session, then touched by
+    the assessor; unique, in that order, limited to `known`) and, per skill, the first `before` and last `after`
+    of `mastery_log`."""
+    session = ((state.get("today") or {}).get("session")) or {}
+    log_ = [e for e in state.get("mastery_log") or [] if isinstance(e, dict) and e.get("skill_id") in known]
+    ids = [i for i in session.get("skills") or [] if isinstance(i, str) and i in known]
+    ids += [e["skill_id"] for e in log_]
+    changes: dict[str, dict] = {}
+    for e in log_:
+        change = changes.setdefault(e["skill_id"], {"skill_id": e["skill_id"], "before": e.get("before")})
+        change["after"] = e.get("after")
+    return list(dict.fromkeys(ids)), list(changes.values())
+
+
+def _commit(ctx, sid: uuid.UUID, title: str | None, summary: str, keep_raw: bool, skills: list[str],
+            mastery_changes: list[dict]) -> None:
     with session_scope(ctx.engine) as s:
         row = s.get(TutorSession, sid, with_for_update=True)
         row.title, row.summary = title, summary
         row.curated_at, row.raw_kept = datetime.now(timezone.utc), keep_raw
+        row.skills, row.mastery_changes = skills, mastery_changes
 
 
 def _cost(trace) -> float:
@@ -213,7 +230,8 @@ def curate_session(ctx, job) -> dict:
         if row is None:
             return {"skipped": "no_session"}
         status, curated = row.status, row.curated_at is not None
-        slug = s.get(Roadmap, row.roadmap_id).slug
+        roadmap = s.get(Roadmap, row.roadmap_id)
+        slug, spec = roadmap.slug, roadmap.spec
     if status != "ended":
         raise PermanentError("session is still active")
     settings = store.get_settings(ctx.engine)
@@ -254,7 +272,8 @@ def curate_session(ctx, job) -> dict:
             n_written, n_updated, n_skipped = _write_facts(ctx, embedder, reply, {f["id"] for f in facts}, slug,
                                                            str(sid))
         _resolve_weak_spots(ctx, reply, mastery_log, slug)
-    _commit(ctx, sid, title, summary, keep_raw)
+    covered, changes = session_coverage(state, {sk["id"] for sk in store.skills(spec)} if spec else set())
+    _commit(ctx, sid, title, summary, keep_raw, covered, changes)
     if not keep_raw:
         _delete_thread(url, str(sid))
     return done(facts=n_written, updated=n_updated, skipped=n_skipped)

@@ -427,12 +427,12 @@ def test_study_settings_roundtrip_and_validation(client, engine):
     _roadmap(engine)
     assert client.get("/api/roadmaps/rm/study-settings").json() == {
         "weekly_hours": None, "effective_weekly_hours": 3, "session_minutes": 45, "study_days": [0, 1, 2, 3, 4],
-        "deadline": None}
+        "deadline": None, "study_time": "19:00", "timezone": "UTC"}
     r = client.put("/api/roadmaps/rm/study-settings", json={"weekly_hours": 6, "study_days": [5, 6],
                                                             "deadline": "2027-01-31"})
     assert r.status_code == 200
     saved = {"weekly_hours": 6.0, "effective_weekly_hours": 6.0, "session_minutes": 45, "study_days": [5, 6],
-             "deadline": "2027-01-31"}
+             "deadline": "2027-01-31", "study_time": "19:00", "timezone": "UTC"}
     assert r.json() == saved and client.get("/api/roadmaps/rm/study-settings").json() == saved
     for bad, message in (({"session_minutes": 5}, "session_minutes must be a whole number from 15 to 240"),
                          ({"deadline": "soon"}, "deadline must be an ISO date (YYYY-MM-DD) or null"),

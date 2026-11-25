@@ -66,12 +66,13 @@ def _ended(engine, **kw) -> str:
     return sid
 
 
-def _seed(db_url, sid, messages=MSGS, mastery_log=()):
+def _seed(db_url, sid, messages=MSGS, mastery_log=(), today=None):
     """Write a checkpoint for the session's thread by running a one-node graph on the real Postgres saver."""
     async def go():
         async with open_saver(db_url) as saver:
             g = StateGraph(TutorState)
-            g.add_node("n", lambda s: {"messages": list(messages), "mastery_log": list(mastery_log)})
+            g.add_node("n", lambda s: {"messages": list(messages), "mastery_log": list(mastery_log),
+                                              "today": today})
             g.add_edge(START, "n")
             g.add_edge("n", END)
             await g.compile(checkpointer=saver).ainvoke({}, {"configurable": {"thread_id": sid}})
@@ -234,6 +235,28 @@ def test_resolved_weak_spots_only_where_mastery_rose(engine, db_url, clear_memo)
     prog = {p["skill_id"]: p for p in store.get_progress(engine, slug)}
     assert prog["cache-basics"]["weak_spots"] == ["keys"] and prog["cache-basics"]["mastery"] == 0.6
     assert prog["eviction"]["weak_spots"] == ["lru", "lfu"]
+
+
+def test_session_coverage():
+    state = {"today": {"session": {"skills": ["cache-basics", "eviction"]}},
+             "mastery_log": [{"skill_id": "eviction", "before": 0.2, "after": 0.4},
+                             {"skill_id": "eviction", "before": 0.4, "after": 0.6},
+                             {"skill_id": "ghost", "before": 0, "after": 1}]}
+    assert curator.session_coverage(state, {"cache-basics", "eviction"}) == (
+        ["cache-basics", "eviction"], [{"skill_id": "eviction", "before": 0.2, "after": 0.6}])
+    assert curator.session_coverage({}, {"cache-basics"}) == ([], [])
+
+
+def test_curator_persists_coverage(engine, db_url, clear_memo):
+    sid = _ended(engine)
+    assert _row(engine, sid).skills == [] and _row(engine, sid).mastery_changes == []
+    _seed(db_url, sid, today={"session": {"skills": ["cache-basics"]}},
+          mastery_log=[{"skill_id": "cache-basics", "before": 0.0, "after": 0.5}])
+    with fake_llm.script([_reply()]):
+        curate_session(_ctx(engine, db_url), _job(sid))
+    row = _row(engine, sid)
+    assert row.skills == ["cache-basics"]
+    assert row.mastery_changes == [{"skill_id": "cache-basics", "before": 0.0, "after": 0.5}]
 
 
 def test_title_and_summary_are_redacted_and_capped(engine, db_url, clear_memo):

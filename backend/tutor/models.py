@@ -300,6 +300,8 @@ class TutorSession(Base):
     curated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     raw_kept: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     cost_usd: Mapped[float] = mapped_column(Numeric(12, 6), nullable=False, default=0, server_default="0")
+    skills: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    mastery_changes: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
 
 
 class StudySettings(Base):
@@ -315,6 +317,8 @@ class StudySettings(Base):
         JSONB, nullable=False, default=lambda: [0, 1, 2, 3, 4], server_default="[0,1,2,3,4]"
     )
     deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
+    study_time: Mapped[str] = mapped_column(Text, nullable=False, default="19:00", server_default="19:00")
+    timezone: Mapped[str] = mapped_column(Text, nullable=False, default="UTC", server_default="UTC")
 
 
 class StudyPlan(Base):

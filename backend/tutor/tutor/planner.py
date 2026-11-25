@@ -13,10 +13,12 @@ from __future__ import annotations
 import asyncio
 
 import math
+import re
 import uuid
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from langgraph.graph import END, StateGraph
 from langgraph.types import interrupt
@@ -37,7 +39,9 @@ HORIZON = 5  # sessions compared when deciding whether a replan is big
 BIG_CHANGE = 2  # a replan is big when this many of the next HORIZON sessions' skills were replaced
 DEFAULT_WEEKLY_HOURS = 5
 MAX_RESOURCES = 3
-_FIELDS = ("weekly_hours", "session_minutes", "study_days", "deadline")
+_FIELDS = ("weekly_hours", "session_minutes", "study_days", "deadline", "study_time", "timezone")
+_TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+_ZONE = re.compile(r"[A-Za-z][A-Za-z0-9_+\-]*(/[A-Za-z0-9_+\-]+)*")
 
 
 def today_date() -> date:
@@ -59,7 +63,9 @@ def _view(rm: Roadmap, row: StudySettings | None) -> dict:
             "effective_weekly_hours": stored or (rm.spec or {}).get("weekly_hours") or DEFAULT_WEEKLY_HOURS,
             "session_minutes": row.session_minutes if row else 45,
             "study_days": sorted(row.study_days) if row else [0, 1, 2, 3, 4],
-            "deadline": row.deadline.isoformat() if row and row.deadline else None}
+            "deadline": row.deadline.isoformat() if row and row.deadline else None,
+            "study_time": row.study_time if row else "19:00",
+            "timezone": row.timezone if row else "UTC"}
 
 
 def get_study_settings(engine: Engine, slug: str) -> dict:
@@ -92,6 +98,18 @@ def _clean_field(field: str, value: Any) -> Any:
                 or any(isinstance(d, bool) or not isinstance(d, int) or not 0 <= d <= 6 for d in value)):
             raise ValueError("study_days must be a non-empty list of weekday numbers, 0 (Monday) to 6 (Sunday)")
         return sorted(set(value))
+    if field == "study_time":
+        if not isinstance(value, str) or not _TIME.fullmatch(value):
+            raise ValueError("study_time must be HH:MM (24 hours)")
+        return value
+    if field == "timezone":
+        try:
+            if not isinstance(value, str) or not _ZONE.fullmatch(value):
+                raise ValueError(value)
+            ZoneInfo(value)
+        except (ValueError, OSError, LookupError):  # ZoneInfoNotFoundError is a KeyError
+            raise ValueError("timezone must be an IANA time zone, e.g. Europe/Berlin") from None
+        return value
     if value is None or isinstance(value, date):
         return value
     try:
@@ -111,7 +129,8 @@ def put_study_settings(engine: Engine, slug: str, /, **fields: Any) -> dict:
         rm = _roadmap(s, slug)
         row = s.get(StudySettings, rm.id)
         if row is None:
-            row = StudySettings(roadmap_id=rm.id, session_minutes=45, study_days=[0, 1, 2, 3, 4])
+            row = StudySettings(roadmap_id=rm.id, session_minutes=45, study_days=[0, 1, 2, 3, 4], study_time="19:00",
+                                timezone="UTC")
             s.add(row)
         for f, v in clean.items():
             setattr(row, f, v)

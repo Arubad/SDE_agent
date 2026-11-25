@@ -295,3 +295,23 @@ def test_downgrade_drops_checkpoint_tables(fresh_db_url):
         assert set(inspect(eng).get_table_names()) == {"alembic_version"}
     finally:
         eng.dispose()
+
+
+def test_migration_0011_head_and_columns(fresh_db_url):
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine
+
+    from backend.tutor.db import _config
+
+    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0011"
+    eng = create_engine(fresh_db_url)
+    cols = lambda table: {c["name"] for c in inspect(eng).get_columns(table)}  # noqa: E731
+    try:
+        migrate(fresh_db_url)
+        assert {"study_time", "timezone"} <= cols("study_settings")
+        assert {"skills", "mastery_changes"} <= cols("tutor_sessions")
+        downgrade(fresh_db_url, "0010")
+        assert not {"study_time", "timezone"} & cols("study_settings")
+        assert not {"skills", "mastery_changes"} & cols("tutor_sessions")
+    finally:
+        eng.dispose()
