@@ -241,6 +241,7 @@ def curate_session(ctx, job) -> dict:
     url = _url(ctx)
 
     if curated:  # nothing to curate; the thread decision is repeated (a crash may have left the thread behind)
+        notes.export_quietly(ctx.engine, ctx.settings, slug)  # a crash after the commit may have lost the export
         if not keep_raw:
             _delete_thread(url, str(sid))
         return {"facts": 0, "skipped": "already_curated"}

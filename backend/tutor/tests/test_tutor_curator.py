@@ -50,7 +50,7 @@ def _consent(engine, personal=None, raw=None):
 
 
 def _ctx(engine, db_url, **settings):
-    settings.setdefault("notes_export", False)  # the default notes folder is the repo's exports/: never in a test
+    settings.setdefault("notes_export", False)  # the default notes folder is ~/RoadmapTutor/notes: never in a test
     return JobContext(engine=engine, settings=Settings(database_url=db_url, **settings), embedder=HashEmbedder())
 
 
@@ -433,6 +433,18 @@ def test_curation_writes_the_notes_folder(engine, db_url, clear_memo, tmp_path):
     session_note = next((folder / "sessions").glob("*Cache day.md")).read_text()
     assert "[[CACHE-BASICS]]: 0% → 50%" in session_note and "We cached." in session_note
     assert (folder / "Caching.md").exists() and (folder / ".roadmap-tutor.json").exists()
+
+
+def test_a_retry_after_a_crash_before_the_export_still_writes_the_notes(engine, db_url, clear_memo, tmp_path):
+    sid = _ended(engine)
+    _seed(db_url, sid, today={"session": {"skills": ["cache-basics"]}})
+    with fake_llm.script([_reply(title="Cache day", summary="We cached.")]):
+        curate_session(_ctx(engine, db_url), _job(sid))  # committed, but exports are off: the "crash" before the export
+    folder = tmp_path / "notes" / _slug(engine, sid)
+    assert not folder.exists()
+    out = curate_session(_ctx(engine, db_url, notes_dir=tmp_path / "notes", notes_export=True), _job(sid))
+    assert out["skipped"] == "already_curated"
+    assert next((folder / "sessions").glob("*Cache day.md")).exists()
 
 
 def test_curation_survives_an_unwritable_notes_dir(engine, db_url, clear_memo, tmp_path, caplog):
