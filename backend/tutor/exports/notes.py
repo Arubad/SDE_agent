@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import unicodedata
 import zipfile
 from datetime import timezone
@@ -244,54 +245,92 @@ def _inside(folder: Path, target: Path) -> bool:
     return target.resolve().is_relative_to(folder)
 
 
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _folder_lock(base: Path) -> threading.Lock:
+    """One lock per resolved folder: the curator job and the routes of this process never sync a folder at once."""
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(str(base), threading.Lock())
+
+
+def _present(target: Path) -> bool:
+    """Something answers to this path (on a case-insensitive file system, to any spelling of it)."""
+    return target.exists() or target.is_symlink()
+
+
+def _exact(target: Path) -> bool:
+    """The directory lists this exact name. On a case-insensitive file system `pods.md` answers to `Pods.md`, but
+    it is the learner's file, not ours: only an exact match may be overwritten or removed."""
+    try:
+        return target.name in os.listdir(target.parent)
+    except OSError:
+        return False
+
+
+def _save_manifest(manifest: Path, names) -> None:
+    body = json.dumps({"files": sorted(names)}, indent=2) + "\n"
+    try:
+        if manifest.read_text(encoding="utf-8") == body:
+            return
+    except (OSError, ValueError):
+        pass
+    _atomic_write(manifest, body)
+
+
 def write_notes(root: Path, slug: str, files: dict[str, str]) -> dict:
     """Sync `files` into `<root>/<safe slug>/`. Returns `{"dir", "written", "removed", "skipped"}`: files created or
     changed, stale files removed (only ones the previous manifest lists) and files left alone because a file that
-    is not ours already has that name. Raises OSError when the folder cannot be written."""
+    is not ours already has that name (a name that differs only in case counts as not ours). Raises OSError when
+    the folder cannot be written.
+
+    Claim before writing: the manifest is first saved as `old + planned`, so a failure or a crash half way leaves
+    every file this run may have written claimed (the next sync updates or removes them); the final manifest is
+    exactly the files now owned. A claimed file missing on disk is simply rewritten. Syncs of one folder are
+    serialised by a per-folder lock."""
     root = Path(root)
     folder = root / safe_name(slug)
     root.mkdir(parents=True, exist_ok=True)
     base = folder.resolve()
     if not base.is_relative_to(root.resolve()):
         raise OSError("the notes folder resolves outside the export folder")
-    folder.mkdir(exist_ok=True)
-    manifest = folder / MANIFEST
-    old = _owned(manifest)
-    mine: set[str] = set()
-    written = skipped = 0
-    for rel, content in files.items():
-        target = folder / rel
-        if not _inside(base, target):
-            raise OSError(f"refusing to write outside the notes folder: {rel}")
-        if (target.exists() or target.is_symlink()) and rel not in old:
-            skipped += 1  # a file we did not write: never overwritten, never claimed
-            continue
-        mine.add(rel)
-        try:
-            same = target.read_text(encoding="utf-8") == content
-        except (OSError, ValueError):
-            same = False
-        if not same:
-            _atomic_write(target, content)
-            written += 1
-    removed = 0
-    for rel in sorted(old - mine):
-        target = folder / rel
-        if _inside(base, target.parent) and (target.is_file() or target.is_symlink()):
-            target.unlink()
-            removed += 1
-    for name in _DIRS:  # empty leftovers only; rmdir refuses a directory that still holds anything
-        try:
-            (folder / name).rmdir()
-        except OSError:
-            pass
-    body = json.dumps({"files": sorted(mine)}, indent=2) + "\n"
-    try:
-        current = manifest.read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        current = None
-    if current != body:
-        _atomic_write(manifest, body)
+    with _folder_lock(base):
+        folder.mkdir(exist_ok=True)
+        manifest = folder / MANIFEST
+        old = _owned(manifest)
+        mine: dict[str, Path] = {}
+        skipped = 0
+        for rel in files:
+            target = folder / rel
+            if not _inside(base, target):
+                raise OSError(f"refusing to write outside the notes folder: {rel}")
+            if _present(target) and not (rel in old and _exact(target)):
+                skipped += 1  # not ours (or only spelled like ours): never overwritten, never claimed
+                continue
+            mine[rel] = target
+        _save_manifest(manifest, old | mine.keys())
+        written = 0
+        for rel, target in mine.items():
+            try:
+                same = target.read_text(encoding="utf-8") == files[rel]
+            except (OSError, ValueError):
+                same = False
+            if not same:
+                _atomic_write(target, files[rel])
+                written += 1
+        removed = 0
+        for rel in sorted(old - mine.keys()):
+            target = folder / rel
+            if _inside(base, target.parent) and _present(target) and _exact(target):
+                target.unlink()
+                removed += 1
+        for name in _DIRS:  # empty leftovers only; rmdir refuses a directory that still holds anything
+            try:
+                (folder / name).rmdir()
+            except OSError:
+                pass
+        _save_manifest(manifest, mine.keys())
     return {"dir": str(folder), "written": written, "removed": removed, "skipped": skipped}
 
 

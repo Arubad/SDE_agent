@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import threading
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -261,6 +262,73 @@ def test_failed_write_leaves_no_temp_file_and_keeps_the_old_content(tmp_path, mo
         notes.write_notes(tmp_path, "k8s", {**FILES, "Hub.md": "new"})
     assert (tmp_path / "k8s" / "Hub.md").read_text() == "hub"
     assert not [p for p in (tmp_path / "k8s").rglob("*") if p.name.startswith(".tmp-")]
+
+
+def test_a_failure_mid_sync_keeps_every_written_file_claimed(tmp_path, monkeypatch):
+    real = notes._atomic_write
+
+    def flaky(target, content):
+        if target.name == "B.md":
+            raise OSError("disk full")
+        real(target, content)
+
+    monkeypatch.setattr(notes, "_atomic_write", flaky)
+    with pytest.raises(OSError):
+        notes.write_notes(tmp_path, "k8s", {"A.md": "a1", "B.md": "b1"})
+    folder = tmp_path / "k8s"
+    assert (folder / "A.md").read_text() == "a1" and {"A.md", "B.md"} <= set(_manifest(folder))
+    monkeypatch.setattr(notes, "_atomic_write", real)
+    out = notes.write_notes(tmp_path, "k8s", {"A.md": "a2", "B.md": "b2"})
+    assert out["skipped"] == 0 and (folder / "A.md").read_text() == "a2" and _manifest(folder) == ["A.md", "B.md"]
+    out = notes.write_notes(tmp_path, "k8s", {"B.md": "b2"})  # A.md was claimed, so it is removed normally
+    assert out["removed"] == 1 and not (folder / "A.md").exists()
+
+
+def test_a_claimed_file_missing_on_disk_is_rewritten(tmp_path):
+    notes.write_notes(tmp_path, "k8s", {"A.md": "a"})
+    (tmp_path / "k8s" / "A.md").unlink()
+    out = notes.write_notes(tmp_path, "k8s", {"A.md": "a"})
+    assert out["written"] == 1 and out["skipped"] == 0
+
+
+def test_concurrent_syncs_of_one_folder_end_consistent(tmp_path):
+    sets = [{f"S{n}-{i}.md": f"{n}{i}" for i in range(15)} for n in range(4)]
+    threads = [threading.Thread(target=notes.write_notes, args=(tmp_path, "k8s", s)) for s in sets for _ in range(3)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    folder = tmp_path / "k8s"
+    on_disk = sorted(p.name for p in folder.glob("*.md"))
+    assert _manifest(folder) == on_disk and on_disk in [sorted(s) for s in sets]
+
+
+def _case_insensitive(monkeypatch):
+    """Make `exists()` answer for any spelling, like APFS or NTFS do."""
+    def present(target):
+        names = os.listdir(target.parent) if target.parent.is_dir() else []
+        return target.name.casefold() in {n.casefold() for n in names}
+
+    monkeypatch.setattr(notes, "_present", present)
+
+
+def test_case_insensitive_fs_never_removes_the_learners_look_alike_file(tmp_path, monkeypatch):
+    folder = tmp_path / "k8s"
+    notes.write_notes(tmp_path, "k8s", {"skills/Pods.md": "ours"})
+    (folder / "skills" / "Pods.md").unlink()  # the learner replaced our note with their own spelling
+    (folder / "skills" / "pods.md").write_text("learner's")
+    _case_insensitive(monkeypatch)
+    out = notes.write_notes(tmp_path, "k8s", {"Hub.md": "h"})  # Pods.md is stale now
+    assert (folder / "skills" / "pods.md").read_text() == "learner's" and out["removed"] == 0
+
+
+def test_case_insensitive_fs_never_overwrites_the_learners_look_alike_file(tmp_path, monkeypatch):
+    folder = tmp_path / "k8s"
+    notes.write_notes(tmp_path, "k8s", {"skills/Pods.md": "ours"})
+    (folder / "skills" / "Pods.md").unlink()
+    (folder / "skills" / "pods.md").write_text("learner's")
+    _case_insensitive(monkeypatch)
+    out = notes.write_notes(tmp_path, "k8s", {"skills/Pods.md": "new"})
+    assert (folder / "skills" / "pods.md").read_text() == "learner's" and out["skipped"] == 1
+    assert os.listdir(folder / "skills") == ["pods.md"] and "skills/Pods.md" not in _manifest(folder)
 
 
 def test_export_roadmap_honours_notes_export(engine, curated, tmp_path):
