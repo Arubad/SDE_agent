@@ -648,3 +648,14 @@ This section supersedes the earlier text where they differ. The details are in `
     writes fail. The curator stays quiet about it, and `POST /notes` returns 503.
   - The notes folder lock is per process, so two processes syncing one folder are not serialised.
   - Notes for sessions curated before migration 0011 have no skills or mastery changes.
+- **Learner edits:** the notes manifest stores a sha256 for each file it wrote. If you edit an exported note, the
+  exporter stops updating it and never deletes it; delete it to get a fresh copy. The default notes folder is
+  `~/RoadmapTutor/notes`, outside the repo, so `deploy_to_hf.py` can never upload it.
+- **Phase 5 follow-ups for Phase 6** (minor items the final review left open):
+  - `POST /notes` maps every `ValueError` to 409 "no approved spec"; give the no-spec case its own exception.
+  - Frontmatter titles show the body escaping (`&lt;`, `\[`) literally in Obsidian's properties; escape only the body.
+  - Resource URLs with control characters are not escaped in notes; reject them at ingest or percent-encode them.
+  - A rendered note replaced by a symlink pointing outside the folder aborts every sync until it is removed; skip it.
+  - `test_heartbeat_stops_after_handler` has weak assertions; `heartbeat_s <= 0` busy-loops.
+  - Exports panel: busy state and message are not reset when the roadmap changes.
+  - The Whisper route has no tests for the model cache, the semaphore or failure-path cleanup.
