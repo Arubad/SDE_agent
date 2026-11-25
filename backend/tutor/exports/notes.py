@@ -5,12 +5,15 @@ Layout under `<root>/<safe slug>/` (wikilinks resolve by file name, so every not
 `.roadmap-tutor.json` listing the files this exporter wrote.
 
 The folder may be the learner's own vault, so the writer is conservative: it removes only files its manifest lists,
-never overwrites a file that is not in the manifest (the new file is skipped and counted), and never leaves
-`<root>/<safe slug>/`. A missing or corrupt manifest counts as empty. Notes hold learning progress only: no learner
+never overwrites a file that is not in the manifest (the new file is skipped and counted), never touches a file
+the learner edited (the manifest records the sha256 of what it wrote; a file whose content differs is released from
+the manifest, counted as skipped and left alone from then on), and never leaves `<root>/<safe slug>/`. A missing
+or corrupt manifest counts as empty. Notes hold learning progress only: no learner
 facts and no raw messages; every database string goes through `redact`.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -38,15 +41,25 @@ log = logging.getLogger(__name__)
 
 MANIFEST = ".roadmap-tutor.json"
 MAX_NAME = 80
+MAX_NAME_BYTES = 200  # file systems cap a name at 255 bytes: this leaves room for a suffix and `.md`
+MAX_ID_SUFFIX = 30
 _UNSAFE = re.compile(r'[/\\:*?"<>|#^\[\]\x00-\x1f\x7f]')
 _DIRS = ("skills", "sessions")
 
 
+def _cap(text: str, chars: int = MAX_NAME, size: int = MAX_NAME_BYTES) -> str:
+    """`text` cut to `chars` characters and `size` UTF-8 bytes, on a character boundary."""
+    text = text[:chars]
+    while len(text.encode("utf-8")) > size:
+        text = text[:-1]
+    return text.strip(". ")
+
+
 def safe_name(text: str) -> str:
-    """A file-name stem safe on every platform and as a wikilink target (NFC, <= 80 characters)."""
+    """A file-name stem safe on every platform and as a wikilink target (NFC, <= 80 characters and 200 bytes)."""
     name = unicodedata.normalize("NFC", text or "")
     name = " ".join(_UNSAFE.sub(" ", name).split()).strip(". ")
-    return name[:MAX_NAME].strip(". ") or "untitled"
+    return _cap(name) or "untitled"
 
 
 def _unique(base: str, taken: set[str], suffixes) -> str:
@@ -69,6 +82,25 @@ def _counter():
 
 def _s(value) -> str:
     return redact(str(value or ""))
+
+
+def _angle(text: str) -> str:
+    return text.replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _brackets(text: str) -> str:
+    return text.replace("[", "\\[").replace("]", "\\]")
+
+
+def _inline(value) -> str:
+    """A single-line body field: redacted, one line, no raw HTML (a tracking pixel) and no wikilink or heading
+    injected from a title, objective or weak spot. Every bracket is escaped so `[[x]]` cannot form a link."""
+    return _brackets(_angle(" ".join(_s(value).split())))
+
+
+def _block(value) -> str:
+    """The multi-line session summary: redacted, no raw HTML and no wikilinks, line breaks kept."""
+    return _brackets(_angle(_s(value).strip()))
 
 
 def _q(value) -> str:
@@ -140,12 +172,13 @@ def render_notes(engine, slug: str) -> dict[str, str]:
 
     stem: dict[str, str] = {}
     for sk in skills:
-        stem[sk["id"]] = _unique(safe_name(_s(sk["title"])), taken, chain([f" ({safe_name(sk['id'])})"], _counter()))
+        id_suffix = f" ({_cap(safe_name(sk['id']), MAX_ID_SUFFIX, MAX_ID_SUFFIX)})"
+        stem[sk["id"]] = _unique(safe_name(_s(sk["title"])), taken, chain([id_suffix], _counter()))
     zone = _zone(d["timezone"])
     sessions = []  # (stem, session, date), oldest first
     for t in d["sessions"]:
         date = t["started_at"].astimezone(zone).strftime("%Y-%m-%d")
-        base = f"{date} {safe_name(_s(t['title']) or 'Session')}"[:MAX_NAME].strip(". ")
+        base = _cap(f"{date} {safe_name(_s(t['title']) or 'Session')}")
         sessions.append((_unique(base, taken, _counter()), t, date))
 
     files: dict[str, str] = {}
@@ -159,10 +192,10 @@ def render_notes(engine, slug: str) -> dict[str, str]:
     for name, t, date in sessions:
         known = [i for i in t["skills"] if i in by_id]
         changes = {c.get("skill_id"): c for c in t["changes"] if isinstance(c, dict)}
-        title = _s(t["title"]) or "Session"
+        title = _inline(t["title"]) or "Session"
         out = [_frontmatter([("title", title), ("date", date), ("roadmap", _link(hub)),
                              ("skills", [_link(stem[i]) for i in known])]),
-               f"\n# {title}\n\nRoadmap: {_link(hub)}\n\n## Summary\n\n{_s(t['summary']).strip() or 'No summary.'}\n"]
+               f"\n# {title}\n\nRoadmap: {_link(hub)}\n\n## Summary\n\n{_block(t['summary']) or 'No summary.'}\n"]
         if known:
             out.append("\n## Skills\n")
             for i in known:
@@ -176,7 +209,7 @@ def render_notes(engine, slug: str) -> dict[str, str]:
     # skills
     for sk in skills:
         i, entry = sk["id"], progress.get(sk["id"]) or {}
-        title = _s(sk["title"])
+        title = _inline(sk["title"])
         mine = [(n, d_) for n, t, d_ in reversed(sessions) if i in t["skills"]]  # newest first
         out = [_frontmatter([("title", title), ("roadmap", _link(hub)), ("mastery", _pct(entry.get("mastery") or 0))]),
                f"\n# {title}\n\nRoadmap: {_link(hub)} · Mastery: {_pct(entry.get('mastery') or 0)}\n"]
@@ -185,24 +218,24 @@ def render_notes(engine, slug: str) -> dict[str, str]:
             if lines:
                 out.append(f"\n## {heading}\n" + "".join(f"- {line}\n" for line in lines))
 
-        section("Objectives", [_s(o) for o in sk.get("objectives") or []])
+        section("Objectives", [_inline(o) for o in sk.get("objectives") or []])
         section("Prerequisites", [_link(stem[p]) for p in sk.get("prerequisites") or [] if p in by_id])
         section("Unlocks", [_link(stem[u]) for u in unlocks.get(i, [])])
-        section("Weak spots", [_s(w) for w in entry.get("weak_spots") or []])
+        section("Weak spots", [_inline(w) for w in entry.get("weak_spots") or []])
         section("Sessions", [_link(n) for n, _ in mine])
         links = []
         for r in d["resources"]:
             if i in r["skill_ids"]:
-                label = " ".join(re.sub(r"[\[\]]", " ", _s(r["title"])).split()) or "Resource"
+                label = _inline(re.sub(r"[\[\]]", " ", _s(r["title"]))) or "Resource"
                 url = _md_url(_s(r["url"]))
                 links.append(f"[{label}]({url})" if url else label)
         section("Resources", links)
         files[f"skills/{stem[i]}.md"] = "".join(out)
 
     # hub
-    out = [_frontmatter([("title", _s(d["title"])), ("type", "roadmap")]), f"\n# {_s(d['title'])}\n"]
+    out = [_frontmatter([("title", _inline(d["title"])), ("type", "roadmap")]), f"\n# {_inline(d['title'])}\n"]
     for stage in spec["stages"]:
-        out.append(f"\n## {_s(stage.get('title'))}\n")
+        out.append(f"\n## {_inline(stage.get('title'))}\n")
         for sk in stage.get("skills", []):
             out.append(f"- {_link(stem[sk['id']])}: {_pct((progress.get(sk['id']) or {}).get('mastery') or 0)}\n")
     if sessions:
@@ -212,21 +245,36 @@ def render_notes(engine, slug: str) -> dict[str, str]:
 
 
 # -- writing ----------------------------------------------------------------------------------------------
-def _owned(manifest: Path) -> set[str]:
-    """The relative paths the manifest lists; anything unreadable, malformed or not a plain `.md` path inside the
-    folder is ignored, so a corrupt manifest means "we own nothing"."""
+def _owned(manifest: Path) -> dict[str, set[str]]:
+    """The relative paths the manifest lists, each with the content hashes it may legitimately hold: the recorded
+    one and, after a crash, the planned one. An empty set is a legacy entry (no hash): not treated as edited.
+    Anything unreadable, malformed or not a plain `.md` path inside the folder is ignored, so a corrupt manifest
+    means "we own nothing"."""
     try:
-        listed = json.loads(manifest.read_text(encoding="utf-8")).get("files")
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        listed = data.get("files")
     except (OSError, ValueError, AttributeError):
-        return set()
+        return {}
     if not isinstance(listed, list):
-        return set()
-    out = set()
+        return {}
+    hashes = [data.get(key) if isinstance(data.get(key), dict) else {} for key in ("sha256", "pending")]
+    out: dict[str, set[str]] = {}
     for rel in listed:
         p = PurePosixPath(rel) if isinstance(rel, str) else None
         if p and not p.is_absolute() and p.suffix == ".md" and ".." not in p.parts and len(p.parts) <= 2:
-            out.add(str(p))
+            out[str(p)] = {h[rel] for h in hashes if isinstance(h.get(rel), str)}
     return out
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _digest(target: Path) -> str | None:
+    try:
+        return _sha(target.read_bytes())
+    except OSError:
+        return None
 
 
 def _atomic_write(target: Path, content: str) -> None:
@@ -245,14 +293,20 @@ def _inside(folder: Path, target: Path) -> bool:
     return target.resolve().is_relative_to(folder)
 
 
-_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
 
 
-def _folder_lock(base: Path) -> threading.Lock:
-    """One lock per resolved folder: the curator job and the routes of this process never sync a folder at once."""
+def _folder_lock(base: Path) -> threading.RLock:
+    """One re-entrant lock per resolved folder: the curator job and the routes of this process never sync a folder
+    at once (`export_roadmap` holds it across render and write, and `write_notes` takes it again)."""
     with _LOCKS_GUARD:
-        return _LOCKS.setdefault(str(base), threading.Lock())
+        return _LOCKS.setdefault(str(base), threading.RLock())
+
+
+def _folder_of(root: Path, slug: str) -> tuple[Path, Path]:
+    folder = Path(root) / safe_name(slug)
+    return folder, folder.resolve()
 
 
 def _present(target: Path) -> bool:
@@ -269,8 +323,11 @@ def _exact(target: Path) -> bool:
         return False
 
 
-def _save_manifest(manifest: Path, names) -> None:
-    body = json.dumps({"files": sorted(names)}, indent=2) + "\n"
+def _save_manifest(manifest: Path, names, hashes: dict[str, str], pending: dict[str, str] | None = None) -> None:
+    doc = {"files": sorted(names), "sha256": {k: hashes[k] for k in sorted(hashes) if k in names}}
+    if pending:
+        doc["pending"] = {k: pending[k] for k in sorted(pending)}
+    body = json.dumps(doc, indent=2) + "\n"
     try:
         if manifest.read_text(encoding="utf-8") == body:
             return
@@ -281,46 +338,62 @@ def _save_manifest(manifest: Path, names) -> None:
 
 def write_notes(root: Path, slug: str, files: dict[str, str]) -> dict:
     """Sync `files` into `<root>/<safe slug>/`. Returns `{"dir", "written", "removed", "skipped"}`: files created or
-    changed, stale files removed (only ones the previous manifest lists) and files left alone because a file that
-    is not ours already has that name (a name that differs only in case counts as not ours). Raises OSError when
-    the folder cannot be written.
+    changed, stale files removed (only ones the previous manifest lists) and files left alone: a file that is not
+    ours already has that name (a name that differs only in case counts as not ours), or one of ours that the
+    learner edited since. Raises OSError when the folder cannot be written.
 
-    Claim before writing: the manifest is first saved as `old + planned`, so a failure or a crash half way leaves
-    every file this run may have written claimed (the next sync updates or removes them); the final manifest is
-    exactly the files now owned. A claimed file missing on disk is simply rewritten. Syncs of one folder are
-    serialised by a per-folder lock."""
+    Edits: the manifest records the sha256 of the bytes written for each file. An owned file whose content hash is
+    neither the recorded one nor a pending (planned) one was edited: it is released (dropped from the manifest,
+    never overwritten or deleted, counted as skipped) and from then on is just a file that is not ours. A manifest
+    entry without a hash (the old format) counts as unedited.
+
+    Claim before writing: the manifest is first saved as `old + planned`, with each planned file's hash under
+    `pending`, so a failure or a crash half way leaves every file this run may have written claimed, and either
+    content (old or new) still passes the edit check. A claimed file missing on disk is simply rewritten. The final
+    manifest is exactly the files now owned, with their hashes. Syncs of one folder are serialised by a per-folder
+    lock."""
     root = Path(root)
-    folder = root / safe_name(slug)
+    folder, base = _folder_of(root, slug)
     root.mkdir(parents=True, exist_ok=True)
-    base = folder.resolve()
+    folder, base = _folder_of(root, slug)
     if not base.is_relative_to(root.resolve()):
         raise OSError("the notes folder resolves outside the export folder")
     with _folder_lock(base):
         folder.mkdir(exist_ok=True)
         manifest = folder / MANIFEST
         old = _owned(manifest)
+        left_alone: set[str] = set()
+        recorded: dict[str, str] = {}  # old files still ours: the hash they hold on disk now
+        for rel, accepted in old.items():
+            target = folder / rel
+            if not (_present(target) and _exact(target)):
+                continue  # missing, or only a look-alike spelling: nothing of ours on disk
+            digest = _digest(target) if _inside(base, target) else None
+            if accepted and digest not in accepted:
+                left_alone.add(rel)  # edited by the learner (or replaced by a link): released
+            elif digest:
+                recorded[rel] = digest
+        want = {rel: _sha(content.encode("utf-8")) for rel, content in files.items()}
         mine: dict[str, Path] = {}
-        skipped = 0
         for rel in files:
             target = folder / rel
             if not _inside(base, target):
                 raise OSError(f"refusing to write outside the notes folder: {rel}")
+            if rel in left_alone:
+                continue
             if _present(target) and not (rel in old and _exact(target)):
-                skipped += 1  # not ours (or only spelled like ours): never overwritten, never claimed
+                left_alone.add(rel)  # not ours (or only spelled like ours): never overwritten, never claimed
                 continue
             mine[rel] = target
-        _save_manifest(manifest, old | mine.keys())
+        claimed = (old.keys() - left_alone) | mine.keys()
+        _save_manifest(manifest, claimed, recorded, {rel: want[rel] for rel in mine})
         written = 0
         for rel, target in mine.items():
-            try:
-                same = target.read_text(encoding="utf-8") == files[rel]
-            except (OSError, ValueError):
-                same = False
-            if not same:
+            if _digest(target) != want[rel]:
                 _atomic_write(target, files[rel])
                 written += 1
         removed = 0
-        for rel in sorted(old - mine.keys()):
+        for rel in sorted(old.keys() - mine.keys() - left_alone):
             target = folder / rel
             if _inside(base, target.parent) and _present(target) and _exact(target):
                 target.unlink()
@@ -330,15 +403,18 @@ def write_notes(root: Path, slug: str, files: dict[str, str]) -> dict:
                 (folder / name).rmdir()
             except OSError:
                 pass
-        _save_manifest(manifest, mine.keys())
-    return {"dir": str(folder), "written": written, "removed": removed, "skipped": skipped}
+        _save_manifest(manifest, mine.keys(), {rel: want[rel] for rel in mine})
+    return {"dir": str(folder), "written": written, "removed": removed, "skipped": len(left_alone)}
 
 
 def export_roadmap(engine, settings, slug: str) -> dict | None:
-    """Render and write the roadmap's notes; None when `settings.notes_export` is off."""
+    """Render and write the roadmap's notes; None when `settings.notes_export` is off. The render happens inside
+    the folder lock, so a render made before a delete can never be written after it."""
     if not settings.notes_export:
         return None
-    return write_notes(settings.notes_dir, slug, render_notes(engine, slug))
+    root = Path(settings.notes_dir)
+    with _folder_lock(_folder_of(root, slug)[1]):
+        return write_notes(root, slug, render_notes(engine, slug))
 
 
 def export_quietly(engine, settings, slug: str) -> None:

@@ -341,11 +341,12 @@ def rebuild_notes(slug: str, request: Request):
     settings = request.app.state.settings
     if not settings.notes_export:
         return _error(409, "Notes export is turned off (NOTES_EXPORT=false). The zip download still works.")
-    files = _notes_files(request.app.state.engine, slug)
-    if isinstance(files, JSONResponse):
-        return files
     try:
-        return notes.write_notes(settings.notes_dir, slug, files)
+        return notes.export_roadmap(request.app.state.engine, settings, slug)  # renders inside the folder lock
+    except LookupError:
+        return _no_roadmap(slug)
+    except ValueError:
+        return _error(409, NO_SPEC.format(slug=slug))
     except OSError as exc:
         return _error(503, f"Couldn't write notes to {settings.notes_dir}: {type(exc).__name__}")
 

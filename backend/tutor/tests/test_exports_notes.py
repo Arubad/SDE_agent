@@ -7,6 +7,7 @@ import threading
 import uuid
 import zipfile
 from datetime import datetime, timezone
+from pathlib import PurePosixPath
 
 import pytest
 from sqlalchemy import text
@@ -88,6 +89,22 @@ def test_safe_name():
     assert notes.safe_name("a\x00b\nc") == "a b c"
 
 
+def test_names_are_capped_in_bytes_too_and_cut_on_a_character():
+    name = notes.safe_name("😀" * 70)  # 70 characters but 280 bytes
+    assert len(name.encode()) <= 200 and set(name) == {"😀"} and name.encode().decode() == name
+    assert notes.safe_name("é" * 150).encode().decode() and len(notes.safe_name("é" * 150).encode()) <= 200
+
+
+def test_emoji_titles_stay_under_the_file_name_limit(tmp_path, engine):
+    rm = _seed(engine, spec=_spec(("😀" * 90, "😀" * 90)))
+    for hour in range(3):
+        _session(engine, rm, title="🎉" * 90, started=STARTED.replace(hour=hour), skills=("pods", "svc"), changes=())
+    files = notes.render_notes(engine, "k8s")
+    assert all(len(PurePosixPath(p).name.encode()) <= 240 for p in files), [len(p.encode()) for p in files]
+    assert len({p.casefold() for p in files}) == len(files)
+    notes.write_notes(tmp_path, "k8s", files)  # a name over the OS limit would raise OSError
+
+
 def test_render_session_and_skill_notes(engine, curated):
     files = notes.render_notes(engine, "k8s")
     assert set(files) == {"Kubernetes.md", "sessions/2026-11-25 Pods basics.md", "skills/Pods.md",
@@ -120,6 +137,29 @@ def test_excludes_facts_raw_messages_and_unended(engine, curated):
     joined = "\n".join(files.values())
     assert FACT_TEXT not in joined and "ACTIVE-SESSION-TITLE" not in joined and "UNCURATED-TITLE" not in joined
     assert len([p for p in files if p.startswith("sessions/")]) == 1
+
+
+def test_body_fields_cannot_inject_html_headings_or_wikilinks(engine):
+    rm = _seed(engine, title="Hub <img src=x>", spec=_spec(("Pods <img src=https://t.example/p.png>",
+                                                          "Services\n## Injected heading [[Injected]]")))
+    _session(engine, rm, title="Sess <b>x</b>\n# Evil", summary="Line one <img src=y>\n\nline [[Two]]",
+             skills=("pods", "svc"), changes=())
+    with session_scope(engine) as s:
+        s.add(SkillProgress(roadmap_id=rm, skill_id="pods", mastery=0.1, weak_spots=["probe\n## Sneaky <script>"]))
+        s.add(Resource(roadmap_id=rm, key="r1", stage_id="s1", skill_ids=["pods"], title="R <img src=z>\n# T",
+                       kind="doc", url="https://example.com/a", status="done"))
+    files = notes.render_notes(engine, "k8s")
+    for path, body in files.items():
+        assert "<img" not in body and "<b>" not in body and "<script" not in body, path
+        assert "\n## Injected" not in body and "\n## Sneaky" not in body and "\n# Evil" not in body, path
+        assert "[[Injected]]" not in body and "[[Two]]" not in body and "\n# T" not in body, path
+    hub = files["Hub img src=x.md"]
+    assert "# Hub &lt;img src=x&gt;" in hub and "## Core" in hub
+    session = next(b for p, b in files.items() if p.startswith("sessions/"))
+    assert "# Sess &lt;b&gt;x&lt;/b&gt; # Evil" in session  # one line, escaped
+    assert "Line one &lt;img src=y&gt;\n\nline" in session  # the summary keeps its line breaks
+    assert "\\[\\[Two\\]\\]" in session
+    assert "\\[\\[Injected\\]\\]" in files["skills/Services Injected heading Injected.md"]
 
 
 def test_redacts_every_database_string(engine):
@@ -289,6 +329,129 @@ def test_a_claimed_file_missing_on_disk_is_rewritten(tmp_path):
     (tmp_path / "k8s" / "A.md").unlink()
     out = notes.write_notes(tmp_path, "k8s", {"A.md": "a"})
     assert out["written"] == 1 and out["skipped"] == 0
+
+
+def _hashes(folder):
+    return json.loads((folder / ".roadmap-tutor.json").read_text())["sha256"]
+
+
+def test_manifest_records_the_hash_of_every_file_it_owns(tmp_path):
+    import hashlib
+
+    notes.write_notes(tmp_path, "k8s", FILES)
+    folder = tmp_path / "k8s"
+    assert _manifest(folder) == sorted(FILES)
+    assert _hashes(folder) == {k: hashlib.sha256(v.encode()).hexdigest() for k, v in FILES.items()}
+    assert "pending" not in json.loads((folder / ".roadmap-tutor.json").read_text())
+
+
+def test_an_edited_note_survives_the_next_sync_and_is_released(tmp_path):
+    notes.write_notes(tmp_path, "k8s", FILES)
+    folder = tmp_path / "k8s"
+    (folder / "skills" / "A.md").write_text("a\nmy annotation")
+    out = notes.write_notes(tmp_path, "k8s", {**FILES, "skills/A.md": "a, new render", "Hub.md": "hub2"})
+    assert (folder / "skills" / "A.md").read_text() == "a\nmy annotation"
+    assert out["skipped"] == 1 and out["written"] == 1 and (folder / "Hub.md").read_text() == "hub2"
+    assert "skills/A.md" not in _manifest(folder) and "skills/A.md" not in _hashes(folder)
+    out = notes.write_notes(tmp_path, "k8s", {**FILES, "skills/A.md": "again"})  # the foreign-file rule from now on
+    assert (folder / "skills" / "A.md").read_text() == "a\nmy annotation" and out["skipped"] == 1
+
+
+def test_an_edited_note_is_not_deleted_when_it_goes_stale(tmp_path):
+    notes.write_notes(tmp_path, "k8s", FILES)
+    folder = tmp_path / "k8s"
+    edited = folder / "sessions" / "2026-11-25 S.md"
+    edited.write_text("s plus my thoughts")
+    out = notes.write_notes(tmp_path, "k8s", {"Hub.md": "hub"})
+    assert edited.read_text() == "s plus my thoughts"
+    assert out["removed"] == 1 and out["skipped"] == 1  # skills/A.md went, the edited note stayed
+    assert _manifest(folder) == ["Hub.md"] and (folder / "sessions").is_dir()
+
+
+def test_an_unedited_note_is_still_updated_and_removed(tmp_path):
+    notes.write_notes(tmp_path, "k8s", FILES)
+    folder = tmp_path / "k8s"
+    out = notes.write_notes(tmp_path, "k8s", {"Hub.md": "hub v2", "skills/A.md": "a v2"})
+    assert out == {"dir": str(folder), "written": 2, "removed": 1, "skipped": 0}
+    assert (folder / "Hub.md").read_text() == "hub v2" and (folder / "skills" / "A.md").read_text() == "a v2"
+    assert not (folder / "sessions").exists()
+
+
+def test_a_legacy_manifest_without_hashes_is_updated_then_hashed(tmp_path):
+    notes.write_notes(tmp_path, "k8s", FILES)
+    folder = tmp_path / "k8s"
+    (folder / ".roadmap-tutor.json").write_text(json.dumps({"files": sorted(FILES)}))  # the old format
+    (folder / "Hub.md").write_text("anything: no hash recorded, so not treated as edited")
+    out = notes.write_notes(tmp_path, "k8s", {"Hub.md": "hub v2", "skills/A.md": "a"})
+    assert out["skipped"] == 0 and out["removed"] == 1 and (folder / "Hub.md").read_text() == "hub v2"
+    assert sorted(_hashes(folder)) == ["Hub.md", "skills/A.md"]
+
+
+def test_a_crash_between_claim_and_write_does_not_look_like_an_edit(tmp_path, monkeypatch):
+    notes.write_notes(tmp_path, "k8s", {"A.md": "a1", "B.md": "b1"})
+    folder = tmp_path / "k8s"
+    real = notes._atomic_write
+
+    def flaky(target, content):
+        if target.name == "B.md":
+            raise OSError("disk full")
+        real(target, content)
+
+    monkeypatch.setattr(notes, "_atomic_write", flaky)
+    with pytest.raises(OSError):  # A.md was rewritten (a2), B.md still holds b1; both planned hashes are pending
+        notes.write_notes(tmp_path, "k8s", {"A.md": "a2", "B.md": "b2"})
+    monkeypatch.setattr(notes, "_atomic_write", real)
+    out = notes.write_notes(tmp_path, "k8s", {"A.md": "a3", "B.md": "b3"})
+    assert out["skipped"] == 0 and out["written"] == 2
+    assert (folder / "A.md").read_text() == "a3" and (folder / "B.md").read_text() == "b3"
+
+
+def test_a_claimed_file_that_matches_neither_hash_counts_as_edited(tmp_path, monkeypatch):
+    notes.write_notes(tmp_path, "k8s", {"A.md": "a1"})
+    folder = tmp_path / "k8s"
+    monkeypatch.setattr(notes, "_atomic_write", lambda t, c: (_ for _ in ()).throw(OSError("boom")))
+    with pytest.raises(OSError):
+        notes.write_notes(tmp_path, "k8s", {"A.md": "a2"})  # claimed with a pending hash, never written
+    monkeypatch.undo()
+    (folder / "A.md").write_text("a1 edited meanwhile")
+    out = notes.write_notes(tmp_path, "k8s", {"A.md": "a3"})
+    assert out["skipped"] == 1 and (folder / "A.md").read_text() == "a1 edited meanwhile"
+
+
+def test_a_delete_between_another_callers_render_and_write_cannot_be_undone(engine, curated, tmp_path):
+    settings = Settings(notes_dir=tmp_path / "n")
+    notes.export_roadmap(engine, settings, "k8s")
+    note = tmp_path / "n" / "k8s" / "sessions" / "2026-11-25 Pods basics.md"
+    assert note.exists()
+    real, rendered, other_done, first = notes.render_notes, threading.Event(), threading.Event(), []
+
+    def render_then_wait(eng, slug):
+        files = real(eng, slug)  # the stale render: it still holds the session note
+        if not first:
+            first.append(1)
+            rendered.set()
+            other_done.wait(0.5)  # the window in which a delete lands; bounded because a correct lock blocks it
+        return files
+
+    notes.render_notes = render_then_wait
+    try:
+        curator = threading.Thread(target=notes.export_roadmap, args=(engine, settings, "k8s"))
+        curator.start()
+        assert rendered.wait(5)
+        with session_scope(engine) as s:
+            s.execute(text("DELETE FROM tutor_sessions"))
+
+        def delete_route():
+            notes.export_roadmap(engine, settings, "k8s")
+            other_done.set()
+
+        deleter = threading.Thread(target=delete_route)
+        deleter.start()
+        curator.join(10)
+        deleter.join(10)
+    finally:
+        notes.render_notes = real
+    assert not note.exists()
 
 
 def test_concurrent_syncs_of_one_folder_end_consistent(tmp_path):
