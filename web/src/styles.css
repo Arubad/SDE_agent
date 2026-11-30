@@ -666,7 +666,8 @@ thead th {
 
 .topnav {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   align-items: center;
 }
 

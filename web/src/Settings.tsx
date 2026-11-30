@@ -1,9 +1,80 @@
 import { useCallback, useEffect, useState } from "react";
-import { type ApiError, checkServer, isAuthError, listServers, type ServerHealth, setServerEnabled } from "./api";
+import { ApiError, checkServer, isAuthError, listServers, type ServerHealth, setServerEnabled } from "./api";
 import { serverStateLabel } from "./format";
+import { type Grant, listGrants, revokeGrant } from "./oauthApi";
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "Something went wrong.";
+}
+
+/** The connected MCP clients; null when the server has none to show (404: not in public mode). An auth error is
+ *  rethrown for the passcode screen, any other error becomes its message. */
+export async function loadGrants(): Promise<Grant[] | null | { error: string }> {
+  try {
+    return await listGrants();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    if (isAuthError(err)) throw err;
+    return { error: messageOf(err) };
+  }
+}
+
+/** Revoke resolves to null when done, or to the message to show; an auth error is rethrown. */
+export function grantActions(id: string) {
+  return {
+    revoke: async (): Promise<string | null> => {
+      try {
+        await revokeGrant(id);
+        return null;
+      } catch (err) {
+        if (isAuthError(err)) throw err;
+        return messageOf(err);
+      }
+    },
+  };
+}
+
+/** "learner" for https://host/mcp/learner. */
+function serverOf(resource: string): string {
+  return resource.replace(/\/+$/, "").split("/").pop() || resource;
+}
+
+export function GrantsList({
+  grants,
+  busy,
+  onRevoke,
+}: {
+  grants: Grant[];
+  busy: string | null;
+  onRevoke: (id: string) => void;
+}) {
+  if (grants.length === 0) return <p className="muted empty">No MCP clients are connected.</p>;
+  return (
+    <ul className="roadmaps">
+      {grants.map((g) => (
+        <li key={g.id} className="card stack" data-testid={`grant-${g.id}`}>
+          <div className="roadmap-main">
+            <strong>{g.client_name || g.client_id}</strong>
+            <code className="slug">{serverOf(g.resource)}</code>
+          </div>
+          <p className="muted small">
+            {g.scopes.join(", ")} ·{" "}
+            {g.last_used_at ? `Last used ${new Date(g.last_used_at).toLocaleString()}` : "Not used yet"}
+          </p>
+          <div className="server-actions">
+            <button
+              type="button"
+              className="secondary small-button"
+              disabled={busy === g.id}
+              onClick={() => onRevoke(g.id)}
+            >
+              Revoke
+            </button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function ServerRow({
@@ -53,6 +124,10 @@ export function Settings({ onUnauthorized, onBack }: { onUnauthorized: (err: Api
   const [servers, setServers] = useState<ServerHealth[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // undefined while loading; null hides the section (not in public mode)
+  const [grants, setGrants] = useState<Grant[] | null | undefined>(undefined);
+  const [grantError, setGrantError] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<string | null>(null);
 
   const fail = useCallback(
     (err: unknown) => {
@@ -65,6 +140,30 @@ export function Settings({ onUnauthorized, onBack }: { onUnauthorized: (err: Api
   useEffect(() => {
     listServers().then(setServers, fail);
   }, [fail]);
+
+  const refreshGrants = useCallback(async () => {
+    const result = await loadGrants();
+    if (result !== null && "error" in result) setGrantError(result.error);
+    else setGrants(result);
+  }, []);
+
+  useEffect(() => {
+    refreshGrants().catch(fail);
+  }, [refreshGrants, fail]);
+
+  async function revoke(id: string) {
+    setRevoking(id);
+    setGrantError(null);
+    try {
+      const message = await grantActions(id).revoke();
+      if (message) setGrantError(message);
+      await refreshGrants();
+    } catch (err) {
+      fail(err);
+    } finally {
+      setRevoking(null);
+    }
+  }
 
   async function run(name: string, action: () => Promise<ServerHealth>) {
     setBusy(name);
@@ -105,6 +204,25 @@ export function Settings({ onUnauthorized, onBack }: { onUnauthorized: (err: Api
             />
           ))}
         </ul>
+      )}
+      {grants !== null && (
+        <section className="stack" aria-labelledby="mcp-clients">
+          <h3 id="mcp-clients">Connected MCP clients</h3>
+          <p className="muted">
+            Apps you signed in to the tutor's MCP servers. Revoking one signs it out; it has to sign in again to
+            reconnect.
+          </p>
+          {grantError && (
+            <p className="error" role="alert">
+              {grantError}
+            </p>
+          )}
+          {grants === undefined ? (
+            grantError ? null : <p className="muted">Loading…</p>
+          ) : (
+            <GrantsList grants={grants} busy={revoking} onRevoke={(id) => void revoke(id)} />
+          )}
+        </section>
       )}
     </section>
   );

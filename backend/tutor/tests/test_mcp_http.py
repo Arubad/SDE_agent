@@ -23,6 +23,8 @@ from backend.tutor.api import create_app
 from backend.tutor.db import make_engine
 from backend.tutor.mcp.gateway import Gateway
 from backend.tutor.mcp.http import McpGuard
+from backend.tutor.oauth import store
+from backend.tutor.oauth.scopes import resource_url
 from backend.tutor.settings import REPO_ROOT, Settings
 
 pytestmark = pytest.mark.anyio
@@ -91,25 +93,31 @@ def test_mcp_rejects_foreign_host_and_origin(down_engine, tmp_path):
         assert _init(c, Host="127.0.0.1:8000", **{"CF-Ray": "abc"}).status_code == 403
 
 
-def test_public_mode_requires_bearer(down_engine, tmp_path, monkeypatch):
+def test_public_mode_takes_oauth_tokens_only(engine, tmp_path, monkeypatch):
+    # P6: the passcode Bearer is gone; only an access token issued for this server URL opens it (test_oauth_mcp.py)
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
     public = _settings(tmp_path, public_mode=True, public_base_url=BASE_URL)
-    with TestClient(create_app(public, engine=down_engine)) as c:
+    with TestClient(create_app(public, engine=engine)) as c:
         tunnel = "tutor.example.com"
         r = _init(c, Host=tunnel)
-        assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
-        assert _init(c, Host=tunnel, Authorization="Bearer wrong").status_code == 401
-        assert _init(c, Host=tunnel, Authorization="pw123456").status_code == 401  # not a Bearer header
-        ok = _init(c, Host=tunnel, Authorization="Bearer pw123456")
-        assert ok.status_code == 200 and "serverInfo" in ok.text
-        assert _init(c, Host=tunnel, Authorization="bearer pw123456").status_code == 200
-        # the Origin check is kept in public mode
-        assert _init(c, Host=tunnel, Authorization="Bearer pw123456",
-                     Origin="https://evil.example").status_code == 403
-        for _ in range(4):  # 5 wrong in total: the same lockout as the API passcode
+        assert r.status_code == 401
+        assert r.headers["www-authenticate"] == (
+            'Bearer error="invalid_token", scope="kb:read", '
+            f'resource_metadata="{BASE_URL}/.well-known/oauth-protected-resource/mcp/knowledge"')
+        for auth in ("Bearer pw123456", "bearer pw123456", "pw123456", "Bearer wrong", "Basic pw123456"):
+            assert _init(c, Host=tunnel, Authorization=auth).status_code == 401, auth
+        # unknown tokens are not passcode guesses: no lockout, the passcode still works on /api
+        for _ in range(6):
             assert _init(c, Host=tunnel, Authorization="Bearer nope").status_code == 401
-        locked = _init(c, Host=tunnel, Authorization="Bearer pw123456")
-        assert locked.status_code == 429 and locked.json()["error"].startswith("Too many wrong passcodes")
+        assert c.get("/api/roadmaps", headers={"Host": tunnel, "X-Access-Code": "pw123456"}).status_code == 200
+        grant = store.create_grant(engine, "https://client.example/m.json", "C", resource_url(BASE_URL, "knowledge"),
+                                   ["kb:read"])
+        token = store.exchange_code(engine, store.issue_code(engine, grant, "c" * 43, "https://client.example/cb",
+                                                             True))["access_token"]
+        ok = _init(c, Host=tunnel, Authorization=f"Bearer {token}")
+        assert ok.status_code == 200 and "serverInfo" in ok.text
+        # the Origin check is kept in public mode
+        assert _init(c, Host=tunnel, Authorization=f"Bearer {token}", Origin="https://evil.example").status_code == 403
 
 
 async def test_guard_passes_lifespan_and_503_before_startup():

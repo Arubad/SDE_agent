@@ -4,6 +4,10 @@
   (RFC 7009; the SDK's refuses a public client that sends no `client_secret`).
 - Our `/.well-known/oauth-authorization-server` (RFC 8414): the SDK's document with CIMD support, our scopes and
   public clients (`none`) declared, and the issuer exactly as `PUBLIC_BASE_URL` (no trailing `/`).
+- `/.well-known/oauth-protected-resource/mcp/<name>` (RFC 9728), one per own MCP server, naming its URL, this
+  issuer and the scopes its tools use (`resource_metadata_routes`).
+- `/api/oauth/grants` (`grants_router`): the connected clients for Settings, and revoking one. The API mounts it in
+  public mode only, behind its `/api` passcode guard.
 - `/oauth/consent`: GET shows the request; POST takes it (single use, whatever the outcome) and then either
   redirects with `access_denied`, re-creates it with its original deadline after a wrong (or empty) passcode,
   or creates the grant and a code. Any other decision is an error and the request stays used up. Every
@@ -13,8 +17,11 @@
 """
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
+from datetime import datetime, timezone
 
+from fastapi import APIRouter
 from pydantic import AnyHttpUrl
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -28,8 +35,8 @@ from mcp.server.transport_security import DEFAULT_MAX_REQUEST_BODY_SIZE, Request
 
 from backend.agent import access
 from backend.tutor.oauth import consent, store
-from backend.tutor.oauth.provider import EngineSource, FetchClient, TutorOAuthProvider
-from backend.tutor.oauth.scopes import SCOPES, server_for_resource
+from backend.tutor.oauth.provider import EngineSource, FetchClient, TutorOAuthProvider, server_scopes
+from backend.tutor.oauth.scopes import SCOPES, SERVER_SCOPE, resource_url, server_for_resource
 
 METADATA_PATH = "/.well-known/oauth-authorization-server"
 CONSENT_PATH = "/oauth/consent"
@@ -142,3 +149,46 @@ def oauth_routes(engine: EngineSource, settings, lockout_key: Callable[[Request]
                                                                 DEFAULT_MAX_REQUEST_BODY_SIZE),
               methods=["GET", "POST"]),
     ]
+
+
+def resource_metadata_routes(base: str) -> list[BaseRoute]:
+    """Protected-resource metadata (RFC 9728) for each own MCP server, at the URL its 401s point to."""
+    routes: list[BaseRoute] = []
+    for server in SERVER_SCOPE:
+        document = {"resource": resource_url(base, server), "authorization_servers": [base],
+                    "scopes_supported": [s for s in SCOPES if s in server_scopes(server)],
+                    "bearer_methods_supported": ["header"]}
+
+        async def endpoint(request: Request, document: dict = document) -> Response:
+            return JSONResponse(document, headers={"Cache-Control": "public, max-age=3600"})
+
+        routes.append(Route(f"/.well-known/oauth-protected-resource/mcp/{server}",
+                            endpoint=cors_middleware(endpoint, ["GET", "OPTIONS"]), methods=["GET", "OPTIONS"]))
+    return routes
+
+
+grants_router = APIRouter(prefix="/api/oauth")
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.astimezone(timezone.utc).isoformat() if value else None
+
+
+@grants_router.get("/grants")
+def get_grants(request: Request) -> list[dict]:
+    """The connected MCP clients (active grants), newest first. No token or code is ever part of a grant."""
+    return [{"id": str(g["id"]), "client_id": g["client_id"], "client_name": g["client_name"],
+             "resource": g["resource"], "scopes": g["scopes"], "created_at": _iso(g["created_at"]),
+             "last_used_at": _iso(g["last_used_at"])} for g in store.list_grants(request.app.state.engine)]
+
+
+@grants_router.delete("/grants/{grant_id}", status_code=204)
+def delete_grant(grant_id: str, request: Request) -> Response:
+    """Revoke a grant and every token under it: 204, or 404 when there is no active grant with that id."""
+    try:
+        gid = uuid.UUID(grant_id)
+    except ValueError:
+        gid = None
+    if gid is None or not store.revoke_grant(request.app.state.engine, gid):
+        return JSONResponse({"error": "No connected client with that id."}, status_code=404)
+    return Response(status_code=204)
