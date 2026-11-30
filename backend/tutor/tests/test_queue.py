@@ -445,24 +445,51 @@ def test_without_heartbeat_the_lease_would_expire(engine, rid, ctx, fake_clock):
     assert _get(engine, jid).status == "queued"  # and the settle was fenced off
 
 
+@pytest.mark.parametrize("every", [0, -1])
+def test_heartbeat_disabled_when_not_positive(engine, rid, ctx, monkeypatch, every):
+    _add(engine, rid)
+    _, calls = _counting_heartbeat(monkeypatch, 1)
+    during = []
+
+    def handler(c, job):
+        time.sleep(0.1)
+        during.append(_heartbeat_threads())
+
+    assert run_one(ctx, {"t": handler}, "w1", roadmap_id=rid, heartbeat_s=every) is True
+    assert during == [[]] and calls == []
+    assert _heartbeat_threads() == []
+
+
 def test_heartbeat_stops_after_handler(engine, rid, ctx, monkeypatch):
     _add(engine, rid, n=2)
     reached, calls = _counting_heartbeat(monkeypatch, 1)
+    again = threading.Event()
+    state = {}
 
     def ok(c, job):
         assert reached.wait(5)
 
     def boom(c, job):
+        state["before"] = len(calls)
+        deadline = time.monotonic() + 5
+        while len(calls) <= state["before"] and time.monotonic() < deadline:
+            time.sleep(0.005)  # a live heartbeat on the failure path beats once more
+        again.set()
+        assert len(calls) > state["before"]
         raise PermanentError("x")
 
     assert run_one(ctx, {"t": ok}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True
     assert _heartbeat_threads() == []
     n = len(calls)
-    assert run_one(ctx, {"t": boom}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True  # also on failure
-    assert _heartbeat_threads() == []
+    assert n >= 1
     stable = len(calls)
     threading.Event().wait(0.1)
-    assert len(calls) == stable >= n  # nothing beats after run_one returned
+    assert len(calls) == stable  # nothing beats after the first run_one returned
+    assert run_one(ctx, {"t": boom}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True  # also on failure
+    assert again.is_set() and _heartbeat_threads() == []
+    stable = len(calls)
+    threading.Event().wait(0.1)
+    assert len(calls) == stable >= n
 
 
 def test_heartbeat_errors_are_logged_and_the_loop_continues(engine, rid, ctx, monkeypatch, caplog):

@@ -161,9 +161,11 @@ def run_one(
     trace = start_trace(f"job:{job.type}")
     status = "done"
     stop = threading.Event()
-    beat = threading.Thread(target=_beat, args=(ctx.engine, job.id, worker_id, stop, heartbeat_s),
-                            name=f"job-heartbeat-{job.id}", daemon=True)
-    beat.start()
+    beat = None  # heartbeat_s <= 0 means no heartbeat (a non-positive wait would busy-loop)
+    if heartbeat_s > 0:
+        beat = threading.Thread(target=_beat, args=(ctx.engine, job.id, worker_id, stop, heartbeat_s),
+                                name=f"job-heartbeat-{job.id}", daemon=True)
+        beat.start()
     try:
         try:
             with trace.span(f"job:{job.type}", kind="step", job_id=job.id, attempt=job.attempts):
@@ -172,7 +174,8 @@ def run_one(
                     result = handler(ctx, job)
                 finally:  # quiet before complete/fail, so a beat never races the settle
                     stop.set()
-                    beat.join(1.0)
+                    if beat:
+                        beat.join(1.0)
             if not queue.complete(ctx.engine, job.id, result, worker_id=worker_id):
                 status = None  # lease lost: another worker owns the job now
         except PermanentError as e:
@@ -183,7 +186,8 @@ def run_one(
             _maybe_settle(ctx.engine, job.roadmap_id, on_settled)
     finally:
         stop.set()  # also covers a failure before the handler ran (e.g. unknown type)
-        beat.join(1.0)
+        if beat:
+            beat.join(1.0)
         if tracer_provider is not None:
             from backend.tutor.telemetry import export_trace
 

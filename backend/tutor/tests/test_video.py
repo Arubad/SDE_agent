@@ -450,3 +450,89 @@ def test_whisper_transcribe_maps_download_errors_and_empty(monkeypatch):
     mode["long"] = False
     with pytest.raises(NoCaptions):
         video.whisper_transcribe("v", s)
+
+
+def _fake_whisper(monkeypatch, transcribe, constructed=None):
+    """Fake yt_dlp (writes one audio file, recorded in `audio`) and faster_whisper (`transcribe` is the model's)."""
+    audio = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def download(self, urls):
+            path = Path(self.opts["outtmpl"].replace("%(id)s", "v").replace("%(ext)s", "m4a"))
+            path.write_bytes(b"a")
+            audio.append(path)
+
+    class FakeModel:
+        def __init__(self, name, **kw):
+            if constructed is not None:
+                constructed.append(name)
+
+        def transcribe(self, path, **kw):
+            return transcribe(path)
+
+    yt_mod = types.ModuleType("yt_dlp")
+    yt_mod.YoutubeDL = FakeYDL
+    yt_mod.utils = types.SimpleNamespace(DownloadError=type("DownloadError", (Exception,), {}),
+                                         match_filter_func=real_match_filter_func)
+    fw = types.ModuleType("faster_whisper")
+    fw.WhisperModel = FakeModel
+    monkeypatch.setitem(sys.modules, "yt_dlp", yt_mod)
+    monkeypatch.setitem(sys.modules, "faster_whisper", fw)
+    monkeypatch.setattr(video, "_WHISPER_MODELS", {})
+    return audio
+
+
+def test_whisper_model_is_cached_per_name(monkeypatch):
+    built = []
+    _fake_whisper(monkeypatch, lambda p: (iter([]), object()), constructed=built)
+    assert video._whisper_model("base") is video._whisper_model("base")
+    assert built == ["base"]
+    assert video._whisper_model("small") is not video._whisper_model("base")
+    assert built == ["base", "small"]
+
+
+def test_whisper_runs_one_at_a_time(monkeypatch):
+    import threading
+    import time
+
+    lock, state = threading.Lock(), {"now": 0, "max": 0}
+
+    def transcribe(path):
+        with lock:
+            state["now"] += 1
+            state["max"] = max(state["max"], state["now"])
+        time.sleep(0.05)
+        with lock:
+            state["now"] -= 1
+        return iter([types.SimpleNamespace(start=0.0, end=1.0, text="x")]), object()
+
+    _fake_whisper(monkeypatch, transcribe)
+    s = Settings(transcript_routes=("whisper",))
+    threads = [threading.Thread(target=video.whisper_transcribe, args=("v", s)) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert not any(t.is_alive() for t in threads)
+    assert state["max"] == 1
+
+
+def test_whisper_failure_cleans_up_and_releases(monkeypatch):
+    def transcribe(path):
+        raise RuntimeError("boom")
+
+    audio = _fake_whisper(monkeypatch, transcribe)
+    with pytest.raises(RuntimeError):
+        video.whisper_transcribe("v", Settings(transcript_routes=("whisper",)))
+    assert audio and not audio[0].exists() and not audio[0].parent.exists()
+    assert video._WHISPER_SEM.acquire(blocking=False) is True
+    video._WHISPER_SEM.release()

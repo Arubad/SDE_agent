@@ -6,7 +6,7 @@ vi.mock("./api", async (orig) => ({ ...(await orig<typeof import("./api")>()), d
 vi.mock("./tutorApi", async (orig) => ({ ...(await orig<typeof import("./tutorApi")>()), rebuildNotes: vi.fn() }));
 
 import { downloadFile } from "./api";
-import { Exports, exportActions } from "./Exports";
+import { Exports, exportActions, forSlug } from "./Exports";
 import { rebuildNotes } from "./tutorApi";
 
 const download = vi.mocked(downloadFile);
@@ -58,5 +58,12 @@ describe("Exports", () => {
   it("passes auth errors to the caller instead of showing them", async () => {
     download.mockRejectedValueOnce(new ApiError(401, "Passcode needed."));
     await expect(exportActions("k8s").calendar()).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("shows a message and busy state only for the roadmap they belong to", () => {
+    const tagged = { slug: "a", value: { text: "done", ok: true } };
+    expect(forSlug(tagged, "a")).toBe(tagged.value);
+    expect(forSlug(tagged, "b")).toBeNull();
+    expect(forSlug(null, "a")).toBeNull();
   });
 });

@@ -26,22 +26,32 @@ export function exportActions(slug: string) {
   };
 }
 
+/** A value tagged with the roadmap it belongs to; null for any other roadmap. */
+export function forSlug<T>(tagged: { slug: string; value: T } | null, slug: string): T | null {
+  return tagged && tagged.slug === slug ? tagged.value : null;
+}
+
 /** Calendar and notes downloads for the Tutor tab, and a rebuild of the notes folder on the server. */
 export function Exports({ slug, onUnauthorized }: { slug: string; onUnauthorized: (err: ApiError) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  // Both are tagged with the roadmap the action started for, so a request still running for another roadmap
+  // neither disables these buttons nor shows its message here.
+  const [busyFor, setBusyFor] = useState<{ slug: string; value: boolean } | null>(null);
+  const [messageFor, setMessageFor] = useState<{ slug: string; value: { text: string; ok: boolean } } | null>(null);
+  const busy = forSlug(busyFor, slug) ?? false;
+  const message = forSlug(messageFor, slug);
   const actions = exportActions(slug);
 
   async function go(action: () => Promise<string | null>) {
-    setBusy(true);
-    setMessage(null);
+    const started = slug;
+    setBusyFor({ slug: started, value: true });
+    setMessageFor(null);
     try {
       const text = await action();
-      if (text) setMessage({ text, ok: text.startsWith("Notes written to ") });
+      if (text) setMessageFor({ slug: started, value: { text, ok: text.startsWith("Notes written to ") } });
     } catch (err) {
       onUnauthorized(err as ApiError);
     } finally {
-      setBusy(false);
+      setBusyFor((cur) => (cur && cur.slug === started ? null : cur));
     }
   }
 
