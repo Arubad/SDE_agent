@@ -164,6 +164,8 @@ Also in `backend/.env`, commented, with their defaults. How the tutor uses them 
 | `TUTOR_MAX_TOKENS` | `60000` | Input + output + cache tokens one turn may use. Past it the turn ends with a budget message; the session is saved. |
 | `TUTOR_MAX_USD` | `0.02` | Dollars one turn may spend, with the same message. |
 | `WORKING_MEMORY_TOKENS` | `12000` | How much of the session's conversation the tutor keeps in context before it folds the oldest turns into a summary. |
+| `ANSWER_CACHE` | `true` | Reuse a qa-mode answer for a repeat of the same first question (no model call). `false` turns it off. See [tutor.md](tutor.md#answer-cache). |
+| `ANSWER_CACHE_TTL_DAYS` | `7` | Days a cached answer lives. |
 | `INGEST_SUMMARIES` | `true` | Summarise each document's sections after ingestion and write starter quiz questions. |
 | `INGEST_SUMMARY_BUDGET_USD` | `0.50` | Per-roadmap cap on summary spend; once it is reached, summary jobs are skipped. |
 

@@ -204,6 +204,8 @@ eval's `recall_in_reply` went from 0% to 100% with this change (baseline in
 6. Purge OAuth rows that can no longer be used (`purge-oauth`, every mode): consent requests past their expiry,
    codes expired or used over a day ago, tokens past their own expiry (revoked or not), and grants revoked over 30 days
    ago or with nothing live, created or used in the last 30 days (their codes and tokens go with them).
+7. Expire cached answers older than `ANSWER_CACHE_TTL_DAYS` (`expire-answer-cache`, every mode, whether or not the
+   cache is on). See [Answer cache](#answer-cache).
 
 **Other privacy controls.** `DELETE /api/sessions/{id}` (ended sessions only) removes the thread and the row;
 `DELETE /api/roadmaps/{slug}/progress/{skill_id}` resets a skill; `GET /api/learner/export` downloads everything
@@ -324,6 +326,39 @@ and both buttons are disabled. The expiry comes from the `interrupt` event's `ex
   before they reach a side call.
 - The teacher may call `propose_resource` for a page seen this turn; it is stored as a `proposed` resource that you
   approve or dismiss in the ingestion report, like the ingestion agent's.
+
+## Answer cache
+
+A qa-mode question asked again gets the earlier answer without a model call (D12, `tutor/answer_cache.py`, the
+`answer_cache` table).
+
+**What is looked up.** Only the first turn of a qa-mode session (no earlier messages), when it is free text with no
+URL in it. Tutor-mode turns, later turns of a session, button actions and questions that name a URL are never looked
+up or stored.
+
+**What is stored.** The answer the learner saw (links already sanitised) and its roadmap sources, only when the
+teacher's tool loop ended normally, the answer cites the roadmap, it has no web sources and it raised no notice (no
+step limit, no cut-off, no contradiction). The question is stored redacted (`backend/core/redact.py`, the same
+redaction as learner facts), with the embedding of its normalized form: lower-cased, surrounding spaces and trailing
+`?`, `!` and `.` removed.
+
+**A hit.** A row of the same roadmap, mode and embedder with cosine similarity of at least 0.95
+(`SIMILARITY`). The reply is the usual `reply` event (cached text and roadmap sources, no web sources, no notice), the
+turn and answer are appended to the session as for a model reply, and no model or tool is called. The lookup is a
+`cache_lookup` trace span (kind `cache`) with `hit` and the best `similarity`. A lookup or store that fails is logged
+and only loses the cache for that turn.
+
+**With the hash embedder (`EMBEDDER=hash`), only exact repeats hit.** Its vectors are hashed bags of words with no
+meaning: a reworded question misses, and a hit also needs the same normalized question, so reordered words or a
+near-identical sentence miss too. With `bge`, a paraphrase close enough to reach 0.95 hits.
+
+**Lifetime.** A row lives `ANSWER_CACHE_TTL_DAYS` (default 7): older rows are ignored by the lookup and deleted by
+the retention step `expire-answer-cache`. When a roadmap's ingestion settles (re-ingested, or a proposal approved
+and ingested), its rows are deleted, since the index the answers came from may have changed. Deleting a roadmap
+deletes its rows.
+
+**Settings.** `ANSWER_CACHE` (default `true`; `false` turns off lookups and stores) and `ANSWER_CACHE_TTL_DAYS`
+(default 7, at least 1). The evals run with the cache off unless an eval turns it on (the cost eval).
 
 ## Summaries at ingestion
 
