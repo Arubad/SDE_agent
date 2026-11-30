@@ -785,8 +785,8 @@ already planned there.
       or with nothing live, created or used in 30 days. Rotated refresh tokens are kept until their own expiry, so
       reuse is detected for their whole lifetime.
     - No loopback or wildcard redirect URIs.
-    - The passcode lockout key (`_lockout_key`) trusts `CF-Connecting-IP` outside tunnel mode too. This predates
-      6a and is left for a Phase 6b/6c follow-up.
+    - The passcode lockout key trusted `CF-Connecting-IP` outside tunnel mode: fixed in 6b (B1), it is trusted only
+      in public mode.
 - **Still declined or parked:**
   - **Langfuse:** declined; Phoenix stays. It may come back only as an optional second OTLP exporter switched on
     by an environment variable.

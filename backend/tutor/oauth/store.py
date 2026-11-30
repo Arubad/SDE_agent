@@ -110,24 +110,42 @@ def take_request(engine: Engine, raw_id: str) -> dict | None:
 
 
 # ---- grants and codes ----------------------------------------------------------------------------------------------
+def _insert_grant(conn: Connection, client_id: str, client_name: str | None, resource: str,
+                  scopes: list[str]) -> uuid.UUID:
+    grant_id = uuid.uuid4()
+    conn.execute(insert(OAuthGrant).values(id=grant_id, client_id=client_id, client_name=client_name,
+                                           resource=resource, scopes=list(scopes)))
+    return grant_id
+
+
+def _insert_code(conn: Connection, grant_id: uuid.UUID, code_challenge: str, redirect_uri: str,
+                 redirect_uri_explicit: bool) -> str:
+    raw = _new()
+    conn.execute(insert(OAuthCode).values(
+        code_hash=_hash(raw), grant_id=grant_id, code_challenge=code_challenge, redirect_uri=redirect_uri,
+        redirect_uri_explicit=bool(redirect_uri_explicit), expires_at=_after(CODE_TTL_S)))
+    return raw
+
+
 def create_grant(engine: Engine, client_id: str, client_name: str | None, resource: str,
                  scopes: list[str]) -> uuid.UUID:
-    grant_id = uuid.uuid4()
     with engine.begin() as conn:
-        conn.execute(insert(OAuthGrant).values(id=grant_id, client_id=client_id, client_name=client_name,
-                                               resource=resource, scopes=list(scopes)))
-    return grant_id
+        return _insert_grant(conn, client_id, client_name, resource, scopes)
 
 
 def issue_code(engine: Engine, grant_id: uuid.UUID, code_challenge: str, redirect_uri: str,
                redirect_uri_explicit: bool) -> str:
     """A single-use authorization code for the grant. Returns the raw code."""
-    raw = _new()
     with engine.begin() as conn:
-        conn.execute(insert(OAuthCode).values(
-            code_hash=_hash(raw), grant_id=grant_id, code_challenge=code_challenge, redirect_uri=redirect_uri,
-            redirect_uri_explicit=bool(redirect_uri_explicit), expires_at=_after(CODE_TTL_S)))
-    return raw
+        return _insert_code(conn, grant_id, code_challenge, redirect_uri, redirect_uri_explicit)
+
+
+def create_grant_and_code(engine: Engine, client_id: str, client_name: str | None, resource: str, scopes: list[str],
+                          code_challenge: str, redirect_uri: str, redirect_uri_explicit: bool) -> str:
+    """A grant and its first code in one transaction (a failed code insert leaves no grant). Returns the raw code."""
+    with engine.begin() as conn:
+        grant_id = _insert_grant(conn, client_id, client_name, resource, scopes)
+        return _insert_code(conn, grant_id, code_challenge, redirect_uri, redirect_uri_explicit)
 
 
 def _revoke_if_replayed(conn: Connection, raw: str) -> None:

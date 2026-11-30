@@ -56,6 +56,27 @@ def _listed(engine, grant_id) -> bool:
     return any(g["id"] == grant_id for g in store.list_grants(engine))
 
 
+def _count(engine, table: str) -> int:
+    with engine.connect() as conn:
+        return conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()
+
+
+def test_grant_and_code_are_one_transaction(engine, monkeypatch):
+    before = _count(engine, "oauth_grants")
+    code = store.create_grant_and_code(engine, "https://client.example/meta.json", "Test client",
+                                       resource_url(BASE, "learner"), ["learner:read"], "challenge-abc",
+                                       "https://client.example/cb", True)
+    assert _count(engine, "oauth_grants") == before + 1
+    assert store.load_code(engine, code)["scopes"] == ["learner:read"]
+    # a code insert that fails leaves no grant behind
+    monkeypatch.setattr(store, "_hash", lambda raw: None)  # code_hash is NOT NULL
+    with pytest.raises(Exception):  # noqa: B017
+        store.create_grant_and_code(engine, "https://client.example/meta.json", "Test client",
+                                    resource_url(BASE, "learner"), ["learner:read"], "challenge-abc",
+                                    "https://client.example/cb", True)
+    assert _count(engine, "oauth_grants") == before + 1
+
+
 # ---- scopes --------------------------------------------------------------------------------------------------------
 @pytest.mark.anyio
 async def test_tool_scopes_cover_every_tool(tmp_path):

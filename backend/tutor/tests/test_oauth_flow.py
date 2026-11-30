@@ -14,6 +14,7 @@ from sqlalchemy import text
 from backend.agent import access
 from backend.core import config
 from backend.tutor.api import create_app
+from backend.tutor.oauth import provider as provider_mod
 from backend.tutor.oauth import store
 from backend.tutor.oauth.consent import redirect_source
 from backend.tutor.oauth.provider import TutorOAuthProvider
@@ -312,6 +313,40 @@ async def test_provider_client_documents(engine):
         assert await provider.get_client(bad) is None, bad
     with pytest.raises(NotImplementedError):
         await provider.register_client(info)
+
+
+@pytest.mark.anyio
+async def test_cimd_fetch_failure_is_cached_for_60s(engine, monkeypatch):
+    calls = []
+
+    async def fetch(url):
+        calls.append(url)
+        raise RuntimeError("unreachable")
+
+    clock = [1000.0]
+    monkeypatch.setattr(provider_mod.time, "monotonic", lambda: clock[0])
+    provider = TutorOAuthProvider(engine, BASE, fetch_client=fetch)
+    url = "https://down.example/meta.json"
+    assert await provider.get_client(url) is None
+    assert await provider.get_client(url) is None
+    assert calls == [url]  # the second call within 60 s did not fetch
+    assert await provider.get_client("https://down.example/other.json") is None
+    assert len(calls) == 2  # another client id is not covered
+    clock[0] += 61
+    assert await provider.get_client(url) is None
+    assert calls.count(url) == 2  # the window has passed
+
+
+@pytest.mark.anyio
+async def test_cimd_failure_cache_is_bounded(engine):
+    async def fetch(url):
+        raise RuntimeError("unreachable")
+
+    provider = TutorOAuthProvider(engine, BASE, fetch_client=fetch)
+    for i in range(provider_mod.CLIENT_CACHE_MAX + 10):
+        await provider.get_client(f"https://down.example/{i}.json")
+    assert len(provider._failed) == provider_mod.CLIENT_CACHE_MAX
+    assert "https://down.example/0.json" not in provider._failed  # oldest out first
 
 
 # ---- the consent page ----------------------------------------------------------------------------------------------

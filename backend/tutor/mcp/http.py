@@ -120,7 +120,9 @@ def _called_tools(body: bytes) -> list[object]:
 
 
 async def _gone(scope: Scope, receive: Receive, send: Send) -> None:
-    """The refusal for a client that disconnected while its body was being read: no response."""
+    """The refusal for a client that disconnected while its body was being read. Nobody is listening, so the status
+    (nginx's 499) only keeps the app's `BaseHTTPMiddleware` layers from raising "No response returned"."""
+    await Response(status_code=499)(scope, receive, send)
 
 
 class McpGuard:
@@ -179,9 +181,11 @@ class McpGuard:
         return None
 
     def _challenge(self, status: int, error: str, scope: str, description: str) -> Response:
-        header = (f'Bearer error="{error}", scope="{scope}", '
+        # RFC 6750 section 3.1: a request without credentials gets no error code (`error=""` means none)
+        code = f'error="{error}", ' if error else ""
+        header = (f'Bearer {code}scope="{scope}", '
                   f'resource_metadata="{metadata_url(self.base_url, self.name)}"')
-        return JSONResponse({"error": error, "error_description": description}, status_code=status,
+        return JSONResponse({"error": error or "unauthorized", "error_description": description}, status_code=status,
                             headers={"WWW-Authenticate": header})
 
     async def _token_refusal(self, request: Request, receive: Receive) -> tuple[ASGIApp | None, Receive]:
@@ -191,7 +195,8 @@ class McpGuard:
         token = raw.strip() if kind.lower() == "bearer" else ""
         info = await self.verify(token) if token else None
         if info is None or info.get("resource") != resource_url(self.base_url, self.name):
-            return self._challenge(401, "invalid_token", base_scope,
+            # no token at all: a bare challenge; a token that does not verify: `invalid_token`
+            return self._challenge(401, "invalid_token" if token else "", base_scope,
                                    "An access token issued for this MCP server is required."), receive
         held = list(dict.fromkeys(info.get("scopes") or ()))
         scopes = set(held)

@@ -39,6 +39,7 @@ from backend.tutor.oauth.scopes import SCOPES, SERVER_SCOPE, TOOL_SCOPES, resour
 
 CLIENT_CACHE_S = 300
 CLIENT_CACHE_MAX = 256
+FAILED_FETCH_S = 60  # a failed metadata fetch is not retried for this long
 CLIENT_ID_MAX_LEN = 2048
 
 FetchClient = Callable[[str], Awaitable[dict]]
@@ -83,6 +84,7 @@ class TutorOAuthProvider:
         self.base_url = base_url.rstrip("/")
         self.fetch_client = fetch_client or cimd_fetch
         self._clients: OrderedDict[str, tuple[float, OAuthClientInformationFull]] = OrderedDict()
+        self._failed: OrderedDict[str, float] = OrderedDict()  # client id -> when its failure is forgotten
 
     @property
     def engine(self) -> Engine:
@@ -100,6 +102,8 @@ class TutorOAuthProvider:
         cached = self._clients.get(client_id)
         if cached is not None and cached[0] > now:
             return cached[1]
+        if self._failed.get(client_id, 0.0) > now:  # a recent failure: unknown, without fetching again
+            return None
         try:
             doc = await self.fetch_client(client_id)
             if not isinstance(doc, dict) or doc.get("client_id") != client_id:
@@ -114,6 +118,10 @@ class TutorOAuthProvider:
                 redirect_uris=uris, token_endpoint_auth_method="none",
                 grant_types=["authorization_code", "refresh_token"], response_types=["code"], scope=" ".join(SCOPES))
         except Exception:  # an unreachable, refused or invalid document: an unknown client
+            self._failed[client_id] = now + FAILED_FETCH_S
+            self._failed.move_to_end(client_id)
+            while len(self._failed) > CLIENT_CACHE_MAX:
+                self._failed.popitem(last=False)
             return None
         self._clients[client_id] = (now + CLIENT_CACHE_S, info)
         self._clients.move_to_end(client_id)

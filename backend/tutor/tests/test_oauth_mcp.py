@@ -139,11 +139,48 @@ def test_token_audience_is_one_server(client, engine):
     assert _post(client, "knowledge", INIT, "x" * 43).status_code == 401
 
 
+def test_missing_token_401_has_no_error_param(client):
+    r = _post(client, "knowledge", INIT)
+    assert r.status_code == 401
+    challenge = _challenge(r)
+    assert "error=" not in challenge  # RFC 6750 section 3.1: no error code when the request had no credentials
+    assert f'resource_metadata="{_metadata_url("knowledge")}"' in challenge
+    assert 'scope="kb:read"' in challenge
+    # a presented but bad token still names the error
+    assert 'error="invalid_token"' in _challenge(_post(client, "knowledge", INIT, "x" * 43))
+
+
+def test_client_disconnect_mid_body_logs_no_traceback(client, engine, caplog):
+    token, _ = _mint(engine, "knowledge", ["kb:read"])
+    sent = []
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+             "scheme": "https", "path": "/mcp/knowledge/", "raw_path": b"/mcp/knowledge/", "query_string": b"",
+             "root_path": "", "server": ("tutor.example.com", 443), "client": ("203.0.113.9", 5000),
+             "headers": [(b"host", b"tutor.example.com"), (b"authorization", f"Bearer {token}".encode()),
+                         (b"content-type", b"application/json")]}
+    messages = iter([{"type": "http.request", "body": b'{"jsonrpc"', "more_body": True},
+                     {"type": "http.disconnect"}])
+
+    async def receive():
+        return next(messages)
+
+    async def send(message):
+        sent.append(message)
+
+    async def run():
+        await client.app(scope, receive, send)
+
+    with caplog.at_level("DEBUG"):
+        client.portal.call(run)
+    assert [m.get("status") for m in sent if m["type"] == "http.response.start"] == [499]  # nobody to tell
+    assert not [r for r in caplog.records if r.levelname in ("ERROR", "CRITICAL") or r.exc_info]
+
+
 def test_passcode_bearer_no_longer_works(client):
     for auth in (f"Bearer {PASS}", f"bearer {PASS}", PASS):
         r = _post(client, "knowledge", INIT, Authorization=auth)
         assert r.status_code == 401, auth
-        assert 'error="invalid_token"' in _challenge(r)
+        assert ('error="invalid_token"' in _challenge(r)) == auth.lower().startswith("bearer")
     # an unknown token is not a passcode guess: no lockout
     r = _post(client, "knowledge", INIT, Authorization=f"Bearer {PASS}")
     assert r.status_code == 401

@@ -102,7 +102,7 @@ def test_public_mode_takes_oauth_tokens_only(engine, tmp_path, monkeypatch):
         r = _init(c, Host=tunnel)
         assert r.status_code == 401
         assert r.headers["www-authenticate"] == (
-            'Bearer error="invalid_token", scope="kb:read", '
+            'Bearer scope="kb:read", '
             f'resource_metadata="{BASE_URL}/.well-known/oauth-protected-resource/mcp/knowledge"')
         for auth in ("Bearer pw123456", "bearer pw123456", "pw123456", "Bearer wrong", "Basic pw123456"):
             assert _init(c, Host=tunnel, Authorization=auth).status_code == 401, auth

@@ -279,8 +279,8 @@ Each server is connected on its own: a token works for exactly the one server UR
   `insufficient_scope` challenge, so a typo in a tool name never sends the client back to the sign-in page.
 - The check covers every `tools/call` in a request, batches included, whatever the content type. Request bodies are
   capped at 1 MiB (413).
-- A missing, unknown, expired or revoked token, or one for another server, answers 401 with
-  `error="invalid_token"` and the same `resource_metadata`.
+- An unknown, expired or revoked token, or one for another server, answers 401 with `error="invalid_token"` and the
+  same `resource_metadata`. A request with no token at all gets the same challenge without `error` (RFC 6750 3.1).
 
 **External clients are limited only by their scopes.** The gateway's `ask` rules (an approval card before
 `create_roadmap`, `approve_roadmap` or `forget`) apply only to the tutor's own agents. An external client approves
@@ -366,6 +366,8 @@ claude mcp add roadmap-knowledge -e PYTHONPATH=<repo> -- <repo>/backend/venv/bin
   [tutor.md](tutor.md#consent-and-retention)): used codes are kept a day, so a replay in that day still revokes its
   grant; rotated-out refresh tokens are kept until their own expiry, so reusing one revokes its grant for its whole
   lifetime; dead grants are kept 30 days.
+- The passcode lockout key trusts `CF-Connecting-IP` only in public mode (the tunnel's mode); elsewhere it is the
+  TCP peer address (fixed in 6b, B1).
 
 ### Done in Phase 4
 

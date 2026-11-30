@@ -1,11 +1,12 @@
 import pytest
+from starlette.requests import Request
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from sqlalchemy import text
 
 from backend.agent import access
 from backend.core import config
 from backend.tutor import api
-from backend.tutor.api import create_app
+from backend.tutor.api import create_app, lockout_key_for
 from backend.tutor.db import make_engine, session_scope
 from backend.tutor.settings import Settings, SettingsError
 from backend.tutor.tests.clients import local_client
@@ -210,6 +211,33 @@ def test_cf_connecting_ip_counters_are_independent(guarded):
     b = {"X-Access-Code": "pw123456", "CF-Connecting-IP": "198.51.100.2"}
     assert guarded.get("/api/roadmaps", headers=b).status_code == 200
     assert guarded.get("/api/roadmaps", headers={**b, "X-Access-Code": "nope"}).status_code == 401
+
+
+def _request(headers: dict[str, str], client: tuple[str, int]) -> Request:
+    return Request({"type": "http", "method": "GET", "path": "/", "query_string": b"", "client": client,
+                    "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()]})
+
+
+def test_lockout_key_ignores_cf_header_in_local_mode():
+    key = lockout_key_for(Settings(public_mode=False))
+    assert key(_request({"cf-connecting-ip": "203.0.113.9"}, ("127.0.0.1", 5000))) == "127.0.0.1"
+
+
+def test_lockout_key_uses_cf_header_in_public_mode():
+    key = lockout_key_for(Settings(public_mode=True, public_base_url=BASE_URL))
+    assert key(_request({"cf-connecting-ip": "203.0.113.9"}, ("172.18.0.5", 5000))) == "203.0.113.9"
+    assert key(_request({}, ("172.18.0.5", 5000))) == "172.18.0.5"
+
+
+def test_spoofed_cf_header_cannot_dodge_local_lockout(monkeypatch):
+    # outside public mode the key is the peer address, so a per-request CF-Connecting-IP changes nothing
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
+    key = lockout_key_for(Settings(public_mode=False))
+    for i in range(5):
+        assert access.check_passcode("nope", key(_request({"cf-connecting-ip": f"10.0.0.{i}"}, ("127.0.0.1", 5000))))\
+            is False
+    with pytest.raises(access.TooManyAttempts):
+        access.check_passcode("pw123456", key(_request({"cf-connecting-ip": "10.0.0.99"}, ("127.0.0.1", 5000))))
 
 
 TUNNEL_REFUSED = {"error": "This server is not in public mode; tunnel traffic is refused."}

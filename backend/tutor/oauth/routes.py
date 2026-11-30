@@ -130,10 +130,9 @@ def oauth_routes(engine: EngineSource, settings, lockout_key: Callable[[Request]
             return await _again(req, consent.WRONG_PASSCODE, 401)
 
         def grant_and_code() -> str:
-            grant_id = store.create_grant(provider.engine, req["client_id"], req["client_name"], params["resource"],
-                                          params["scopes"])
-            return store.issue_code(provider.engine, grant_id, params["code_challenge"], params["redirect_uri"],
-                                    params["redirect_uri_provided_explicitly"])
+            return store.create_grant_and_code(
+                provider.engine, req["client_id"], req["client_name"], params["resource"], params["scopes"],
+                params["code_challenge"], params["redirect_uri"], params["redirect_uri_provided_explicitly"])
 
         code = await run_in_threadpool(grant_and_code)
         return consent.redirect_to_client(params["redirect_uri"], code=code, state=params["state"])

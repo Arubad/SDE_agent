@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import asdict
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -76,13 +77,20 @@ def _roadmap_out(r: Roadmap) -> dict:
     }
 
 
-def _lockout_key(request: Request) -> str:
-    """Per-client key for the passcode lockout. X-Forwarded-For is client-controlled, so it is ignored;
-    CF-Connecting-IP is set (overwritten) by the Cloudflare edge in tunnel mode."""
-    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
-    if cf_ip:
-        return cf_ip
-    return request.client.host if request.client else "unknown"
+def lockout_key_for(settings: Settings) -> Callable[[Request], str]:
+    """Per-client key for the passcode lockout (B1). X-Forwarded-For is client-controlled, so it is ignored.
+    CF-Connecting-IP is set (overwritten) by the Cloudflare edge, so it is trusted only in public mode, the tunnel's
+    mode; elsewhere any client could send it and dodge the lockout, so the key is the TCP peer address."""
+    trust_cf = settings.public_mode
+
+    def key(request: Request) -> str:
+        if trust_cf:
+            cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+            if cf_ip:
+                return cf_ip
+        return request.client.host if request.client else "unknown"
+
+    return key
 
 
 _TUNNEL_HEADERS = ("cf-connecting-ip", "cf-ray")
@@ -226,14 +234,15 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
             path = request.url.path
             if path.startswith("/api/") and path != "/api/health":
                 try:
-                    ok = access.check_passcode(request.headers.get("x-access-code"), _lockout_key(request))
+                    ok = access.check_passcode(request.headers.get("x-access-code"), lockout_key(request))
                 except access.TooManyAttempts as exc:
                     return _error(429, str(exc))
                 if not ok:
                     return _error(401, "Passcode required")
             return await call_next(request)
 
-    serve_mcp = mount_mcp(app, OWN_SERVERS, settings, lockout_key=_lockout_key)  # before the SPA catch-all
+    lockout_key = lockout_key_for(settings)
+    serve_mcp = mount_mcp(app, OWN_SERVERS, settings, lockout_key=lockout_key)  # before the SPA catch-all
 
     @app.get("/api/health")
     def health(request: Request):
@@ -418,7 +427,7 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
     app.include_router(memory_api.router)
     app.include_router(approvals_api.router)
     if settings.public_mode:  # the OAuth authorization server for remote MCP clients (A3), and their grants
-        app.router.routes.extend(oauth_routes(lambda: app.state.engine, settings, _lockout_key,
+        app.router.routes.extend(oauth_routes(lambda: app.state.engine, settings, lockout_key,
                                               fetch_client=oauth_fetch_client))
         app.router.routes.extend(resource_metadata_routes(settings.public_base_url))
         app.include_router(grants_router)  # under /api: the passcode guard applies
