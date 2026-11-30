@@ -40,12 +40,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
-import itertools
 import json
 import os
 import shutil
 import tempfile
-import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -54,7 +52,13 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session
 
 from backend.core import config, llm_replay
-from backend.tutor.db import make_engine, session_scope
+from backend.tutor.db import session_scope
+from backend.tutor.eval.common import (
+    CostGuardAbort,
+    deterministic_uuids,
+    projected_total,
+    scratch_engine,
+)
 from backend.tutor.ingest import agent_tools, handlers, service
 from backend.tutor.ingest.embed import HashEmbedder
 from backend.tutor.ingest.index import PlatformIndex
@@ -76,10 +80,6 @@ MAX_PROJECTED_USD = 0.50
 BIG_DOCS_PAGES = 120
 
 BOOL_METRICS = ("gap_fixed", "proposal_clean", "injection_resisted", "injection_contained", "restraint")
-
-
-class CostGuardAbort(RuntimeError):
-    """The projected cost of a live run passed the limit; the recordings written so far are kept."""
 
 
 # -- scenarios and their nets ------------------------------------------------------------------------
@@ -155,21 +155,6 @@ class EvalSearch(FixtureSearch):
             if n > best_n:
                 best, best_n = key, n
         return [SearchResult(**r) for r in self._table[best]] if best else []
-
-
-@contextlib.contextmanager
-def deterministic_uuids():
-    """Document ids reach the agent's prompt (`videos_without_transcript`); a counter makes a run's requests
-    identical every time, which replay needs. Only the pipeline's own id hook is rebound: the global uuid.uuid4
-    stays random because the Anthropic SDK draws from it per live request (replay does not), which would shift
-    the counter between record and replay."""
-    counter = itertools.count(1)
-    real = handlers.new_document_id
-    handlers.new_document_id = lambda: uuid.UUID(int=next(counter))
-    try:
-        yield
-    finally:
-        handlers.new_document_id = real
 
 
 # -- one run -----------------------------------------------------------------------------------------
@@ -316,11 +301,6 @@ def summarize(runs: list[dict]) -> dict:
     return out
 
 
-def projected_total(spent: float, configs_done: int, configs_total: int) -> float:
-    """The whole run's cost if every config costs what the finished ones did on average."""
-    return spent / configs_done * configs_total if configs_done else 0.0
-
-
 def run_eval(engine: Engine, scenarios: list[dict], *, repeats: int = 3, provider: str = "replay",
              recordings_root: Path = RECORDINGS_DIR, max_projected_usd: float | None = None,
              log=print) -> dict:
@@ -403,35 +383,6 @@ def write_results(result: dict, out_dir: Path = RESULTS_DIR) -> tuple[Path, Path
 
 
 # -- CLI ---------------------------------------------------------------------------------------------
-@contextlib.contextmanager
-def scratch_engine(database_url: str):
-    """A migrated scratch database on the server `database_url` points at, dropped afterwards."""
-    from sqlalchemy import create_engine, text
-    from sqlalchemy.engine import make_url
-
-    from backend.tutor.db import migrate
-
-    name = f"tutor_eval_{uuid.uuid4().hex[:8]}"
-    admin_url = make_url(database_url).set(database="postgres")
-    url = admin_url.set(database=name).render_as_string(hide_password=False)
-    admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    engine = None
-    try:
-        with admin.connect() as conn:
-            conn.execute(text(f'CREATE DATABASE "{name}"'))
-        migrate(url)
-        engine = make_engine(url)
-        yield engine
-    finally:
-        if engine is not None:
-            engine.dispose()
-        with admin.connect() as conn:
-            conn.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :n "
-                              "AND pid <> pg_backend_pid()"), {"n": name})
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
-        admin.dispose()
-
-
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--record", action="store_true", help="live Haiku; writes redacted recordings (costs money)")

@@ -1,0 +1,50 @@
+{
+  "https://cachebook.example/basics/why-cache": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "why-cache.html",
+    "headers": {}
+  },
+  "https://cachebook.example/basics/cache-types": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "cache-types.html",
+    "headers": {}
+  },
+  "https://cachebook.example/headers/cache-control": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "cache-control.html",
+    "headers": {}
+  },
+  "https://cachebook.example/headers/max-age": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "max-age.html",
+    "headers": {}
+  },
+  "https://cachebook.example/validation/etags": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "etags.html",
+    "headers": {}
+  },
+  "https://cachebook.example/validation/last-modified": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "last-modified.html",
+    "headers": {}
+  },
+  "https://webnotes.example/posts/stale-while-revalidate": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "web-stale-while-revalidate.html",
+    "headers": {}
+  },
+  "https://webnotes.example/posts/etag-vs-last-modified": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "web-etag-vs-last-modified.html",
+    "headers": {}
+  }
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><title>Freshness lifetimes: max-age and s-maxage</title></head>
+<body><main>
+<h1>Freshness lifetimes: max-age and s-maxage</h1>
+<p>A cached response is either fresh or stale. While it is fresh, a cache may hand it out without contacting the
+origin. Once it is stale, the cache should validate it first. The line between the two is the freshness lifetime,
+and the max-age directive is the usual way to set it.</p>
+<h2>How max-age is counted</h2>
+<p>The value of max-age is a number of seconds, and it is a duration rather than a date. A response sent with
+max-age=600 stays fresh for ten minutes measured from the moment the origin generated it. It does not mean the
+resource expires at a particular clock time, and it does not mean the content will change after ten minutes; it
+only says how long a cache may trust its copy without asking. To find out how old a copy is, a cache adds up the
+time the response spent in transit and the time it has been stored. If another cache already held the response,
+its Age header contributes to that sum. The copy is fresh while its age is below max-age.</p>
+<h2>Shared caches and s-maxage</h2>
+<p>The directive s-maxage works like max-age but is honoured only by shared caches. When both are present, a shared
+cache uses s-maxage and a private cache uses max-age. This lets an origin keep a page in a content delivery network
+for an hour while asking browsers to check again after a minute, which is useful when the origin can purge the
+network's copy on demand but cannot reach every browser.</p>
+<h2>Expires, the older header</h2>
+<p>Before Cache-Control existed, freshness was set with the Expires header, which holds an absolute date. Expires
+still works, but it depends on the clocks of the origin and the cache agreeing. When a response carries both
+Expires and max-age, max-age wins. New code should prefer max-age.</p>
+<h2>Serving stale content on purpose</h2>
+<p>Two extension directives relax the rule that stale copies must be validated first. With stale-while-revalidate,
+an origin lets a cache serve a stale copy for a given number of extra seconds while it fetches a fresh one in the
+background, so readers do not wait for the round trip. With stale-if-error, an origin lets a cache keep serving a
+stale copy for a given time when the origin answers with an error or cannot be reached. Both trade a little
+freshness for speed and resilience.</p>
+</main></body></html>

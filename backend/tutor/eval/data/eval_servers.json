@@ -1,0 +1,34 @@
+{
+  "servers": [
+    {"name": "kb", "namespace": "kb", "transport": "inproc", "target": "knowledge", "enabled": true,
+     "timeout_s": 60, "note": "Search the indexed roadmap material."},
+    {"name": "learner", "namespace": "learner", "transport": "inproc", "target": "learner",
+     "enabled": true, "note": "The learner's progress and notes."},
+    {"name": "ingest", "namespace": "ingest", "transport": "inproc", "target": "ingestion",
+     "enabled": true, "timeout_s": 30, "tool_timeouts": {"create_roadmap": 120, "wait_for_ingestion": 900},
+     "note": "Roadmap ingestion tools."},
+    {"name": "web", "namespace": "web", "transport": "inproc", "target": "web", "enabled": true,
+     "note": "Web search and page fetch (over the eval's fixture net)."},
+    {"name": "off-browser", "namespace": "browser", "transport": "http", "url": "http://127.0.0.1:9/off",
+     "enabled": false, "note": "Placeholder, never contacted: keeps servers.json's allow-lists valid."},
+    {"name": "off-docs", "namespace": "docs", "transport": "http", "url": "http://127.0.0.1:9/off",
+     "enabled": false, "note": "Placeholder, never contacted: keeps servers.json's allow-lists valid."},
+    {"name": "off-repo", "namespace": "repo", "transport": "http", "url": "http://127.0.0.1:9/off",
+     "enabled": false, "note": "Placeholder, never contacted: keeps servers.json's allow-lists valid."},
+    {"name": "off-papers", "namespace": "papers", "transport": "http", "url": "http://127.0.0.1:9/off",
+     "enabled": false, "note": "Placeholder, never contacted: keeps servers.json's allow-lists valid."},
+    {"name": "off-ref", "namespace": "ref", "transport": "http", "url": "http://127.0.0.1:9/off",
+     "enabled": false, "note": "Placeholder, never contacted: keeps servers.json's allow-lists and rules valid."}
+  ],
+  "agents": {
+    "teacher": ["kb.*", "web.search", "web.fetch", "browser.navigate", "browser.snapshot", "browser.navigate_back",
+                "docs.*", "repo.*", "papers.*", "ref.*", "learner.recall", "learner.get_progress"],
+    "researcher": ["kb.search", "web.search", "web.fetch", "browser.navigate", "browser.snapshot", "docs.*",
+                   "repo.*", "papers.*", "ref.*", "ingest.create_roadmap", "ingest.approve_roadmap",
+                   "ingest.ingestion_status"],
+    "assessor": ["kb.search"],
+    "crawler": ["browser.navigate", "browser.evaluate", "browser.close"]
+  },
+  "rules": {"deny": ["ref.wikipedia.wikipedia_*"],
+            "ask": ["ingest.create_roadmap", "ingest.approve_roadmap", "learner.forget"]}
+}

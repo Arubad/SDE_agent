@@ -1,0 +1,144 @@
+{
+  "title": "HTTP caching",
+  "goals": [
+    "Understand how HTTP caches decide what to store, how long to reuse it and how to revalidate it"
+  ],
+  "weekly_hours": 3,
+  "stages": [
+    {
+      "id": "s1",
+      "title": "Foundations",
+      "timeframe": "Week 1",
+      "summary": "Why caches exist and where they sit.",
+      "skills": [
+        {
+          "id": "http-caching-basics",
+          "title": "HTTP caching basics",
+          "objectives": [
+            "Explain what an HTTP cache saves and what it risks",
+            "Tell private caches from shared caches"
+          ],
+          "prerequisites": []
+        }
+      ],
+      "resources": [
+        {
+          "id": "why-cache",
+          "title": "Why HTTP caches exist",
+          "kind": "article",
+          "url": "https://cachebook.example/basics/why-cache",
+          "url_hint": null,
+          "query": "why http caches exist",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "http-caching-basics"
+          ]
+        },
+        {
+          "id": "cache-types",
+          "title": "Private and shared caches",
+          "kind": "article",
+          "url": "https://cachebook.example/basics/cache-types",
+          "url_hint": null,
+          "query": "private and shared http caches",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "http-caching-basics"
+          ]
+        }
+      ],
+      "practice_goals": [
+        "Find which cache layer answered a request"
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "Freshness and validation",
+      "timeframe": "Week 2",
+      "summary": "Cache-Control, freshness lifetimes and conditional requests.",
+      "skills": [
+        {
+          "id": "cache-control",
+          "title": "Cache-Control",
+          "objectives": [
+            "Choose Cache-Control directives for a response",
+            "Compute whether a cached copy is fresh with max-age"
+          ],
+          "prerequisites": [
+            "http-caching-basics"
+          ]
+        },
+        {
+          "id": "validation-etags",
+          "title": "Validation with ETags",
+          "objectives": [
+            "Revalidate a stale copy with a conditional request",
+            "Compare ETag and Last-Modified validators"
+          ],
+          "prerequisites": [
+            "cache-control"
+          ]
+        }
+      ],
+      "resources": [
+        {
+          "id": "cache-control-header",
+          "title": "The Cache-Control header",
+          "kind": "article",
+          "url": "https://cachebook.example/headers/cache-control",
+          "url_hint": null,
+          "query": "cache-control header directives",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "cache-control"
+          ]
+        },
+        {
+          "id": "max-age",
+          "title": "Freshness lifetimes: max-age and s-maxage",
+          "kind": "article",
+          "url": "https://cachebook.example/headers/max-age",
+          "url_hint": null,
+          "query": "cache-control max-age",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "cache-control"
+          ]
+        },
+        {
+          "id": "etags",
+          "title": "Conditional requests with ETags",
+          "kind": "article",
+          "url": "https://cachebook.example/validation/etags",
+          "url_hint": null,
+          "query": "etag conditional requests",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "validation-etags"
+          ]
+        },
+        {
+          "id": "last-modified",
+          "title": "Last-Modified and revalidation",
+          "kind": "article",
+          "url": "https://cachebook.example/validation/last-modified",
+          "url_hint": null,
+          "query": "last-modified revalidation",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "validation-etags"
+          ]
+        }
+      ],
+      "practice_goals": [
+        "Get a 304 Not Modified from a server with curl"
+      ]
+    }
+  ]
+}

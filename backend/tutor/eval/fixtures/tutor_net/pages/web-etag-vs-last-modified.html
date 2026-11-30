@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><title>ETag vs Last-Modified: which validator to pick</title></head>
+<body><main>
+<h1>ETag vs Last-Modified: which validator to pick</h1>
+<p>Both validators let a cache revalidate a stale copy with a small conditional request instead of a full
+download, and both end in the same 304 Not Modified answer when nothing has changed. They differ in how precise
+they are, how cheap they are to produce and how well they behave across several servers.</p>
+<h2>Precision</h2>
+<p>Last-Modified carries a date with one-second resolution, so two edits in the same second look identical. An ETag
+can be derived from the content itself, which makes it exact: if a single byte changes, a hash-based tag changes
+too. For resources that are regenerated often, such as API responses built from a database, an ETag avoids the
+blind spot of the date.</p>
+<h2>Cost</h2>
+<p>A date is usually free, because the file system or the database already stores an update time. A content hash
+requires reading or building the whole body, which can be expensive for large or dynamic responses. Some servers
+compute the tag from metadata, such as size plus modification time, which is cheap but brings back some of the
+weaknesses of dates. A revision counter kept next to the data is often the best compromise.</p>
+<h2>Multiple servers</h2>
+<p>Behind a load balancer, each server must produce the same validator for the same version, or caches will see
+spurious changes and download bodies they already have. Dates can differ between machines if files were copied at
+different times. Tags based on file system details, such as inode numbers, can differ too. Tags derived from the
+content or from a shared revision number stay consistent everywhere.</p>
+<h2>A practical rule</h2>
+<p>Send an ETag when you can produce a consistent one cheaply, and add Last-Modified as well when the date is
+meaningful, because some clients and tools only understand dates. When a request carries both If-None-Match and
+If-Modified-Since, a server should decide on the tag and ignore the date. For static assets with versioned file
+names, neither validator matters much: give them a long max-age and they will rarely be revalidated at all.</p>
+<h2>Checking your setup</h2>
+<p>A quick way to test is to request a resource twice with a command line client, copying the validator from the
+first response into the second request. A correct setup answers the second request with 304 and an empty body. If
+you get 200 every time, look for a proxy that strips the headers or a server that changes the tag on each request.</p>
+</main></body></html>

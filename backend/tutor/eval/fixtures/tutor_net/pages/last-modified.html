@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><title>Last-Modified and revalidation</title></head>
+<body><main>
+<h1>Last-Modified and revalidation</h1>
+<p>ETags are not the only validator HTTP offers. The older one is a date. An origin can send a Last-Modified header
+holding the time the resource last changed, and a cache can later ask whether anything changed after that time.
+Understanding both validators, and how a cache moves between fresh, stale and revalidated states, completes the
+picture of HTTP caching.</p>
+<h2>Date-based validation</h2>
+<p>To validate with a date, the cache repeats the request with an If-Modified-Since header carrying the stored
+Last-Modified value. If the resource has not changed since then, the origin answers 304 Not Modified without a
+body, exactly as with an ETag. Otherwise it sends a full 200 response. Date validation is easy to add for static
+files, because file systems already record modification times.</p>
+<h2>Limits of dates</h2>
+<p>Dates in HTTP have a resolution of one second. A resource that changes twice within the same second can produce
+two versions with the same Last-Modified value, and a cache would wrongly treat them as identical. Dates can also
+move backwards, for example when a file is restored from an older backup, and servers behind a load balancer may
+report slightly different times for the same file. For these reasons an ETag is the more reliable validator. When a
+response carries both, a cache sends both conditions, and the origin is expected to give If-None-Match priority.</p>
+<h2>The revalidation cycle</h2>
+<p>Putting the pieces together, a stored response goes through a simple cycle. It starts fresh, for as long as its
+freshness lifetime allows. When its age passes that lifetime it becomes stale. On the next request the cache sends
+a conditional request with whatever validators it has. A 304 answer makes the copy fresh again, with a new lifetime
+taken from the headers of the 304 response. A 200 answer replaces the copy. If the origin cannot be reached, the
+cache may serve the stale copy only when the response allowed it, and never when must-revalidate was set.</p>
+<h2>Designing for validation</h2>
+<p>A practical recipe for many sites is to give versioned assets a long max-age and no validation at all, and to
+give HTML pages a short or zero freshness lifetime together with an ETag. Readers then get instant loads for
+assets, while page updates appear quickly because each visit costs only a small conditional request that usually
+ends in 304.</p>
+</main></body></html>

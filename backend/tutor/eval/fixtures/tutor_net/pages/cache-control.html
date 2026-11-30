@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><title>The Cache-Control header</title></head>
+<body><main>
+<h1>The Cache-Control header</h1>
+<p>Cache-Control is the main tool an origin has for telling caches what to do with a response. It is a single
+header whose value is a comma separated list of directives. Some directives take a number of seconds, others are
+plain flags. The same header can also appear on requests, where it lets a client ask caches for something
+specific, but most of the time you will set it on responses.</p>
+<h2>Directives that control storage</h2>
+<p>The directive no-store is the strongest: it tells every cache not to keep any copy of the response at all. Use
+it for responses that must never be written to disk anywhere, such as a page showing a bank balance. The directive
+private allows the browser to keep a copy but forbids shared caches from storing it. The directive public allows
+shared caches to store the response even in cases where they normally would not, for example when the request
+carried credentials.</p>
+<h2>Directives that control reuse</h2>
+<p>The directive no-cache is often misunderstood. It does not forbid storage. It means that a cache may keep the
+response but must check with the origin before every reuse. In other words, every reuse requires a validation. The
+directive must-revalidate applies once a response has become stale: from that point the cache may not serve the
+stale copy without a successful check, even if the origin cannot be reached. The directive max-age gives the
+number of seconds during which the response counts as fresh, and s-maxage does the same for shared caches only.</p>
+<h2>Combining directives</h2>
+<p>Real responses usually combine several directives. A versioned script whose file name changes with every
+release can be sent with public, max-age set to a year, and immutable, which tells the browser not to bother
+revalidating it even when the user reloads the page. An HTML page that changes often might use no-cache so that
+every visit checks for a newer version while still allowing a fast confirmation when nothing changed. A response
+holding personal data might use private together with a short max-age.</p>
+<h2>When the header is missing</h2>
+<p>If a response has no Cache-Control and no Expires header, caches are allowed to guess a freshness lifetime from
+other information, a practice called heuristic freshness. A common heuristic takes a fraction of the time since
+the resource was last modified. Relying on guesses makes behaviour hard to predict, so it is good practice to set
+Cache-Control explicitly on every response you serve, even when the answer is simply no-store.</p>
+</main></body></html>

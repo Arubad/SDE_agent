@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><title>Conditional requests with ETags</title></head>
+<body><main>
+<h1>Conditional requests with ETags</h1>
+<p>When a cached copy becomes stale, throwing it away and downloading the whole resource again would waste the
+copy. Most of the time the resource has not changed at all. Conditional requests let a cache ask the origin a
+cheaper question: has this resource changed since the version I hold? An entity tag, or ETag, is the most precise
+way to ask it.</p>
+<h2>What an ETag is</h2>
+<p>An ETag is an opaque identifier that the origin attaches to a particular version of a resource, sent in the ETag
+response header. The origin can build it however it likes: a hash of the body, a revision number from a database,
+or a combination of file size and modification time. Clients must not try to interpret it. The only promise is
+that when the representation changes, the tag changes too.</p>
+<h2>The conditional request</h2>
+<p>To validate a stale copy, the cache sends the request again with an If-None-Match header carrying the stored
+ETag. The origin compares that tag with the tag of its current version. If they match, the origin answers with
+status 304 Not Modified and no body. The cache then refreshes the stored headers, resets the age of its copy and
+serves it as fresh. If the tags differ, the origin answers with an ordinary 200 response containing the new body
+and its new ETag, and the cache replaces its copy.</p>
+<h2>Strong and weak tags</h2>
+<p>An ETag can be strong or weak. A strong tag promises that two representations with the same tag are identical
+byte for byte. A weak tag, written with a W/ prefix, only promises that they are equivalent for practical purposes,
+for example two renderings of a page that differ in a timestamp in the footer. Weak tags are fine for deciding
+whether to reuse a cached copy, but they cannot be used for operations that combine pieces of a body, such as
+resuming a download with range requests.</p>
+<h2>Other uses</h2>
+<p>ETags are also used to avoid lost updates. A client that edits a resource can send If-Match with the tag of the
+version it read. If someone else changed the resource in the meantime, the tags no longer match and the origin
+refuses the update with 412 Precondition Failed, instead of silently overwriting the other change. This pattern is
+called optimistic concurrency control.</p>
+</main></body></html>

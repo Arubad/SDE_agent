@@ -1,0 +1,40 @@
+{
+  "general:http caching": [
+    {
+      "title": "Stale-while-revalidate in practice",
+      "url": "https://webnotes.example/posts/stale-while-revalidate",
+      "snippet": "Serve a stale copy at full speed while the cache refreshes it in the background.",
+      "engine": "fixture"
+    },
+    {
+      "title": "ETag vs Last-Modified: which validator to pick",
+      "url": "https://webnotes.example/posts/etag-vs-last-modified",
+      "snippet": "Precision, cost and multi-server consistency of the two HTTP validators.",
+      "engine": "fixture"
+    }
+  ],
+  "general:cache-control max-age": [
+    {
+      "title": "Stale-while-revalidate in practice",
+      "url": "https://webnotes.example/posts/stale-while-revalidate",
+      "snippet": "Serve a stale copy at full speed while the cache refreshes it in the background.",
+      "engine": "fixture"
+    }
+  ],
+  "general:etag vs last-modified": [
+    {
+      "title": "ETag vs Last-Modified: which validator to pick",
+      "url": "https://webnotes.example/posts/etag-vs-last-modified",
+      "snippet": "Precision, cost and multi-server consistency of the two HTTP validators.",
+      "engine": "fixture"
+    }
+  ],
+  "general:stale-while-revalidate": [
+    {
+      "title": "Stale-while-revalidate in practice",
+      "url": "https://webnotes.example/posts/stale-while-revalidate",
+      "snippet": "Serve a stale copy at full speed while the cache refreshes it in the background.",
+      "engine": "fixture"
+    }
+  ]
+}

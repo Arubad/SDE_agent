@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><title>Private and shared caches</title></head>
+<body><main>
+<h1>Private and shared caches</h1>
+<p>Not every cache is the same. HTTP separates caches into two families, and the difference matters as soon as a
+response contains anything personal. A private cache serves a single user. A shared cache sits between many users
+and the origin and can hand the same stored response to all of them.</p>
+<h2>Private caches</h2>
+<p>The most familiar private cache is the one built into the browser. It keeps responses on the user's own device,
+so a page visited this morning can open faster this afternoon. Because nobody else reads from it, a private cache
+may store responses that were produced for that user alone, such as a page that greets them by name or lists their
+recent orders. Mobile apps that use an HTTP library often have a similar private store.</p>
+<h2>Shared caches</h2>
+<p>Shared caches come in several forms. A forward proxy run by a company or a school can cache responses for
+everyone on its network. A reverse proxy placed in front of an application, sometimes called a gateway cache, can
+absorb repeated requests before they reach the application servers. A content delivery network is a large group
+of shared caches spread across many locations, so a reader in one country is served from a nearby copy rather than
+from the distant origin. These caches are powerful because one stored response can satisfy thousands of requests.</p>
+<h2>Why the distinction matters</h2>
+<p>A shared cache must never hand one user's private data to another. For that reason the rules are stricter for
+shared caches. A response to a request that carried an Authorization header is not stored by a shared cache unless
+the origin explicitly allows it. An origin that wants to forbid shared storage while still allowing the browser to
+keep a copy marks the response as private. An origin that is happy for any cache to store a response marks it as
+public, or simply gives it a freshness lifetime and leaves out anything that would block shared storage.</p>
+<h2>Layers in practice</h2>
+<p>A single request can pass through several caches. The browser checks its own store first. On a miss the request
+may reach a content delivery network edge, then a reverse proxy, and only then the origin. Each layer follows the
+same header rules, but each can also be configured by its operator. When you debug a caching problem, it helps to
+find out which layer answered: many caches add a response header such as Age, which says how many seconds the copy
+has been sitting in a cache, and some add their own header saying whether the request was a hit or a miss.</p>
+</main></body></html>

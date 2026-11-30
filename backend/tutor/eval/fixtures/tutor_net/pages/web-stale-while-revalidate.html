@@ -1,0 +1,31 @@
+<!doctype html>
+<html><head><title>Stale-while-revalidate in practice</title></head>
+<body><main>
+<h1>Stale-while-revalidate in practice</h1>
+<p>Most caching advice forces a choice between speed and freshness. A long max-age makes pages fast but slow to
+update; a short one keeps them current but sends many readers to the origin. The stale-while-revalidate directive
+offers a middle path, and it has become a common setting for content delivery networks and for client-side data
+libraries alike.</p>
+<h2>How it works</h2>
+<p>The directive is written as part of Cache-Control, for example max-age=60, stale-while-revalidate=300. For the
+first sixty seconds after the response was generated, the copy is simply fresh. For the following three hundred
+seconds it is stale, but a cache is allowed to serve it immediately anyway, as long as it starts a background
+request to the origin to refresh the copy. The reader who triggered the refresh gets the old copy at full speed,
+and the next reader gets the new one. Once the extra window has passed, the cache falls back to normal behaviour
+and must validate before reuse.</p>
+<h2>When it helps</h2>
+<p>The directive shines for content that changes now and then but where being a few minutes behind is acceptable:
+news front pages, product listings, documentation, dashboards that refresh periodically. It hides the latency of
+the origin from almost every reader, and it smooths out traffic because refreshes happen one at a time in the
+background rather than as a crowd of waiting requests.</p>
+<h2>When to avoid it</h2>
+<p>It is a poor fit for anything that must be exact at every moment, such as stock levels at checkout or account
+balances. It also does nothing when no reader arrives during the window: an idle copy simply becomes stale in the
+normal way. And it relies on the cache supporting background refresh; a cache that ignores the directive will
+behave as if only max-age had been sent, which is safe but slower.</p>
+<h2>A note on errors</h2>
+<p>A related directive, stale-if-error, covers a different case: it lets a cache keep serving a stale copy when the
+origin returns a server error or cannot be reached. Teams often set both, so that readers get quick answers on a
+normal day and still see content during a short outage. Monitoring should still alert on the errors, because a
+cache can hide an outage only for the window the origin allowed.</p>
+</main></body></html>
