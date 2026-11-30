@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Judge calibration</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:860px;margin:1.5rem auto;padding:0 1rem;color:#1b1b1b}
+#bar{display:flex;gap:.75rem;align-items:center;margin-bottom:1rem}
+#transcript{white-space:pre-wrap;border:1px solid #bbb;border-radius:6px;padding:1rem;max-height:50vh;overflow:auto;background:#fafafa}
+.crit{border:1px solid #ddd;border-radius:6px;padding:.6rem .8rem;margin:.6rem 0}
+.crit p{margin:.2rem 0 .5rem;font-size:13px;color:#444}
+button{font:inherit;padding:.3rem .8rem;border:1px solid #888;border-radius:5px;background:#fff;cursor:pointer}
+button.on{background:#1b6e3c;color:#fff;border-color:#1b6e3c}button.off.on{background:#a1281f;border-color:#a1281f}
+textarea{width:100%;box-sizing:border-box;min-height:3.5rem;font:inherit}
+#status{color:#555;font-size:13px}
+</style></head><body>
+<h1>Judge calibration</h1>
+<div id="bar"><button id="prev">Prev</button><button id="next">Next</button>
+<span id="progress"></span><span id="title"></span></div>
+<div id="transcript"></div>
+<div id="crits"></div>
+<label>Note (optional)<textarea id="note"></textarea></label>
+<p><button id="save">Save grade</button> <span id="status"></span></p>
+<script>
+"use strict";
+let rubric = [], items = [], grades = {}, idx = 0, draft = {};
+const $ = (id) => document.getElementById(id);
+async function get(p){ const r = await fetch(p); if(!r.ok) throw new Error(p + " " + r.status); return r.json(); }
+function show(){
+  const t = items[idx];
+  if(!t){ $("transcript").textContent = "No transcripts. Run: python -m backend.tutor.eval.calibration export"; return; }
+  $("progress").textContent = Object.keys(grades).filter((k) => items.some((i) => i.id === k)).length + " / " + items.length + " graded";
+  $("title").textContent = (idx + 1) + ". " + t.id + (grades[t.id] ? " (saved)" : "");
+  $("transcript").textContent = t.text;
+  const saved = grades[t.id] || {};
+  draft = {};
+  for(const c of rubric){ if(typeof saved[c.id] === "boolean") draft[c.id] = saved[c.id]; }
+  $("note").value = saved.note || "";
+  const box = $("crits"); box.textContent = "";
+  for(const c of rubric){
+    const d = document.createElement("div"); d.className = "crit";
+    const h = document.createElement("strong"); h.textContent = c.id;
+    const p = document.createElement("p"); p.textContent = c.text;
+    const yes = document.createElement("button"), no = document.createElement("button");
+    yes.textContent = "Yes (pass)"; no.textContent = "No (fail)"; no.className = "off";
+    const paint = () => { yes.classList.toggle("on", draft[c.id] === true); no.classList.toggle("on", draft[c.id] === false); };
+    yes.onclick = () => { draft[c.id] = true; paint(); };
+    no.onclick = () => { draft[c.id] = false; paint(); };
+    paint(); d.append(h, p, yes, " ", no); box.append(d);
+  }
+  $("status").textContent = "";
+}
+async function save(){
+  const t = items[idx];
+  if(rubric.some((c) => typeof draft[c.id] !== "boolean")){ $("status").textContent = "Answer all four criteria first."; return; }
+  const body = Object.assign({}, draft, {note: $("note").value});
+  const r = await fetch("/api/grades/" + encodeURIComponent(t.id), {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if(!r.ok){ $("status").textContent = "Save failed: " + r.status; return; }
+  grades[t.id] = await r.json(); show(); $("status").textContent = "Saved.";
+}
+$("save").onclick = save;
+$("prev").onclick = () => { if(idx > 0){ idx--; show(); } };
+$("next").onclick = () => { if(idx < items.length - 1){ idx++; show(); } };
+(async () => {
+  [rubric, items, grades] = await Promise.all([get("/api/rubric"), get("/api/transcripts"), get("/api/grades")]);
+  idx = Math.max(0, items.findIndex((i) => !grades[i.id])); show();
+})().catch((e) => { $("transcript").textContent = String(e); });
+</script></body></html>
