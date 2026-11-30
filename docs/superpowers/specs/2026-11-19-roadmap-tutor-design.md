@@ -732,6 +732,51 @@ already planned there.
     A missing scope returns 403 `insufficient_scope` with a `WWW-Authenticate` challenge.
   - **What it does not cover:** the gateway's `ask` rules apply only to our own agents. An external client approves
     its own calls, so its scopes are the only control on what it can do.
+- **Rulings made in plan 6a (approvals and OAuth, 2026-11-30):** where the amendments above are silent.
+  - **P1, how a card ends:** a card abandoned by a text or action turn (R5) gets `status='expired'` and
+    `outcome={"reason": "abandoned"}`; a row expired by age gets `outcome={"reason": "timeout"}`. The four statuses
+    stay as they are.
+  - **P2, source and agent:**
+    - `source` is `ask_tool` when the card payload has a `"tool"` key (the researcher's `ingest.create_roadmap` and
+      `ingest.approve_roadmap` cards; a gateway `ask` tool reaches the learner only through them), else `replan`.
+    - `agent` is `researcher` for `create_roadmap` and `approve_roadmap`, `planner` for `replace_plan`, and `tutor`
+      for anything else.
+  - **P3, closed cards:** resuming a card whose row is no longer `pending` (decided, expired or abandoned) is
+    refused with `ApprovalClosed`, which the turn route answers with 409. The checkpoint is left untouched, and the
+    learner's next text turn abandons the card (R5).
+  - **P4, a fifth scope:** the own `web` server (`search`, `fetch`) gets `web:read`. Without it the web server would
+    be open to every token or to none. The ingestion server's read tools (`ingestion_status`, `wait_for_ingestion`,
+    `ingestion_report`) fall under `kb:read`.
+  - **P5, clients and tokens:**
+    - clients are identified by CIMD only; dynamic client registration is off;
+    - `resource` (RFC 8707) is required on `/authorize` and must be one of the four MCP server URLs; each token is
+      valid for exactly that server;
+    - a client that requests no scope gets only that server's base scope.
+  - **P6, public mode settings:** public mode needs `PUBLIC_BASE_URL`, an `https://` origin with no path, to build
+    the issuer and resource URLs. The passcode Bearer on `/mcp/*` is removed; `/api/*` keeps `X-Access-Code`.
+  - **P7, lifetimes:** authorization codes 300 s, pending consent requests 600 s, access tokens 3600 s, refresh
+    tokens 30 days. A refresh token rotates on every use, and presenting a rotated-out one revokes the whole grant.
+  - **Made while building:**
+    - Answering a card that is already decided is 409 `ApprovalClosed`, even while a later card is pending.
+    - A resumed card whose run then pauses on the next card records the outcome `interrupted`.
+    - A card raised before migration 0012 gets its row the first time it is answered.
+    - The consent page's CSP `form-action` is `'self'` plus the client's redirect origin, because browsers apply
+      `form-action` to the redirect after the form is submitted.
+    - `/revoke` is our own handler, so public clients can revoke without a client secret, and only their own
+      tokens.
+    - Requested scopes are intersected with the target server's. None left is `invalid_scope`; none requested
+      gives the server's base scope.
+    - `PUBLIC_BASE_URL`'s scheme and host are lowercased, and resources match case-insensitively on scheme and
+      host.
+    - A replayed authorization code revokes its grant.
+    - A consent request re-created after a wrong passcode keeps its original deadline, and an empty passcode
+      counts as a wrong attempt.
+    - On refresh, the token response reports the grant's scopes.
+  - **Known limits:**
+    - No cleanup job yet for expired OAuth rows (they are never accepted).
+    - No loopback or wildcard redirect URIs.
+    - The passcode lockout key (`_lockout_key`) trusts `CF-Connecting-IP` outside tunnel mode too. This predates
+      6a and is left for a Phase 6b/6c follow-up.
 - **Still declined or parked:**
   - **Langfuse:** declined; Phoenix stays. It may come back only as an optional second OTLP exporter switched on
     by an environment variable.

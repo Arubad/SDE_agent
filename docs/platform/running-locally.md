@@ -230,6 +230,12 @@ This publishes the app on a public HTTPS URL for as long as it runs. Only do it 
 1. Set `PREMIUM_PASSCODE` in `backend/.env` to a long random value (for example the output of
    `openssl rand -base64 24`). The URL is public, so anyone can guess at it. The tunnel override sets
    `PUBLIC_MODE=true`, and the API refuses to start in public mode without a passcode.
+
+   Set `PUBLIC_BASE_URL` too: the public `https://` origin, with no path and no trailing `/` (for example
+   `https://example-words.trycloudflare.com`). The API refuses to start in public mode without it. It builds the
+   OAuth issuer and the MCP server URLs that remote MCP clients sign in to ([MCP](mcp.md#public-mode-sign-in-with-oauth)).
+   A quick tunnel's URL is known only once the tunnel runs, so for the first start any `https://` origin will do
+   (for example `https://pending.invalid`); step 3 replaces it.
 2. Start the stack with the tunnel override:
 
    ```bash
@@ -242,9 +248,14 @@ This publishes the app on a public HTTPS URL for as long as it runs. Only do it 
    docker compose -f compose.yaml -f compose.tunnel.yaml logs cloudflared | grep trycloudflare.com
    ```
 
+   Put that URL in `PUBLIC_BASE_URL` and restart the API (`docker compose -f compose.yaml -f compose.tunnel.yaml
+   up -d --wait api`) so remote MCP clients can sign in. The web app works without this step; MCP sign-in does
+   not. A named tunnel with a fixed hostname avoids the restart.
+
 4. Share the URL and the passcode separately. In public mode every `/api/*` route except `/api/health` needs
    the passcode (sent as `X-Access-Code`), and repeated wrong guesses lock that IP out (5 failures per
-   15 minutes).
+   15 minutes). The MCP servers at `/mcp/<name>/` take only OAuth access tokens; the passcode is asked on their
+   sign-in page.
 5. Stop sharing:
 
    ```bash

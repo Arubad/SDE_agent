@@ -231,14 +231,75 @@ claude mcp add --transport http roadmap-web http://127.0.0.1:8000/mcp/web/
 ```
 
 The endpoints accept only a loopback `Host` header (`127.0.0.1`, `localhost` or `[::1]`, any port) and refuse a
-cross-site `Origin` (403), so a web page cannot reach them through DNS rebinding. With `PUBLIC_MODE=true` the
-tunnel's host is accepted, but every request needs `Authorization: Bearer <PREMIUM_PASSCODE>` (401 without it, and
-the API's passcode lockout applies: 429 after too many wrong tries):
+cross-site `Origin` (403), so a web page cannot reach them through DNS rebinding. No token is needed from this
+machine. With `PUBLIC_MODE=true` the tunnel's host is accepted instead, and every request needs an OAuth access
+token ([below](#public-mode-sign-in-with-oauth)). The passcode is no longer accepted as a Bearer token on `/mcp/*`.
 
-```bash
-claude mcp add --transport http roadmap-knowledge https://<tunnel-host>/mcp/knowledge/ \
-  --header "Authorization: Bearer $PREMIUM_PASSCODE"
-```
+### Public mode: sign in with OAuth
+
+In public mode the API is also an OAuth 2.1 authorization server for its own four MCP servers, so a remote client
+such as a claude.ai connector connects through a standard sign-in instead of a shared secret.
+
+**Connecting a client.**
+
+1. Add the server to the client by its URL: `https://<host>/mcp/<name>/`, for example
+   `https://<host>/mcp/learner/`. `<host>` is the host of `PUBLIC_BASE_URL`. Keep the trailing slash; without it
+   the API answers with a redirect to it.
+2. The client's first request gets a 401 whose `WWW-Authenticate` header points to the server's metadata
+   (`https://<host>/.well-known/oauth-protected-resource/mcp/<name>`). From there the client finds the
+   authorization server (`https://<host>/.well-known/oauth-authorization-server`) and opens the sign-in page.
+3. The sign-in page names the client and the server, lists the scopes it asks for, and asks for your passcode
+   (`PREMIUM_PASSCODE`, with the same lockout as the web app: 5 wrong tries per 15 minutes). Choose **Allow** or
+   **Deny**. Deny sends the client away with no token.
+4. After Allow, the client gets an access token (1 hour) and a refresh token (30 days), and calls the server.
+
+Each server is connected on its own: a token works for exactly the one server URL it was issued for (RFC 8707
+`resource`), and is refused (401) everywhere else. To use all four servers, add all four and sign in to each.
+
+**Scopes.** Every tool needs one scope, checked by the API before the server sees the call:
+
+| Scope | Covers |
+| --- | --- |
+| `kb:read` | the `knowledge` server (`list_roadmaps`, `search`, `get_section`, `list_resources`, and its resources), plus the `ingestion` server's read tools (`ingestion_status`, `wait_for_ingestion`, `ingestion_report`) |
+| `learner:read` | the `learner` server's read tools: `recall`, `list_facts`, `get_progress` |
+| `learner:write` | `remember`, `forget`, `set_mastery` |
+| `ingest:write` | `create_roadmap`, `approve_roadmap` |
+| `web:read` | the `web` server: `search`, `fetch` |
+
+- Opening a session on a server needs its base scope: `kb:read` for `knowledge` and `ingestion`, `learner:read` for
+  `learner`, `web:read` for `web`. A client that asks for no scope gets just that base scope; scopes the server
+  never checks are dropped from the request.
+- A call to a tool whose scope the token lacks, or to a tool the server does not have, answers 403 with
+  `WWW-Authenticate: Bearer error="insufficient_scope", scope="<the scope needed>", resource_metadata="..."`. The
+  check covers every `tools/call` in a request, batches included, whatever the content type. Request bodies are
+  capped at 1 MiB (413).
+- A missing, unknown, expired or revoked token, or one for another server, answers 401 with
+  `error="invalid_token"` and the same `resource_metadata`.
+
+**External clients are limited only by their scopes.** The gateway's `ask` rules (an approval card before
+`create_roadmap`, `approve_roadmap` or `forget`) apply only to the tutor's own agents. An external client approves
+its own calls, so a client you give `learner:write` can `forget` facts, and one with `ingest:write` can create and
+approve roadmaps (which starts paid crawling and model calls), without asking you. Give write scopes only to
+clients you trust.
+
+**Revoking.** Settings lists the connected clients under **Connected MCP clients** (the client, the server, its
+scopes and when it was last used). **Revoke** ends that sign-in at once: the client's next request answers 401 and
+it has to sign in again. A client can also revoke its own tokens at `/revoke`.
+
+**What a client needs.**
+
+- **Client ID Metadata Documents (CIMD).** The client's id is an `https://` URL serving a JSON document with its
+  name and redirect URIs. Dynamic client registration is off, so a client without CIMD support cannot connect.
+- **PKCE with S256.** No other method, and no client secret (clients are public).
+- **Refresh tokens rotate.** Every refresh returns a new refresh token and retires the old one. Presenting a retired
+  refresh token again, including two refreshes racing with the same token, revokes the client's grant, so it has to
+  sign in again. A replayed authorization code also revokes its grant.
+
+**`PUBLIC_BASE_URL` must match the tunnel.** The issuer, the server URLs that tokens are bound to and the metadata
+URLs are all built from `PUBLIC_BASE_URL` ([Running locally](running-locally.md#sharing-it-publicly-with-a-cloudflare-tunnel)).
+A trycloudflare quick tunnel gets a new random URL each time it starts, so set `PUBLIC_BASE_URL` to the tunnel's
+URL and restart the API after the tunnel is up (tokens issued for an old URL stop working), or use a named tunnel
+with a fixed hostname.
 
 ### Over stdio (no API needed)
 
@@ -287,7 +348,10 @@ claude mcp add roadmap-knowledge -e PYTHONPATH=<repo> -- <repo>/backend/venv/bin
   spec before its second card); do not add a handler without moving that cleaning first.
 - `kb` passages reach the model as citation blocks without the untrusted fence. The tutor's prompts say they are
   untrusted; the red-team eval of a poisoned ingested page is Phase 6.
-- `/mcp/*` is for a client on this machine; do not expose it except through the passcode-protected tunnel.
+- `/mcp/*` is for a client on this machine, or, in public mode, for clients that signed in with OAuth. Do not
+  expose it any other way.
+- OAuth (public mode): expired consent requests, codes and tokens stay in the database until a cleanup job
+  exists (they are never accepted); loopback and wildcard redirect URIs are not supported.
 
 ### Done in Phase 4
 
