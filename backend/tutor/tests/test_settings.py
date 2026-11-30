@@ -22,11 +22,42 @@ def test_defaults():
 def test_public_mode_requires_passcode(monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "")
     with pytest.raises(SettingsError):
-        load_settings({"PUBLIC_MODE": "true"}).validate()
+        load_settings({"PUBLIC_MODE": "true", "PUBLIC_BASE_URL": "https://tutor.example.com"}).validate()
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "secret")
-    load_settings({"PUBLIC_MODE": "true"}).validate()
+    load_settings({"PUBLIC_MODE": "true", "PUBLIC_BASE_URL": "https://tutor.example.com"}).validate()
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "")
     load_settings({}).validate()
+
+
+def test_public_mode_requires_public_base_url(monkeypatch):
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "secret")
+    for env in ({"PUBLIC_MODE": "true"}, {"PUBLIC_MODE": "true", "PUBLIC_BASE_URL": "  "}):
+        with pytest.raises(SettingsError) as err:
+            load_settings(env).validate()
+        assert str(err.value) == "PUBLIC_MODE=true requires PUBLIC_BASE_URL (https://your-host, no path)"
+    assert load_settings({}).public_base_url is None
+    load_settings({}).validate()  # loopback mode needs none
+
+
+@pytest.mark.parametrize("value", ["http://x", "https://x/path", "https://x?q", "https://x#f", "https://",
+                                   "https://user@x", "tutor.example.com", "ftp://x"])
+def test_public_base_url_rejects_non_origins(monkeypatch, value):
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "secret")
+    with pytest.raises(SettingsError, match="PUBLIC_BASE_URL"):
+        load_settings({"PUBLIC_MODE": "true", "PUBLIC_BASE_URL": value}).validate()
+    with pytest.raises(SettingsError, match="PUBLIC_BASE_URL"):  # checked whenever it is set
+        load_settings({"PUBLIC_BASE_URL": value}).validate()
+
+
+@pytest.mark.parametrize("value", ["https://tutor.example.com", "https://tutor.example.com/",
+                                   " https://tutor.example.com// "])
+def test_public_base_url_accepts_an_https_origin(monkeypatch, value):
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "secret")
+    s = load_settings({"PUBLIC_MODE": "true", "PUBLIC_BASE_URL": value})
+    s.validate()
+    assert s.public_base_url == "https://tutor.example.com"
+    assert load_settings({"PUBLIC_BASE_URL": "https://tutor.example.com:8443"}).public_base_url == \
+        "https://tutor.example.com:8443"
 
 
 @pytest.mark.parametrize("value", ["true", "TRUE", "True", "1", "yes", "YES", "on", " On "])

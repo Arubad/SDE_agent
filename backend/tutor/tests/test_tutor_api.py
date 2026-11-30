@@ -28,6 +28,7 @@ from backend.tutor.tutor.graph import single
 from backend.tutor.tutor.session_start import NO_SESSION_TEXT
 
 NOT_READY_TAIL = "the tutor opens once ingestion is ready."
+BASE_URL = "https://tutor.example.com"  # PUBLIC_MODE needs PUBLIC_BASE_URL (P6)
 BUSY = "Another turn is running for this session."
 
 
@@ -119,7 +120,7 @@ def test_tutor_routes_503_without_checkpointer(engine, tmp_path, monkeypatch):
 def test_tutor_route_needs_the_passcode_in_public_mode(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
     _roadmap(engine)
-    with local_client(_app(engine, tmp_path, settings={"public_mode": True})) as c:
+    with local_client(_app(engine, tmp_path, settings={"public_mode": True, "public_base_url": BASE_URL})) as c:
         r = c.get("/api/roadmaps/rm/skills")
         assert r.status_code == 401 and r.json() == {"error": "Passcode required"}
         assert c.post("/api/roadmaps/rm/sessions", json={}).status_code == 401

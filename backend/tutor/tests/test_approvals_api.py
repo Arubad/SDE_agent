@@ -17,6 +17,8 @@ from backend.tutor.tests.tutor_helpers import new_session
 KEYS = {"id", "session_id", "roadmap", "roadmap_title", "source", "agent", "action", "tool", "summary", "payload",
         "payload_sha256", "status", "created_at", "decided_at", "expires_at", "outcome"}
 
+BASE_URL = "https://tutor.example.com"  # PUBLIC_MODE needs PUBLIC_BASE_URL (P6)
+
 
 @pytest.fixture(autouse=True)
 def _clean(engine):
@@ -83,6 +85,6 @@ def test_bad_status_422(client, query):
 
 def test_public_mode_requires_passcode(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
-    with local_client(_app(engine, tmp_path, public_mode=True)) as c:
+    with local_client(_app(engine, tmp_path, public_mode=True, public_base_url=BASE_URL)) as c:
         assert c.get("/api/approvals").status_code == 401
         assert c.get("/api/approvals", headers={"X-Access-Code": "pw123456"}).status_code == 200

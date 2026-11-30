@@ -313,13 +313,9 @@ def test_migration_0011_columns(fresh_db_url):
         eng.dispose()
 
 
-def test_migration_0012_head_and_approvals(fresh_db_url):
-    from alembic.script import ScriptDirectory
+def test_migration_0012_approvals(fresh_db_url):
     from sqlalchemy import create_engine
 
-    from backend.tutor.db import _config
-
-    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0012"
     eng = create_engine(fresh_db_url)
     try:
         migrate(fresh_db_url)
@@ -336,5 +332,40 @@ def test_migration_0012_head_and_approvals(fresh_db_url):
         assert fks == {"tutor_sessions": "CASCADE", "roadmaps": "CASCADE"}
         downgrade(fresh_db_url, "0011")
         assert not inspect(eng).has_table("approvals")
+    finally:
+        eng.dispose()
+
+
+def test_migration_0013_head_and_oauth(fresh_db_url):
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine
+
+    from backend.tutor.db import _config
+
+    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0013"
+    eng = create_engine(fresh_db_url)
+    try:
+        migrate(fresh_db_url)
+        insp = inspect(eng)
+        cols = lambda table: {c["name"] for c in insp.get_columns(table)}  # noqa: E731
+        assert cols("oauth_requests") == {"id_hash", "client_id", "client_name", "params", "expires_at"}
+        assert cols("oauth_grants") == {"id", "client_id", "client_name", "resource", "scopes", "created_at",
+                                        "last_used_at", "revoked_at"}
+        assert cols("oauth_codes") == {"code_hash", "grant_id", "code_challenge", "redirect_uri",
+                                       "redirect_uri_explicit", "expires_at", "used_at"}
+        assert cols("oauth_tokens") == {"token_hash", "grant_id", "kind", "expires_at", "revoked_at"}
+        assert {c["name"] for c in insp.get_check_constraints("oauth_tokens")} == {"ck_oauth_tokens_kind"}
+        assert {i["name"]: i["column_names"] for i in insp.get_indexes("oauth_tokens")} == {
+            "ix_oauth_tokens_grant": ["grant_id"]}
+        for table in ("oauth_codes", "oauth_tokens"):
+            fks = {fk["referred_table"]: fk["options"].get("ondelete") for fk in insp.get_foreign_keys(table)}
+            assert fks == {"oauth_grants": "CASCADE"}, table
+        assert insp.get_foreign_keys("oauth_requests") == []
+        stamps = [c for t in ("oauth_requests", "oauth_grants", "oauth_codes", "oauth_tokens")
+                  for c in insp.get_columns(t) if c["name"].endswith("_at")]
+        assert len(stamps) == 8 and all(c["type"].timezone for c in stamps)  # timestamptz everywhere
+        downgrade(fresh_db_url, "0012")
+        assert not {"oauth_requests", "oauth_grants", "oauth_codes", "oauth_tokens"} & set(
+            inspect(eng).get_table_names())
     finally:
         eng.dispose()

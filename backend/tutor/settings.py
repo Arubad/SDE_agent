@@ -7,6 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from backend.core import config
 
@@ -30,6 +31,9 @@ class Settings:
     qdrant_url: str = "http://127.0.0.1:6333"
     collection: str = "roadmap_chunks"
     public_mode: bool = False
+    # PUBLIC_BASE_URL: the public https:// origin (no path, no trailing `/`). Public mode builds the OAuth issuer and
+    # the MCP resource URLs (`<base>/mcp/<name>`) from it.
+    public_base_url: str | None = None
     otel_endpoint: str | None = None
     web_dist: Path = REPO_ROOT / "web" / "dist"
     mcp_registry: Path = REPO_ROOT / "backend" / "tutor" / "mcp" / "servers.json"
@@ -69,10 +73,33 @@ class Settings:
     def validate(self) -> None:
         if self.public_mode and not config.PREMIUM_PASSCODE:
             raise SettingsError("PUBLIC_MODE=true requires PREMIUM_PASSCODE to be set")
+        if self.public_mode and not self.public_base_url:
+            raise SettingsError("PUBLIC_MODE=true requires PUBLIC_BASE_URL (https://your-host, no path)")
+        if self.public_base_url is not None and not _is_https_origin(self.public_base_url):
+            raise SettingsError("PUBLIC_BASE_URL must be an https:// origin with no path, query or login "
+                                f"(got {self.public_base_url!r})")
         if "whisper" in self.transcript_routes and importlib.util.find_spec("faster_whisper") is None:
             raise SettingsError(
                 "TRANSCRIPT_ROUTES=whisper needs faster-whisper: pip install -r requirements-whisper.txt, "
                 "or build the image with INSTALL_WHISPER=true")
+
+
+def _is_https_origin(url: str) -> bool:
+    """`https://host[:port]` and nothing else: no path, query, fragment, login or whitespace."""
+    if any(ch in url for ch in "?#@") or any(ch.isspace() for ch in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        parts.port  # noqa: B018 - raises ValueError on a malformed port
+    except ValueError:
+        return False
+    return parts.scheme == "https" and bool(parts.hostname) and not parts.path
+
+
+def _public_base_url(raw: str | None) -> str | None:
+    """Trimmed, with any trailing `/` dropped; empty means unset. `validate()` checks the shape."""
+    value = (raw or "").strip().rstrip("/")
+    return value or None
 
 
 def _notes_dir(raw: str) -> Path:
@@ -152,6 +179,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         qdrant_url=env.get("PLATFORM_QDRANT_URL") or d.qdrant_url,
         collection=env.get("PLATFORM_COLLECTION") or d.collection,
         public_mode=_parse_bool("PUBLIC_MODE", env.get("PUBLIC_MODE")),
+        public_base_url=_public_base_url(env.get("PUBLIC_BASE_URL")),
         otel_endpoint=env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") or None,
         web_dist=Path(env["WEB_DIST"]) if env.get("WEB_DIST") else d.web_dist,
         mcp_registry=Path(env["MCP_REGISTRY"]) if env.get("MCP_REGISTRY") else d.mcp_registry,

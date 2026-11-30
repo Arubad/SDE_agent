@@ -14,6 +14,7 @@ from backend.tutor.settings import Settings
 from backend.tutor.tests.clients import local_client
 
 FIXTURES = Path(__file__).parent / "fixtures"
+BASE_URL = "https://tutor.example.com"  # PUBLIC_MODE needs PUBLIC_BASE_URL (P6)
 K8S = (FIXTURES / "roadmaps" / "kubernetes.txt").read_text()
 
 
@@ -216,7 +217,7 @@ def test_events_require_passcode(engine, tmp_path, monkeypatch):
     with session_scope(engine) as s:
         create_roadmap(s, slug="k8s", title="K8s", source_text=K8S)
     _set_status(engine, "k8s", "ready")
-    with local_client(create_app(_settings(tmp_path, public_mode=True), engine=engine)) as c:
+    with local_client(create_app(_settings(tmp_path, public_mode=True, public_base_url=BASE_URL), engine=engine)) as c:
         assert c.get("/api/roadmaps/k8s/events").status_code == 401
         with c.stream("GET", "/api/roadmaps/k8s/events", headers={"X-Access-Code": "pw"}) as r:
             assert r.status_code == 200

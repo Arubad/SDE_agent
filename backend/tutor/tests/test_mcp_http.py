@@ -29,6 +29,7 @@ pytestmark = pytest.mark.anyio
 
 FIXTURES = Path(__file__).parent / "fixtures"
 DOWN_URL = "postgresql+psycopg://x:y@127.0.0.1:9/z"
+BASE_URL = "https://tutor.example.com"  # PUBLIC_MODE needs PUBLIC_BASE_URL (P6)
 KNOWLEDGE_TOOLS = {"list_roadmaps", "search", "get_section", "list_resources"}
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-06-18", "capabilities": {},
@@ -92,7 +93,8 @@ def test_mcp_rejects_foreign_host_and_origin(down_engine, tmp_path):
 
 def test_public_mode_requires_bearer(down_engine, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
-    with TestClient(create_app(_settings(tmp_path, public_mode=True), engine=down_engine)) as c:
+    public = _settings(tmp_path, public_mode=True, public_base_url=BASE_URL)
+    with TestClient(create_app(public, engine=down_engine)) as c:
         tunnel = "tutor.example.com"
         r = _init(c, Host=tunnel)
         assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"

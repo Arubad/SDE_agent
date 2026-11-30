@@ -385,3 +385,70 @@ class LlmMemo(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+def _grant_fk() -> ForeignKey:
+    return ForeignKey("oauth_grants.id", ondelete="CASCADE")
+
+
+class OAuthRequest(Base):
+    """A pending consent request (A3): the `/authorize` parameters kept while the learner logs in and consents.
+    `id_hash` is the sha256 of the raw request id the consent page carries; single use, 600 s. `params`:
+    redirect_uri, redirect_uri_provided_explicitly, code_challenge, state, scopes, resource."""
+
+    __tablename__ = "oauth_requests"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(Text, nullable=False)
+    client_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    params: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OAuthGrant(Base):
+    """What the learner consented to: one client, one MCP server URL (`resource`, RFC 8707), its `scopes`.
+    Revoking it (`revoked_at`) kills every code and token issued under it."""
+
+    __tablename__ = "oauth_grants"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    client_id: Mapped[str] = mapped_column(Text, nullable=False)
+    client_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resource: Mapped[str] = mapped_column(Text, nullable=False)
+    scopes: Mapped[list] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OAuthCode(Base):
+    """An authorization code (PKCE S256), stored as the sha256 of the raw code. Single use (`used_at`), 300 s."""
+
+    __tablename__ = "oauth_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    grant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _grant_fk(), nullable=False, index=True)
+    code_challenge: Mapped[str] = mapped_column(Text, nullable=False)
+    redirect_uri: Mapped[str] = mapped_column(Text, nullable=False)
+    redirect_uri_explicit: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OAuthToken(Base):
+    """An access (3600 s) or refresh (30 days, rotated on every use) token, stored as the sha256 of the raw token.
+    `kind`: access|refresh."""
+
+    __tablename__ = "oauth_tokens"
+    __table_args__ = (
+        CheckConstraint("kind IN ('access', 'refresh')", name="ck_oauth_tokens_kind"),
+        Index("ix_oauth_tokens_grant", "grant_id"),
+    )
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    grant_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _grant_fk(), nullable=False)
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -1,0 +1,330 @@
+"""The OAuth data layer (A3, P4-P7): scopes per tool, and the hashed request/grant/code/token store."""
+import hashlib
+import uuid
+from pathlib import Path
+
+import pytest
+from sqlalchemy import text
+
+from backend.tutor.db import make_engine
+from backend.tutor.ingest.embed import make_embedder
+from backend.tutor.ingest.index import make_index
+from backend.tutor.ingest.net import make_net
+from backend.tutor.mcp import OWN_SERVERS
+from backend.tutor.mcp.build import build_own_servers
+from backend.tutor.oauth import store
+from backend.tutor.oauth.scopes import SCOPES, SERVER_SCOPE, TOOL_SCOPES, resource_url, server_for_resource
+from backend.tutor.settings import Settings
+
+FIXTURES = Path(__file__).parent / "fixtures"
+DOWN_URL = "postgresql+psycopg://x:y@127.0.0.1:9/z"
+BASE = "https://tutor.example.com"
+TABLES = ("oauth_requests", "oauth_grants", "oauth_codes", "oauth_tokens")
+
+
+@pytest.fixture
+def anyio_backend():
+    return "asyncio"
+
+
+def _sha(raw: str) -> str:
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _grant(engine, server="learner", scopes=("learner:read",)):
+    return store.create_grant(engine, "https://client.example/meta.json", "Test client",
+                              resource_url(BASE, server), list(scopes))
+
+
+def _code(engine, grant_id):
+    return store.issue_code(engine, grant_id, "challenge-abc", "https://client.example/cb", True)
+
+
+def _tokens(engine, **kw):
+    grant_id = _grant(engine, **kw)
+    return grant_id, store.exchange_code(engine, _code(engine, grant_id))
+
+
+def _expire(engine, table, key_col, raw):
+    with engine.begin() as conn:
+        conn.execute(text(f"UPDATE {table} SET expires_at = now() - interval '1 second' WHERE {key_col} = :h"),
+                     {"h": _sha(raw)})
+
+
+def _listed(engine, grant_id) -> bool:
+    return any(g["id"] == grant_id for g in store.list_grants(engine))
+
+
+# ---- scopes --------------------------------------------------------------------------------------------------------
+@pytest.mark.anyio
+async def test_tool_scopes_cover_every_tool(tmp_path):
+    settings = Settings(net_fixtures_dir=FIXTURES / "net", ingest_workers=0, ingest_agent=False, embedder="hash",
+                        qdrant_url=":memory:", web_dist=tmp_path / "no-dist")
+    eng = make_engine(DOWN_URL)
+    try:
+        embedder = make_embedder(settings)
+        servers = build_own_servers(eng, make_net(settings, eng), make_index(settings, embedder), embedder, settings,
+                                    None)
+        assert set(servers) == set(OWN_SERVERS) == set(TOOL_SCOPES) == set(SERVER_SCOPE)
+        for name, server in servers.items():
+            assert set(TOOL_SCOPES[name]) == {t.name for t in await server.list_tools()}, name
+            assert set(TOOL_SCOPES[name].values()) <= set(SCOPES), name
+    finally:
+        eng.dispose()
+
+
+def test_scope_table_values():
+    assert SCOPES == ("kb:read", "learner:read", "learner:write", "ingest:write", "web:read")
+    assert SERVER_SCOPE == {"knowledge": "kb:read", "learner": "learner:read", "ingestion": "kb:read",
+                            "web": "web:read"}
+    assert set(TOOL_SCOPES["knowledge"].values()) == {"kb:read"}
+    assert TOOL_SCOPES["learner"] == {"recall": "learner:read", "list_facts": "learner:read",
+                                      "get_progress": "learner:read", "remember": "learner:write",
+                                      "forget": "learner:write", "set_mastery": "learner:write"}
+    assert TOOL_SCOPES["ingestion"] == {"create_roadmap": "ingest:write", "approve_roadmap": "ingest:write",
+                                        "ingestion_status": "kb:read", "wait_for_ingestion": "kb:read",
+                                        "ingestion_report": "kb:read"}
+    assert TOOL_SCOPES["web"] == {"search": "web:read", "fetch": "web:read"}
+
+
+def test_resource_urls():
+    assert resource_url(BASE, "knowledge") == "https://tutor.example.com/mcp/knowledge"
+    for name in OWN_SERVERS:
+        assert server_for_resource(BASE, resource_url(BASE, name)) == name
+        assert server_for_resource(BASE, resource_url(BASE, name) + "/") == name
+    assert server_for_resource(BASE, "https://tutor.example.com/mcp/other") is None
+    assert server_for_resource(BASE, "https://evil.example/mcp/knowledge") is None
+    assert server_for_resource(BASE, "https://tutor.example.com/mcp/knowledge/x") is None
+    assert server_for_resource(BASE, "") is None
+
+
+# ---- the store -----------------------------------------------------------------------------------------------------
+def test_only_hashes_are_stored(engine):
+    request_id = store.create_request(engine, "https://client.example/meta.json", "Test client",
+                                      {"redirect_uri": "https://client.example/cb", "scopes": ["kb:read"]})
+    grant_id = _grant(engine)
+    code = _code(engine, grant_id)
+    out = store.exchange_code(engine, code)
+    secrets_ = [request_id, code, out["access_token"], out["refresh_token"]]
+    assert all(len(s) >= 43 for s in secrets_)  # token_urlsafe(32)
+    with engine.connect() as conn:
+        dump = "\n".join(r[0] for table in TABLES
+                         for r in conn.execute(text(f"SELECT row_to_json(t)::text FROM {table} t")))
+        assert grant_id.hex in dump.replace("-", "")  # the dump is not empty
+        assert conn.execute(text("SELECT count(*) FROM oauth_codes WHERE code_hash = :h"),
+                            {"h": _sha(code)}).scalar_one() == 1
+        assert conn.execute(text("SELECT count(*) FROM oauth_tokens WHERE token_hash IN (:a, :r)"),
+                            {"a": _sha(out["access_token"]), "r": _sha(out["refresh_token"])}).scalar_one() == 2
+        assert conn.execute(text("SELECT count(*) FROM oauth_requests WHERE id_hash = :h"),
+                            {"h": _sha(request_id)}).scalar_one() == 1
+    for raw in secrets_:
+        assert raw not in dump
+
+
+def test_exchange_returns_the_grant(engine):
+    grant_id, out = _tokens(engine, server="ingestion", scopes=("kb:read", "ingest:write"))
+    assert out["grant_id"] == grant_id
+    assert out["expires_in"] == 3600
+    assert out["scopes"] == ["kb:read", "ingest:write"]
+    assert out["resource"] == "https://tutor.example.com/mcp/ingestion"
+    assert out["access_token"] != out["refresh_token"]
+    info = store.verify_access(engine, out["access_token"])
+    assert info["grant_id"] == grant_id and info["client_id"] == "https://client.example/meta.json"
+    assert info["scopes"] == ["kb:read", "ingest:write"] and info["resource"] == out["resource"]
+    assert isinstance(info["expires_at"], int)
+    # A refresh token is not an access token.
+    assert store.verify_access(engine, out["refresh_token"]) is None
+    assert store.verify_access(engine, "unknown") is None
+    with engine.connect() as conn:
+        lifetimes = dict(conn.execute(text(
+            "SELECT kind, round(extract(epoch FROM expires_at - now())) FROM oauth_tokens WHERE grant_id = :g"),
+            {"g": grant_id}).all())
+    assert abs(lifetimes["access"] - 3600) <= 5
+    assert abs(lifetimes["refresh"] - 30 * 86400) <= 5
+
+
+def test_code_single_use_and_expiry(engine):
+    grant_id = _grant(engine)
+    code = _code(engine, grant_id)
+    loaded = store.load_code(engine, code)
+    assert loaded["grant_id"] == grant_id
+    assert loaded["code_challenge"] == "challenge-abc"
+    assert loaded["redirect_uri"] == "https://client.example/cb" and loaded["redirect_uri_explicit"] is True
+    assert loaded["scopes"] == ["learner:read"] and loaded["resource"] == resource_url(BASE, "learner")
+    assert loaded["client_id"] == "https://client.example/meta.json"
+    assert isinstance(loaded["expires_at"], int)
+    store.exchange_code(engine, code)
+    assert store.load_code(engine, code) is None  # used
+    with pytest.raises(store.InvalidGrant):
+        store.exchange_code(engine, code)
+
+    expired = _code(engine, grant_id)
+    _expire(engine, "oauth_codes", "code_hash", expired)
+    assert store.load_code(engine, expired) is None
+    with pytest.raises(store.InvalidGrant):
+        store.exchange_code(engine, expired)
+
+    revoked = _code(engine, grant_id)
+    assert store.revoke_grant(engine, grant_id) is True
+    assert store.load_code(engine, revoked) is None
+    with pytest.raises(store.InvalidGrant):
+        store.exchange_code(engine, revoked)
+    assert store.load_code(engine, "unknown") is None
+    with engine.connect() as conn:
+        lifetime = conn.execute(text("SELECT round(extract(epoch FROM expires_at - now())) FROM oauth_codes "
+                                     "WHERE code_hash = :h"), {"h": _sha(revoked)}).scalar_one()
+    assert abs(lifetime - 300) <= 5
+
+
+def test_refresh_rotates(engine):
+    grant_id, first = _tokens(engine)
+    info = store.load_refresh(engine, first["refresh_token"])
+    assert info["grant_id"] == grant_id and info["scopes"] == ["learner:read"]
+    assert info["client_id"] == "https://client.example/meta.json"
+    assert info["resource"] == resource_url(BASE, "learner") and isinstance(info["expires_at"], int)
+    second = store.rotate_refresh(engine, first["refresh_token"])
+    assert set(second) == {"access_token", "refresh_token", "expires_in", "scopes", "resource", "grant_id"}
+    assert second["grant_id"] == grant_id
+    assert second["refresh_token"] != first["refresh_token"] and second["access_token"] != first["access_token"]
+    assert store.verify_access(engine, second["access_token"])["grant_id"] == grant_id
+    assert store.load_refresh(engine, second["refresh_token"])["grant_id"] == grant_id
+    third = store.rotate_refresh(engine, second["refresh_token"])
+    assert store.verify_access(engine, third["access_token"]) is not None
+    assert _listed(engine, grant_id)
+    # An access token cannot be used as a refresh token, and does not trip reuse detection.
+    assert store.rotate_refresh(engine, third["access_token"]) is None
+    assert store.load_refresh(engine, third["access_token"]) is None
+    assert store.rotate_refresh(engine, "unknown") is None
+    assert _listed(engine, grant_id)
+
+
+def test_expired_refresh_is_refused_without_revoking(engine):
+    grant_id, out = _tokens(engine)
+    _expire(engine, "oauth_tokens", "token_hash", out["refresh_token"])
+    assert store.load_refresh(engine, out["refresh_token"]) is None
+    assert store.rotate_refresh(engine, out["refresh_token"]) is None
+    assert store.verify_access(engine, out["access_token"]) is not None
+
+
+def test_refresh_reuse_revokes_grant(engine):
+    grant_id, first = _tokens(engine)
+    second = store.rotate_refresh(engine, first["refresh_token"])
+    assert store.rotate_refresh(engine, first["refresh_token"]) is None
+    assert store.verify_access(engine, second["access_token"]) is None
+    assert store.load_refresh(engine, second["refresh_token"]) is None
+    assert store.rotate_refresh(engine, second["refresh_token"]) is None
+    assert not _listed(engine, grant_id)
+
+
+def test_load_refresh_detects_reuse(engine):
+    """The SDK token endpoint calls `load_refresh_token` before `exchange_refresh_token`: reuse must fire there."""
+    grant_id, first = _tokens(engine)
+    second = store.rotate_refresh(engine, first["refresh_token"])
+    assert store.load_refresh(engine, first["refresh_token"]) is None
+    assert store.verify_access(engine, second["access_token"]) is None
+    assert store.load_refresh(engine, second["refresh_token"]) is None
+    assert not _listed(engine, grant_id)
+
+
+def test_revoke_grant_kills_tokens(engine):
+    grant_id, out = _tokens(engine)
+    other_id, other = _tokens(engine, server="knowledge", scopes=("kb:read",))
+    assert _listed(engine, grant_id)
+    assert store.revoke_grant(engine, grant_id) is True
+    assert store.revoke_grant(engine, grant_id) is False
+    assert store.revoke_grant(engine, uuid.uuid4()) is False
+    assert store.verify_access(engine, out["access_token"]) is None
+    assert store.load_refresh(engine, out["refresh_token"]) is None
+    assert store.rotate_refresh(engine, out["refresh_token"]) is None
+    assert not _listed(engine, grant_id)
+    assert store.verify_access(engine, other["access_token"]) is not None  # other grants untouched
+    assert _listed(engine, other_id)
+
+
+def test_revoke_token_revokes_its_grant(engine):
+    grant_id, out = _tokens(engine)
+    store.revoke_token(engine, out["access_token"])
+    assert store.verify_access(engine, out["access_token"]) is None
+    assert store.load_refresh(engine, out["refresh_token"]) is None
+    assert not _listed(engine, grant_id)
+    grant_id, out = _tokens(engine)
+    store.revoke_token(engine, out["refresh_token"])
+    assert store.verify_access(engine, out["access_token"]) is None
+    assert not _listed(engine, grant_id)
+    store.revoke_token(engine, "unknown")  # does nothing
+
+
+def test_access_expiry(engine):
+    grant_id, out = _tokens(engine)
+    _expire(engine, "oauth_tokens", "token_hash", out["access_token"])
+    assert store.verify_access(engine, out["access_token"]) is None
+    assert store.rotate_refresh(engine, out["refresh_token"]) is not None  # the refresh token still works
+
+
+def test_verify_access_stamps_last_used_at_once_a_minute(engine):
+    grant_id, out = _tokens(engine)
+
+    def last_used():
+        with engine.connect() as conn:
+            return conn.execute(text("SELECT last_used_at FROM oauth_grants WHERE id = :g"),
+                                {"g": grant_id}).scalar_one()
+
+    assert last_used() is None
+    store.verify_access(engine, out["access_token"])
+    first = last_used()
+    assert first is not None
+    store.verify_access(engine, out["access_token"])
+    assert last_used() == first  # within the minute: not stamped again
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE oauth_grants SET last_used_at = now() - interval '61 seconds' WHERE id = :g"),
+                     {"g": grant_id})
+    stale = last_used()
+    store.verify_access(engine, out["access_token"])
+    assert last_used() > stale
+
+
+def test_list_grants_shows_active_grants(engine):
+    grant_id, out = _tokens(engine, server="web", scopes=("web:read",))
+    row = next(g for g in store.list_grants(engine) if g["id"] == grant_id)
+    assert row["client_id"] == "https://client.example/meta.json" and row["client_name"] == "Test client"
+    assert row["resource"] == resource_url(BASE, "web") and row["scopes"] == ["web:read"]
+    assert row["created_at"] is not None and "last_used_at" in row
+    # A grant whose code was never exchanged and has expired has nothing left that works.
+    stale = _grant(engine)
+    code = _code(engine, stale)
+    assert _listed(engine, stale)
+    _expire(engine, "oauth_codes", "code_hash", code)
+    assert not _listed(engine, stale)
+
+
+def test_grant_delete_cascades(engine):
+    grant_id, out = _tokens(engine)
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM oauth_grants WHERE id = :g"), {"g": grant_id})
+        assert conn.execute(text("SELECT count(*) FROM oauth_tokens WHERE grant_id = :g"),
+                            {"g": grant_id}).scalar_one() == 0
+        assert conn.execute(text("SELECT count(*) FROM oauth_codes WHERE grant_id = :g"),
+                            {"g": grant_id}).scalar_one() == 0
+
+
+def test_request_is_single_use_and_expires(engine):
+    params = {"redirect_uri": "https://client.example/cb", "redirect_uri_provided_explicitly": True,
+              "code_challenge": "challenge-abc", "state": "st", "scopes": ["kb:read"],
+              "resource": resource_url(BASE, "knowledge")}
+    raw = store.create_request(engine, "https://client.example/meta.json", "Test client", params)
+    with engine.connect() as conn:
+        lifetime = conn.execute(text("SELECT round(extract(epoch FROM expires_at - now())) FROM oauth_requests "
+                                     "WHERE id_hash = :h"), {"h": _sha(raw)}).scalar_one()
+    assert abs(lifetime - 600) <= 5
+    taken = store.take_request(engine, raw)
+    assert taken == {"client_id": "https://client.example/meta.json", "client_name": "Test client",
+                     "params": params}
+    assert store.take_request(engine, raw) is None
+
+    expired = store.create_request(engine, "https://client.example/meta.json", None, params)
+    _expire(engine, "oauth_requests", "id_hash", expired)
+    assert store.take_request(engine, expired) is None
+    with engine.connect() as conn:  # an expired request is deleted too
+        assert conn.execute(text("SELECT count(*) FROM oauth_requests WHERE id_hash = :h"),
+                            {"h": _sha(expired)}).scalar_one() == 0
+    assert store.take_request(engine, "unknown") is None

@@ -11,6 +11,7 @@ from backend.tutor.settings import Settings
 from backend.tutor.tests.clients import local_client
 
 TOKEN = "ghp_FAKE_TOKEN_for_tests_0123456789"
+BASE_URL = "https://tutor.example.com"  # PUBLIC_MODE needs PUBLIC_BASE_URL (P6)
 
 
 @pytest.fixture(autouse=True)
@@ -110,7 +111,7 @@ def test_unknown_server_404(client):
 
 def test_public_mode_guards_mcp_api(engine, tmp_path, registry, monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
-    with local_client(_app(engine, tmp_path, registry, public_mode=True)) as c:
+    with local_client(_app(engine, tmp_path, registry, public_mode=True, public_base_url=BASE_URL)) as c:
         for r in (c.get("/api/mcp/servers"), c.post("/api/mcp/servers/web/check"),
                   c.put("/api/mcp/servers/web", json={"enabled": False})):
             assert r.status_code == 401

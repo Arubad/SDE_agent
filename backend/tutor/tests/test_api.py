@@ -11,6 +11,7 @@ from backend.tutor.settings import Settings, SettingsError
 from backend.tutor.tests.clients import local_client
 
 DOWN_URL = "postgresql+psycopg://x:y@127.0.0.1:9/z"
+BASE_URL = "https://tutor.example.com"  # PUBLIC_MODE needs PUBLIC_BASE_URL (P6)
 
 
 @pytest.fixture(autouse=True)
@@ -98,7 +99,7 @@ def test_emoji_source_accepted(client):
 
 def test_public_mode_guard(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
-    app = create_app(_settings(tmp_path, public_mode=True), engine=engine)
+    app = create_app(_settings(tmp_path, public_mode=True, public_base_url=BASE_URL), engine=engine)
     with local_client(app) as c:
         health = c.get("/api/health")
         assert health.status_code == 200 and health.json()["public_mode"] is True
@@ -149,7 +150,7 @@ def test_unknown_api_path_is_json_404_without_spa(down_engine, tmp_path):
 
 def test_startup_refuses_public_mode_without_passcode(down_engine, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "")
-    app = create_app(_settings(tmp_path, public_mode=True), engine=down_engine)
+    app = create_app(_settings(tmp_path, public_mode=True, public_base_url=BASE_URL), engine=down_engine)
     with pytest.raises(SettingsError):
         with local_client(app):
             pass
@@ -180,7 +181,7 @@ def test_telemetry_failure_does_not_break_request(engine, tmp_path, monkeypatch)
 @pytest.fixture
 def guarded(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
-    with local_client(create_app(_settings(tmp_path, public_mode=True), engine=engine)) as c:
+    with local_client(create_app(_settings(tmp_path, public_mode=True, public_base_url=BASE_URL), engine=engine)) as c:
         yield c
 
 
