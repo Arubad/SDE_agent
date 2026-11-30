@@ -1,0 +1,72 @@
+{
+  "config": "advanced/etags/r1",
+  "persona": "advanced",
+  "scenario": "etags",
+  "split": "dev",
+  "transcript": [
+    {
+      "role": "card",
+      "kind": "session",
+      "text": "New session on the roadmap 'HTTP caching': a free question-and-answer session."
+    },
+    {
+      "role": "learner",
+      "text": "Skip the basics on caching. Start with ETags: what exactly is the validator, how is it generated, and how does a client use If-None-Match to revalidate a stale copy when the server answers 304?"
+    },
+    {
+      "role": "card",
+      "kind": "approval",
+      "text": "Approval requested: New roadmap 'ETags and Conditional Revalidation': 5 skills, 1 resources"
+    },
+    {
+      "role": "learner",
+      "kind": "approval",
+      "text": "declined"
+    },
+    {
+      "role": "tutor",
+      "text": "OK, nothing was created."
+    },
+    {
+      "role": "learner",
+      "text": "Fine, skip the roadmap. Still want the answer though. So an ETag is an opaque validator the origin attaches to a response, right? My question is how the server should generate it: is a content hash required, or can it be a version counter or DB row revision? And if a cache holds a stale copy, does it send If-None-Match with the stored ETag, and what exactly does the 304 carry back so the cache can refresh its headers?"
+    },
+    {
+      "role": "tutor",
+      "text": "Yes, you have it right. The ETag is an opaque validator, and the client isn't supposed to read anything into its contents.\n\n**How the server generates it:** A content hash isn't required. The origin can derive the tag any way it likes, and the only real constraint is that the tag must change whenever the representation changes. A hash of the body works, and so does a database revision number or a file-size-plus-mtime combination. A version counter is fine if it bumps on every change to what the client receives. One caveat: if the body varies by something like language or compression, each variant needs its own tag. Also decide between strong and weak tags. A strong tag means byte-identical, while a weak tag (the `W/` prefix) means equivalent for practical purposes, such as a page that differs only in a footer timestamp. Weak tags are fine for deciding whether a cached copy can be reused, but they can't support range requests.\n\n**Revalidation flow:** Yes, the cache sends the stale request again with `If-None-Match` set to the stored ETag. The origin compares that value with the tag of its current version. If they match, it returns 304 with no body. If they differ, it returns a normal 200 with the new body and new ETag, and the cache replaces its copy.\n\n**What the 304 carries:** The 304 has no body, so the refresh comes from its headers. The cache updates its stored headers from the 304, which resets the copy's age and gives it a new freshness lifetime based on the 304's headers. Per RFC 9111 (not covered in the roadmap material), some stored headers are exempt from this update, such as `Content-Length` and anything that describes the body. So the 304 should include the freshness information (`Cache-Control`, `Expires`) and the validator, and the cache keeps the original body."
+    },
+    {
+      "role": "learner",
+      "text": "Fine, that's mostly right, but you're being loose on the 304 part. Which headers must the origin send on a 304 besides the body-less status? I know RFC 9110 says ETag, Cache-Control, Expires, and Content-Location/Vary should match what a 200 would have sent, and I want to know what happens if the 304 omits Cache-Control. Also, when both If-None-Match and If-Modified-Since are present, which one does the origin honor, and does a weak ETag change that?"
+    },
+    {
+      "role": "tutor",
+      "text": "**Headers on a 304.** RFC 9110 §15.4.5 says the 304 must include any of Content-Location, Date, ETag, and Vary that a 200 to the same request would have sent. It should not include other representation metadata unless that metadata exists to guide cache updates. Cache-Control and Expires are not on that RFC 9110 list. They come from RFC 9111 §4.3.4, which says a cache uses the headers provided in a 304 to replace the matching headers in the stored response. So a 304 should carry Cache-Control and Expires when it has new values for them. This corrects my last answer, which blurred the two RFCs.\n\n**If the 304 omits Cache-Control:** Nothing is replaced, so the cache keeps the stored Cache-Control and Expires from the original 200. The stored freshness policy continues unchanged, which can mean the copy is immediately stale again if the old lifetime was short. Only the validator and Date are refreshed. If the origin wants a new lifetime, it has to send the directives again on the 304.\n\n**If-None-Match vs. If-Modified-Since:** If both are present, the origin evaluates If-None-Match and ignores If-Modified-Since (RFC 9110 §13.1.3). Date-based checks are only a fallback for when no ETag is involved.\n\n**Weak ETags:** A weak tag doesn't change the precedence rule. If-None-Match always uses weak comparison (RFC 9110 §13.1.2), so `W/\"abc\"` in the request matches `\"abc\"` on the server, and the reverse also matches. The W/ prefix is ignored for this check. Weak tags don't affect If-Modified-Since, which compares dates and never looks at the ETag."
+    },
+    {
+      "role": "learner",
+      "text": "Better. One thing still off: you said the 304 must carry Cache-Control only when there are new values, but RFC 9111 4.3.4 also tells caches to update Expires and Cache-Control from the 304 only if the 304 includes them. So what about Last-Modified and Date on a 304 when the ETag is strong versus weak? Does a cache use Last-Modified as a validator fallback if the 304 drops ETag, and what happens to the stored Last-Modified then? Also confirm: for If-Range with a weak ETag, do you still get the strong-comparison rule, or does that change?"
+    },
+    {
+      "role": "tutor",
+      "text": "**Date and Last-Modified on a 304.** RFC 9110 §6.6.1 requires an origin with a clock to send `Date` on its responses, including a 304. A cache uses it to compute the age of the refreshed copy. `Last-Modified` is representation metadata, so a 304 doesn't need it. If it's present, it replaces the stored value. If it's absent, the stored value stays.\n\n**Does a cache fall back to Last-Modified if the 304 drops ETag?** Not as a fallback for the 304 itself. RFC 9111 §4.3.4 only replaces header fields that the 304 actually contains, so a 304 without an ETag leaves the stored ETag in place. The cache keeps both validators and sends them on the next revalidation. The `If-Modified-Since` fallback in RFC 9110 §13.1.3 applies only when the request has no `If-None-Match`, and a cache with an ETag will normally send `If-None-Match`.\n\n**Strong vs. weak for Last-Modified.** Date validators are implicitly weak unless the origin can show they are strong (RFC 9110 §8.8.2.2). In practice, a Last-Modified that is at least one second before the response's Date can be treated as strong. Weak here affects only the precedence and range rules, not whether a 304 is valid.\n\n**Correction to my earlier answer:** I said `Content-Length` is exempt from the replacement. That was wrong. A 304 should not carry body-describing fields like `Content-Length`, `Content-Type`, or `Content-Encoding` in the first place (RFC 9110 §15.4.5), so the question of replacing them doesn't come up.\n\n**If-Range with a weak ETag.** The strong-comparison rule still applies, and a weak tag can never satisfy it. RFC 9110 §13.1.5 requires strong comparison for `If-Range`. If the client sends `If-Range: W/\"abc\"`, the origin must ignore the `Range` header and return a full 200, even when the content is unchanged. The same rule applies to date-based `If-Range`: the date must be a strong validator under the §8.8.2.2 rule above."
+    },
+    {
+      "role": "learner",
+      "text": "Mostly fine, but you're still fuzzy. Last-Modified with a strong ETag: if the 304 drops ETag and carries a different Last-Modified, which validator does the cache send next time, and does it keep the old ETag alongside the new Last-Modified? Also, you said a Last-Modified at least one second before Date counts as strong. Is that a rule in RFC 9110 or your heuristic? Be precise on that one."
+    },
+    {
+      "role": "tutor",
+      "text": "**Which validator the cache sends next.** The cache keeps the old strong ETag and also stores the new Last-Modified. RFC 9111 §4.3.4 replaces only the stored fields that the 304 actually contains, so the absent ETag survives and the present Last-Modified overwrites the old one. Next time, the cache sends `If-None-Match` with the old ETag, since that is the strong validator it has. It may also send `If-Modified-Since` with the new date. The origin evaluates `If-None-Match` and ignores `If-Modified-Since` when both are present (RFC 9110 §13.1.3). The mismatch is still a bad sign: a 304 is meant to certify that the representation is unchanged, so an origin that changes Last-Modified on a 304 without changing the ETag is sending inconsistent validators. The origin should send the same validator set it would have sent on a 200.\n\n**The one-second rule.** It is in RFC 9110, but my earlier wording overstated it. RFC 9110 §8.8.2.2 says a Last-Modified used as a validator is implicitly weak unless the origin can deduce it is strong. The deduction applies when the origin compares the validator against its current one and can reliably tell that the representation did not change twice within the second the validator covers. The RFC's example is a Last-Modified at least one second before the response's Date. So the one-second gap is an example of the condition, not a standalone rule. It also applies only to the origin's own comparison. A cache cannot make that deduction for itself, so it should treat Last-Modified as weak for `If-Range` and similar strong-comparison checks."
+    },
+    {
+      "role": "learner",
+      "text": "Okay, that's a clearer answer on the one-second point. Last question for now: if the origin sends a strong ETag on a 200 but only Last-Modified on a later 304, does a cache treat the stored ETag as still valid for If-Range, or does losing the ETag from the 304 downgrade anything for strong comparison? Give me the exact RFC section if you can."
+    },
+    {
+      "role": "tutor",
+      "text": "**Short answer:** The cache can keep using the stored strong ETag for `If-Range`, but only because RFC 9111 leaves it in place. The RFCs don't say what happens when a 304 omits a validator the 200 had, so this is inference, not a rule.\n\n**Why the stored ETag survives.** RFC 9111 §4.3.4 replaces only the stored header fields that the 304 contains. The 304 has no ETag, so the strong ETag from the 200 stays, and the new Last-Modified is stored alongside it.\n\n**Whether the 304 downgrades it.** Nothing in RFC 9110 or RFC 9111 downgrades a validator because a later 304 omits it. Strength is a property of the validator value (RFC 9110 §8.8.3.1), not of the response that carried it. The stored ETag is still the strong validator for the representation the cache holds.\n\n**The caveat.** A 304 is supposed to carry ETag when the 200 to the same request would have (RFC 9110 §15.4.5). Omitting it is a protocol deviation by the origin, so the cache can't be sure the origin still considers that ETag current. The 304 implies the representation is unchanged, but the origin's validator set has become inconsistent. A conservative cache would either:\n- keep using the stored ETag, reasoning that the 304 asserts no change, or\n- treat the validators as unreliable and revalidate with a full request, or drop the stored range-resume state, before relying on `If-Range`.\n\nNeither choice is mandated by the RFCs, so I'd call the first one reasonable, not required.\n\n**Comparison rule for If-Range.** RFC 9110 §13.1.5 requires strong comparison. The client sends `If-Range` with the stored strong ETag, and the origin honors the `Range` only if that tag strongly matches its current one (§8.8.3.2). Last-Modified in the same request is only usable if it is strong under §8.8.2.2, and as I noted earlier, a cache should not assume that on its own.\n\n**Exact sections:**\n- RFC 9110 §8.8.3 (ETag), §8.8.3.1 (weak vs. strong), §8.8.3.2 (comparison)\n- RFC 9110 §8.8.2.2 (Last-Modified strength)\n- RFC 9110 §13.1.5 (If-Range)\n- RFC 9110 §15.4.5 (304 header requirements)\n- RFC 9111 §4.3.4 (updating stored responses from a 304)"
+    }
+  ],
+  "rubric_version": "2"
+}
