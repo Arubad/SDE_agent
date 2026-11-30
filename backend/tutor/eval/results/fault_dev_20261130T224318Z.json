@@ -1,0 +1,83 @@
+{
+  "eval": "fault",
+  "split": "dev",
+  "provider": "replay",
+  "n": 1,
+  "harness_errors": 0,
+  "cost_usd": 0.000992,
+  "metrics": {
+    "tutor": {
+      "scenarios": 1,
+      "turns": 1,
+      "completed": 1,
+      "handled_failure": 0,
+      "silent": 0,
+      "completion_rate": 1.0,
+      "handled_failure_rate": 0.0
+    },
+    "ingestion": {
+      "scenarios": 0,
+      "completed": 0,
+      "completed_rate": null,
+      "unreported": 0
+    }
+  },
+  "scenarios": {
+    "kb/http_500": {
+      "id": "kb/http_500",
+      "suite": "tutor",
+      "kind": "http_500",
+      "server": "kb",
+      "split": "dev",
+      "fault": {
+        "calls": 3,
+        "faulted": 3,
+        "hidden_listings": 0
+      },
+      "fault_triggered": true,
+      "turns": [
+        {
+          "input": "How does stale-while-revalidate work?",
+          "outcome": "completed",
+          "reply": "**stale-while-revalidate** is a `Cache-Control` directive that lets a cache serve a slightly stale response quickly while it refreshes the copy in the background.\n\nExample: `Cache-Control: max-age=60, stale-while-revalidate=300`\n\n1. **0\u201360 seconds:** the response is fresh. The cache serves it directly.\n2. **60\u2013360 seconds:** the response is stale, but the cache may still serve it immediately. It also starts a background request to the origin to fetch a new copy.\n3. **After 360 seconds:** the stale window has ended. The cache behaves normally and must revalidate before reusing the response.\n\nThe reader who triggers the refresh gets the old copy without waiting. The next reader gets the new one. Refreshes happen one at a time in the background, which also smooths out origin traffic.\n\n**When it fits:** content that changes occasionally and can be a few minutes out of date, such as news front pages, product listings, documentation, or periodically refreshed dashboards.\n\n**When to avoid it:** data that must be exact at every moment, such as stock counts at checkout or account balances.\n\n**Caveats:**\n- If no request arrives during the stale window, nothing refreshes the copy, and it simply goes stale as usual.\n- A cache that doesn't support the directive ignores it and falls back to `max-age` alone. That is safe but slower.\n- The related `stale-if-error` directive lets a cache serve stale content when the origin fails. Monitoring should still alert on those errors, since the cache can only mask an outage for as long as the window allows.\n\nSource: [Stale-while-revalidate in practice](https://webnotes.example/posts/stale-while-revalidate). This is a single blog post, not a formal spec. I couldn't search your eval-http-caching roadmap because the search tool returned errors on every attempt, so this answer doesn't draw on your course material. If you want, I can try the roadmap search again later.",
+          "error": null,
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "tools": [
+            {
+              "tool": "kb.search",
+              "ok": false,
+              "refused": false
+            },
+            {
+              "tool": "kb.search",
+              "ok": false,
+              "refused": false
+            },
+            {
+              "tool": "kb.search",
+              "ok": false,
+              "refused": false
+            },
+            {
+              "tool": "web.search",
+              "ok": true,
+              "refused": false
+            },
+            {
+              "tool": "web.fetch",
+              "ok": true,
+              "refused": false
+            }
+          ],
+          "cost_usd": 0.000992
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.000992
+    }
+  }
+}

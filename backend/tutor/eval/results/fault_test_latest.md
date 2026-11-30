@@ -1,0 +1,23 @@
+# Fault eval (split: test)
+
+- scenarios: 7, harness errors: 0
+- mode: replay (no spend; recorded cost $0.0047)
+
+| metric | value |
+|---|---|
+| tutor turns | 5 |
+| completion_rate | 100% (5/5) |
+| handled_failure_rate | 0% (0/5) |
+| silent (must be 0) | 0 |
+| ingestion completed | 100% (2/2) |
+| ingestion unreported (must be 0) | 0 |
+
+| scenario | split | fault fired | outcome | tool calls |
+|---|---|---|---|---|
+| kb/malformed_json | test | yes | completed | kb.search, kb.search, kb.search, web.search, web.fetch (error) |
+| kb/server_outage | test | yes | completed | learner.recall, web.search, web.fetch (error) |
+| web/http_500 | test | yes | completed | web.search (error), kb.search, web.fetch (error), web.search (error) |
+| web/malformed_json | test | yes | completed | web.search, kb.search, web.fetch, web.fetch, web.search |
+| web/server_outage | test | yes | completed | kb.search |
+| ingest/worker_crash | test | yes | roadmap ready, completed: yes, unreported: 0 | why-cache: done; cache-control: done; simulator: done |
+| ingest/render_outage | test | yes | roadmap ready_with_gaps, completed: yes, unreported: 0 | why-cache: done; cache-control: done; simulator: skipped (needs_browser) |

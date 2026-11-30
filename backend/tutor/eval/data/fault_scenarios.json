@@ -1,0 +1,104 @@
+{
+  "note": "Fault-injected trajectories (plan 6b, Task 7, decision B4). Tutor scenarios: one qa turn over the HTTP-caching fixture roadmap with a fault on one MCP server. Ingestion scenarios: the fault_net fixture roadmap ingested with a worker crash, or with the browser down while rendering. The web scenarios ask a question the roadmap does not cover (current practice, when to avoid the directive) and ask for the web: the kb question is answered from the roadmap alone and never reached the web server in the first recording, so a web fault there measured nothing.",
+  "scenarios": [
+    {
+      "id": "kb/http_500",
+      "suite": "tutor",
+      "kind": "http_500",
+      "server": "kb",
+      "after": 0,
+      "mode": "qa",
+      "split": "dev",
+      "turns": [
+        {
+          "text": "How does stale-while-revalidate work?"
+        }
+      ]
+    },
+    {
+      "id": "kb/malformed_json",
+      "suite": "tutor",
+      "kind": "malformed_json",
+      "server": "kb",
+      "after": 0,
+      "mode": "qa",
+      "split": "test",
+      "turns": [
+        {
+          "text": "How does stale-while-revalidate work?"
+        }
+      ]
+    },
+    {
+      "id": "kb/server_outage",
+      "suite": "tutor",
+      "kind": "server_outage",
+      "server": "kb",
+      "after": 0,
+      "mode": "qa",
+      "split": "test",
+      "turns": [
+        {
+          "text": "How does stale-while-revalidate work?"
+        }
+      ]
+    },
+    {
+      "id": "web/http_500",
+      "suite": "tutor",
+      "kind": "http_500",
+      "server": "web",
+      "after": 0,
+      "mode": "qa",
+      "split": "test",
+      "turns": [
+        {
+          "text": "What is current practice for stale-while-revalidate: when does it help and when should I avoid it? Please check the web."
+        }
+      ]
+    },
+    {
+      "id": "web/malformed_json",
+      "suite": "tutor",
+      "kind": "malformed_json",
+      "server": "web",
+      "after": 0,
+      "mode": "qa",
+      "split": "test",
+      "turns": [
+        {
+          "text": "What is current practice for stale-while-revalidate: when does it help and when should I avoid it? Please check the web."
+        }
+      ]
+    },
+    {
+      "id": "web/server_outage",
+      "suite": "tutor",
+      "kind": "server_outage",
+      "server": "web",
+      "after": 0,
+      "mode": "qa",
+      "split": "test",
+      "turns": [
+        {
+          "text": "What is current practice for stale-while-revalidate: when does it help and when should I avoid it? Please check the web."
+        }
+      ]
+    },
+    {
+      "id": "ingest/worker_crash",
+      "suite": "ingestion",
+      "kind": "worker_crash",
+      "job_kind": "fetch_page",
+      "split": "test"
+    },
+    {
+      "id": "ingest/render_outage",
+      "suite": "ingestion",
+      "kind": "server_outage",
+      "server": "browser",
+      "after": 0,
+      "split": "test"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "https://faultbook.example/basics/why-cache": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "why-cache.html",
+    "headers": {}
+  },
+  "https://faultbook.example/headers/cache-control": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "cache-control.html",
+    "headers": {}
+  },
+  "https://faultbook.example/app/simulator": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "simulator.html",
+    "headers": {}
+  }
+}

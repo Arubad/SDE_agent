@@ -1,0 +1,67 @@
+{
+  "title": "HTTP caching (fault scenarios)",
+  "goals": [
+    "Ingest a small roadmap while faults are injected"
+  ],
+  "weekly_hours": 1,
+  "stages": [
+    {
+      "id": "s1",
+      "title": "Basics",
+      "timeframe": "Week 1",
+      "summary": "",
+      "skills": [
+        {
+          "id": "cache-basics",
+          "title": "Cache basics",
+          "objectives": [
+            "Explain cache reuse"
+          ],
+          "prerequisites": []
+        }
+      ],
+      "resources": [
+        {
+          "id": "why-cache",
+          "title": "Why HTTP caches exist",
+          "kind": "article",
+          "url": "https://faultbook.example/basics/why-cache",
+          "url_hint": null,
+          "query": "why http caches exist",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "cache-basics"
+          ]
+        },
+        {
+          "id": "cache-control",
+          "title": "The Cache-Control header",
+          "kind": "article",
+          "url": "https://faultbook.example/headers/cache-control",
+          "url_hint": null,
+          "query": "the cache-control header",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "cache-basics"
+          ]
+        },
+        {
+          "id": "simulator",
+          "title": "Cache simulator (client-rendered)",
+          "kind": "article",
+          "url": "https://faultbook.example/app/simulator",
+          "url_hint": null,
+          "query": "cache simulator (client-rendered)",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "cache-basics"
+          ]
+        }
+      ],
+      "practice_goals": []
+    }
+  ]
+}
