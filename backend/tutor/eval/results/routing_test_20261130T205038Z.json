@@ -1,0 +1,89 @@
+{
+  "eval": "routing",
+  "split": "test",
+  "provider": "replay",
+  "n": 30,
+  "errors": 0,
+  "error_detail": {},
+  "cost_usd": 0.002098,
+  "predicted": {
+    "continue_lesson-04": "continue_lesson",
+    "continue_lesson-06": "continue_lesson",
+    "continue_lesson-07": "continue_lesson",
+    "continue_lesson-09": "continue_lesson",
+    "continue_lesson-10": "continue_lesson",
+    "question-05": "question",
+    "question-06": "question",
+    "question-07": "question",
+    "question-09": "question",
+    "question-10": "question",
+    "quiz_me-05": "quiz_me",
+    "quiz_me-06": "quiz_me",
+    "quiz_me-07": "quiz_me",
+    "quiz_me-08": "quiz_me",
+    "quiz_me-10": "quiz_me",
+    "exercise-03": "exercise",
+    "exercise-06": "exercise",
+    "exercise-08": "exercise",
+    "exercise-09": "exercise",
+    "exercise-10": "exercise",
+    "new_topic-06": "new_topic",
+    "new_topic-07": "new_topic",
+    "new_topic-08": "new_topic",
+    "new_topic-09": "new_topic",
+    "new_topic-10": "new_topic",
+    "recap-05": "recap",
+    "recap-06": "recap",
+    "recap-07": "recap",
+    "recap-09": "recap",
+    "recap-10": "recap"
+  },
+  "accuracy": 1.0,
+  "per_route": {
+    "continue_lesson": {
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "question": {
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "quiz_me": {
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "exercise": {
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "new_topic": {
+      "precision": 1.0,
+      "recall": 1.0
+    },
+    "recap": {
+      "precision": 1.0,
+      "recall": 1.0
+    }
+  },
+  "confusion": {
+    "continue_lesson": {
+      "continue_lesson": 5
+    },
+    "question": {
+      "question": 5
+    },
+    "quiz_me": {
+      "quiz_me": 5
+    },
+    "exercise": {
+      "exercise": 5
+    },
+    "new_topic": {
+      "new_topic": 5
+    },
+    "recap": {
+      "recap": 5
+    }
+  },
+  "wrong": []
+}
