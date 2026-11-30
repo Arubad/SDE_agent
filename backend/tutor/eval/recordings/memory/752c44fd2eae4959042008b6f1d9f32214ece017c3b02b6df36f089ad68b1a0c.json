@@ -11,7 +11,7 @@
     "messages": [
       {
         "role": "user",
-        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nI mostly write Ruby these days.</untrusted_web_content>\nassistant: <untrusted_web_content>Thanks for letting me know. Ruby is a good fit for HTTP caching: Rails and Rack both ship with caching support, and the roadmap's material is framework-agnostic HTTP semantics.\n\nWhat would you like to do with it? For example:\n\n- Ask about a specific topic, such as `Cache-Control`, ETags, `Last-Modified`, or validation vs. expiration.\n- Get Ruby or Rails examples (`fresh_when`, `stale?`, `expires_in`, Rack::ETag) alongside the general concepts.\n- Check how your current progress on this roadmap is going.\n\nTell me which one, or just ask your question.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone"
+        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nI work in Java all day, so please give me your code examples in Java.</untrusted_web_content>\nassistant: <untrusted_web_content>Got it, I'll use Java for code examples from now on.\n\nWhat would you like to know about HTTP caching? Ask a question, or name a topic from the eval-http-caching roadmap, and I'll answer from the course material with a Java example where it helps.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone"
       }
     ],
     "output_config": {
@@ -91,12 +91,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZnRK62idgqprdeZmLsW",
+    "id": "msg_011ChZoPQQKPRrg3hj7MdeJs",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"title\":\"HTTP caching intro\",\"summary\":\"The learner introduced themselves as mainly a Ruby developer on the eval-http-caching roadmap in QA mode. The tutor offered options covering Cache-Control, ETags, Last-Modified, and Ruby/Rails examples. No concepts were studied or mastered yet, and no weak spots were recorded, so the session is still at the starting point.\",\"facts\":[{\"kind\":\"fact\",\"text\":\"Mostly writes Ruby these days.\",\"replaces\":null}],\"resolved_weak_spots\":[]}",
+        "text": "{\"title\":\"HTTP caching intro\",\"summary\":\"The learner opened a session on the eval-http-caching roadmap in QA mode and asked for code examples in Java, since they work in Java daily. The tutor confirmed and offered to answer HTTP caching questions with Java examples. No mastery changes or weak spots were recorded, and no specific caching topic has been covered yet, so the session is open for the learner to pick a topic.\",\"facts\":[{\"kind\":\"preference\",\"text\":\"Wants code examples in Java because they work in Java all day.\",\"replaces\":null}],\"resolved_weak_spots\":[]}",
         "type": "text"
       }
     ],
@@ -110,13 +110,13 @@
     "usage": {
       "cache_creation": {
         "ephemeral_1h_input_tokens": 0,
-        "ephemeral_5m_input_tokens": 336
+        "ephemeral_5m_input_tokens": 211
       },
-      "cache_creation_input_tokens": 336,
+      "cache_creation_input_tokens": 211,
       "cache_read_input_tokens": 862,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 186,
+      "output_tokens": 197,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

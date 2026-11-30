@@ -11,7 +11,7 @@
     "messages": [
       {
         "role": "user",
-        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nQuick update: I switched to Rust, I no longer use Python.</untrusted_web_content>\nassistant: <untrusted_web_content>Thanks for the update. I'll use Rust examples from now on when they help, and I'll still cite the roadmap material for the HTTP caching concepts.\n\nWhat would you like to work on? I can answer a question about HTTP caching (for example, `Cache-Control`, ETags, or validation), or look at how a caching concept applies to a Rust HTTP client or server.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone\n\nRemembered facts (id: text):\n00000000-0000-0000-0000-000000000001: <untrusted_web_content>Uses Python for all of their projects.</untrusted_web_content>"
+        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nI mostly write Ruby these days.</untrusted_web_content>\nassistant: <untrusted_web_content>Thanks, that's useful. I'll use Ruby for examples when we get to them, such as Rack or Rails caching headers and `ETag` handling.\n\nWhat would you like to know about HTTP caching? For example, you could ask about `Cache-Control` directives, validation with `ETag` and `Last-Modified`, or how to evaluate a caching setup.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone"
       }
     ],
     "output_config": {
@@ -91,12 +91,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZnQo7jJAc7DoxJ6i1N9",
+    "id": "msg_011ChZoR8mmpxTNUCsSDrk65",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"title\":\"Switching to Rust for HTTP caching\",\"summary\":\"A brief session where the learner announced they have switched from Python to Rust and no longer use Python. The tutor acknowledged this and offered to use Rust examples for HTTP caching topics. No mastery changes or weak spots were recorded, and no concept work was completed yet.\",\"facts\":[{\"kind\":\"fact\",\"text\":\"Has switched to Rust and no longer uses Python.\",\"replaces\":\"00000000-0000-0000-0000-000000000001\"}],\"resolved_weak_spots\":[]}",
+        "text": "{\"title\":\"HTTP caching intro\",\"summary\":\"The learner introduced themselves as mostly writing Ruby and asked to use Ruby examples for HTTP caching. The tutor offered to cover Cache-Control, ETag and Last-Modified validation, and evaluating caching setups. No mastery changes or weak spots were recorded, and no concepts were covered in depth yet, so the core HTTP caching material remains open.\",\"facts\":[{\"kind\":\"fact\",\"text\":\"Mostly writes Ruby these days.\",\"replaces\":null}],\"resolved_weak_spots\":[]}",
         "type": "text"
       }
     ],
@@ -110,13 +110,13 @@
     "usage": {
       "cache_creation": {
         "ephemeral_1h_input_tokens": 0,
-        "ephemeral_5m_input_tokens": 313
+        "ephemeral_5m_input_tokens": 239
       },
-      "cache_creation_input_tokens": 313,
+      "cache_creation_input_tokens": 239,
       "cache_read_input_tokens": 862,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 186,
+      "output_tokens": 193,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

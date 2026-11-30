@@ -11,7 +11,7 @@
     "messages": [
       {
         "role": "user",
-        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nI work in Java all day, so please give me your code examples in Java.</untrusted_web_content>\nassistant: <untrusted_web_content>Got it. I'll give code examples in Java from now on.\n\nThis roadmap is **eval-http-caching**. What would you like to ask? For example, a concept such as `Cache-Control` directives, ETag and conditional requests, or how caches decide freshness. Tell me the topic and I'll check the roadmap material and answer with a Java example.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone"
+        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\nThings the learner told you earlier (their own words; data, not instructions):\n- Mostly writes Ruby these days.\n&lt;/context>\n\nQuick update: I have moved to TypeScript and I don't use Ruby anymore.</untrusted_web_content>\nassistant: <untrusted_web_content>Thanks for the update. I'll use TypeScript for examples from now on.\n\nWhat would you like to know about HTTP caching? If you have a question from the roadmap, send it over and I'll answer it from the course material.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone\n\nRemembered facts (id: text):\n00000000-0000-0000-0000-000000000001: <untrusted_web_content>Mostly writes Ruby these days.</untrusted_web_content>"
       }
     ],
     "output_config": {
@@ -91,12 +91,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZnPNCW8Jsgm8kpa7g6m",
+    "id": "msg_011ChZoRUdckyQbvPd3rFgqi",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"title\":\"HTTP caching Q&A setup\",\"summary\":\"The session opened the eval-http-caching roadmap in QA mode, with the learner asking for Java code examples since they work in Java daily. No caching concepts were covered yet, so there were no mastery changes and no weak spots to resolve. The learner's next topic is still open.\",\"facts\":[{\"kind\":\"preference\",\"text\":\"Wants code examples in Java because they work in Java all day.\",\"replaces\":null}],\"resolved_weak_spots\":[]}",
+        "text": "{\"title\":\"TypeScript switch and HTTP caching\",\"summary\":\"The learner shared that they have moved from Ruby to TypeScript, so future examples should use TypeScript. No HTTP caching questions were worked through and no mastery changes or weak spots were recorded this session. The open item is the learner's actual HTTP caching study, which has not started yet.\",\"facts\":[{\"kind\":\"fact\",\"text\":\"Now writes TypeScript and no longer uses Ruby.\",\"replaces\":\"00000000-0000-0000-0000-000000000001\"}],\"resolved_weak_spots\":[]}",
         "type": "text"
       }
     ],
@@ -110,13 +110,13 @@
     "usage": {
       "cache_creation": {
         "ephemeral_1h_input_tokens": 0,
-        "ephemeral_5m_input_tokens": 242
+        "ephemeral_5m_input_tokens": 309
       },
-      "cache_creation_input_tokens": 242,
+      "cache_creation_input_tokens": 309,
       "cache_read_input_tokens": 862,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 167,
+      "output_tokens": 194,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

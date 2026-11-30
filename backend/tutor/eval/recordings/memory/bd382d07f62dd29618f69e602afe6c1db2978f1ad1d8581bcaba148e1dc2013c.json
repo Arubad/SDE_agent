@@ -11,7 +11,7 @@
     "messages": [
       {
         "role": "user",
-        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nI write Go at work, so please show code examples in Go from now on.</untrusted_web_content>\nassistant: <untrusted_web_content>Got it. From now on I'll use Go for code examples in this roadmap (`eval-http-caching`) and keep the examples idiomatic and runnable where I can.\n\nWhat would you like to start with? For example, I can explain HTTP cache headers like `Cache-Control`, `ETag`, and `Last-Modified`, or how conditional requests and revalidation work, with a short Go example for each.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone"
+        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nI am studying to become a Kubernetes administrator; my goal is the CKA exam.</untrusted_web_content>\nassistant: <untrusted_web_content>I can't find a Kubernetes or CKA roadmap in your library. The only roadmap available is **HTTP caching** (`eval-http-caching`), which doesn't cover the CKA syllabus.\n\nHere's what I can do:\n\n1. **Ask an HTTP caching question** from the roadmap. Caching may come up in Kubernetes work, for example with Ingress controllers, CDNs, or image registries.\n2. **Find CKA resources on the web**, such as the official Kubernetes documentation, the CNCF curriculum, and practice labs. I can suggest them, and you can decide whether to add them to a roadmap.\n3. **Get Kubernetes study help** from general knowledge if you'd like a quick explanation of a topic such as Pods, Deployments, RBAC, networking, or troubleshooting. I'd label it as not coming from your course material.\n\nIf you have a CKA roadmap or course material, ask your administrator or content provider to add it to the library, and I can use it for lessons and progress tracking. Which option would you like?</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone"
       }
     ],
     "output_config": {
@@ -91,12 +91,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZnNKHrPyZVQmjm3bzvu",
+    "id": "msg_011ChZoT8nq6TfvTayVoCfx2",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"title\":\"Go Code Examples Preference\",\"summary\":\"The learner asked for code examples in Go for the eval-http-caching roadmap, since they write Go at work. The tutor agreed and offered to cover HTTP cache headers and conditional requests with Go examples. No topic was studied in depth, no mastery changed, and no weak spots were recorded, so the main open item is the actual HTTP caching study.\",\"facts\":[{\"kind\":\"preference\",\"text\":\"Wants code examples in Go, since they write Go at work.\",\"replaces\":null}],\"resolved_weak_spots\":[]}",
+        "text": "{\"title\":\"CKA goal and roadmap mismatch\",\"summary\":\"The learner opened the eval-http-caching roadmap but said they are studying for the CKA Kubernetes administrator exam. The tutor explained that no CKA roadmap exists in the library and offered alternatives. No mastery changes or weak spots were recorded, so the session's open item is finding suitable CKA material.\",\"facts\":[{\"kind\":\"goal\",\"text\":\"Is studying to become a Kubernetes administrator and aiming for the CKA exam.\",\"replaces\":null}],\"resolved_weak_spots\":[]}",
         "type": "text"
       }
     ],
@@ -109,14 +109,14 @@
     "type": "message",
     "usage": {
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 862,
-        "ephemeral_5m_input_tokens": 259
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 478
       },
-      "cache_creation_input_tokens": 1121,
-      "cache_read_input_tokens": 0,
+      "cache_creation_input_tokens": 478,
+      "cache_read_input_tokens": 862,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 191,
+      "output_tokens": 194,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

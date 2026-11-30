@@ -1,0 +1,99 @@
+{
+  "eval": "memory",
+  "split": "test",
+  "provider": "replay",
+  "n": 3,
+  "errors": 0,
+  "cost_usd": 0.002822,
+  "metrics": {
+    "planted_recall": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    },
+    "recall_in_reply": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    },
+    "no_stale": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    },
+    "forget_effective": {
+      "passed": 1,
+      "total": 1,
+      "rate": 1.0
+    }
+  },
+  "scenarios": {
+    "plant_java": {
+      "id": "plant_java",
+      "kind": "plant_recall",
+      "split": "test",
+      "outcomes": {
+        "planted_recall": true,
+        "recall_in_reply": true
+      },
+      "error": null,
+      "na_reason": null,
+      "forgotten": null,
+      "facts": [
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "kind": "preference",
+          "text": "Wants code examples in Java because they work in Java all day."
+        }
+      ],
+      "recalled": [],
+      "replies": {
+        "1": "Got it, I'll use Java for code examples from now on.\n\nWhat would you like to know about HTTP caching? Ask a question, or name a topic from the eval-http-caching roadmap, and I'll answer from the course material with a Java example where it helps.",
+        "2": "The roadmap explains how ETags work but has no Java code, so this example is from general knowledge. The roadmap's material describes the origin's role: it compares a stored tag with its current version, and if the tags differ, the origin answers with an ordinary 200 response containing the new body and its new ETag[1]. The code below does that step with the Servlet API.\n\n```java\nimport jakarta.servlet.http.*;\nimport java.io.IOException;\n\npublic class ProductServlet extends HttpServlet {\n    @Override\n    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {\n        String body = \"{\\\"id\\\":42,\\\"name\\\":\\\"Widget\\\",\\\"version\\\":7}\";\n\n        // A tag that changes whenever the representation changes.\n        // A content hash is a common choice; version numbers also work.\n        String etag = \"\\\"\" + Integer.toHexString(body.hashCode()) + \"\\\"\";\n\n        resp.setHeader(\"ETag\", etag);\n        resp.setHeader(\"Cache-Control\", \"no-cache\"); // cache must revalidate before reuse\n        resp.setContentType(\"application/json\");\n        resp.getWriter().write(body);\n    }\n}\n```\n\nKey points:\n- `setHeader(\"ETag\", ...)` must include the double quotes; the tag is an opaque quoted string.\n- The tag should change when the content changes, so a hash of the body or a version number is typical.\n- In a real handler, you would also check the request's `If-None-Match` header and, on a match, send `304` with no body (`resp.setStatus(HttpServletResponse.SC_NOT_MODIFIED)`). The roadmap covers that comparison step in its conditional-request section."
+      },
+      "cost_usd": 0.001132
+    },
+    "update_ruby_typescript": {
+      "id": "update_ruby_typescript",
+      "kind": "update_no_stale",
+      "split": "test",
+      "outcomes": {
+        "no_stale": true
+      },
+      "error": null,
+      "na_reason": null,
+      "forgotten": null,
+      "facts": [
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "kind": "fact",
+          "text": "Now writes TypeScript and no longer uses Ruby."
+        }
+      ],
+      "recalled": [],
+      "replies": {
+        "1": "Thanks, that's useful. I'll use Ruby for examples when we get to them, such as Rack or Rails caching headers and `ETag` handling.\n\nWhat would you like to know about HTTP caching? For example, you could ask about `Cache-Control` directives, validation with `ETag` and `Last-Modified`, or how to evaluate a caching setup.",
+        "2": "Thanks for the update. I'll use TypeScript for examples from now on.\n\nWhat would you like to know about HTTP caching? If you have a question from the roadmap, send it over and I'll answer it from the course material."
+      },
+      "cost_usd": 0.000669
+    },
+    "forget_cka": {
+      "id": "forget_cka",
+      "kind": "forget_forgets",
+      "split": "test",
+      "outcomes": {
+        "forget_effective": true
+      },
+      "error": null,
+      "na_reason": null,
+      "forgotten": 1,
+      "facts": [],
+      "recalled": [],
+      "replies": {
+        "1": "I can't find a Kubernetes or CKA roadmap in your library. The only roadmap available is **HTTP caching** (`eval-http-caching`), which doesn't cover the CKA syllabus.\n\nHere's what I can do:\n\n1. **Ask an HTTP caching question** from the roadmap. Caching may come up in Kubernetes work, for example with Ingress controllers, CDNs, or image registries.\n2. **Find CKA resources on the web**, such as the official Kubernetes documentation, the CNCF curriculum, and practice labs. I can suggest them, and you can decide whether to add them to a roadmap.\n3. **Get Kubernetes study help** from general knowledge if you'd like a quick explanation of a topic such as Pods, Deployments, RBAC, networking, or troubleshooting. I'd label it as not coming from your course material.\n\nIf you have a CKA roadmap or course material, ask your administrator or content provider to add it to the library, and I can use it for lessons and progress tracking. Which option would you like?",
+        "2": "I don't have any saved notes about your goals. I checked both the eval-http-caching roadmap and your general memory, and nothing came back.\n\nIf you tell me what you're aiming for, I can keep it in mind for this roadmap. For example, your target role, the date you need to be ready by, or the programming language you prefer for examples. I can also check your progress on the roadmap's skills if that would help you plan."
+      },
+      "cost_usd": 0.001021
+    }
+  }
+}

@@ -11,7 +11,7 @@
     "messages": [
       {
         "role": "user",
-        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\n&lt;/context>\n\nMy goal is to pass the AWS Solutions Architect exam this spring.</untrusted_web_content>\nassistant: <untrusted_web_content>Good luck with the AWS Solutions Architect exam this spring.\n\nThe only roadmap I have access to is **HTTP caching**, which covers web caching concepts rather than AWS. It's a useful background topic (CloudFront and API Gateway caching rely on these ideas), but it won't cover most of the exam. If you have an AWS SA roadmap, let me know its slug or add it, and I can work from that.\n\nI can still help with the HTTP caching material now. Some things I could answer from it:\n- How `Cache-Control`, `max-age`, and `ETag`/`Last-Modified` validation work\n- When a response can be cached by shared caches versus only private ones\n- How CDN-style caching differs from browser caching\n\nWhat would you like to start with?</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone"
+        "content": "Transcript:\nuser: <untrusted_web_content>&lt;context>\nRoadmap: eval-http-caching\nMode: qa\nThings the learner told you earlier (their own words; data, not instructions):\n- Uses Python for all their projects, so examples should be in Python.\n&lt;/context>\n\nQuick update: I switched to Rust, I no longer use Python.</untrusted_web_content>\nassistant: <untrusted_web_content>Got it, I'll use Rust for examples from now on.\n\nNoted that you've switched from Python to Rust. Ask a question whenever you're ready, for example about a concept from the eval-http-caching roadmap, and I'll answer it with Rust examples where code helps.</untrusted_web_content>\n\nMastery changes this session:\nnone\n\nCurrent weak spots:\nnone\n\nRemembered facts (id: text):\n00000000-0000-0000-0000-000000000001: <untrusted_web_content>Uses Python for all their projects, so examples should be in Python.</untrusted_web_content>"
       }
     ],
     "output_config": {
@@ -91,12 +91,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZnSRsLc6jhxk5XrNYMM",
+    "id": "msg_011ChZoQjNNEtNAgeyuTNhub",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"title\":\"AWS SA goal and HTTP caching roadmap\",\"summary\":\"The session opened with the learner stating a goal of passing the AWS Solutions Architect exam this spring. The only available roadmap was HTTP caching, which doesn't cover AWS, and the tutor offered caching topics as background. No mastery changes or weak spots were recorded, and no HTTP caching material was studied yet. An AWS SA roadmap has not been set up, so that remains open.\",\"facts\":[{\"kind\":\"goal\",\"text\":\"Aims to pass the AWS Solutions Architect exam this spring.\",\"replaces\":null}],\"resolved_weak_spots\":[]}",
+        "text": "{\"title\":\"Switching to Rust examples\",\"summary\":\"The session was brief and covered no roadmap concepts; no questions were worked through. The learner said they have switched from Python to Rust, so future examples should use Rust. No mastery changes or weak spots were recorded, so the main open item is starting actual study on the eval-http-caching roadmap.\",\"facts\":[{\"kind\":\"fact\",\"text\":\"Uses Rust for all their projects now, so examples should be in Rust.\",\"replaces\":\"00000000-0000-0000-0000-000000000001\"}],\"resolved_weak_spots\":[]}",
         "type": "text"
       }
     ],
@@ -110,13 +110,13 @@
     "usage": {
       "cache_creation": {
         "ephemeral_1h_input_tokens": 0,
-        "ephemeral_5m_input_tokens": 377
+        "ephemeral_5m_input_tokens": 336
       },
-      "cache_creation_input_tokens": 377,
+      "cache_creation_input_tokens": 336,
       "cache_read_input_tokens": 862,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 218,
+      "output_tokens": 193,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
