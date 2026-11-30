@@ -6,7 +6,8 @@ Group `teacher`: `compact` (working memory, `compaction.py`) -> `teacher` (`teac
 One turn:
 - Input from `state.input` (never `state.route`): `{"text"}` (also the exercise stub's pass-through) or an action,
   which teaches on with CONTINUE_TEXT. The user turn sent is `context_block(...) + "\\n\\n" + text`; the volatile
-  context (roadmap slug, today's skills, progress, the learner's remembered facts) lives there, never in TEACHER_SYSTEM, which is frozen (caching).
+  context (roadmap slug, today's skills, progress, the learner's remembered facts) lives there, never in
+  TEACHER_SYSTEM, which is frozen (caching).
 - History: the stored messages are sent as they are (consecutive same-role messages joined), the running summary
   as a `<summary>` prefix on the first user message. The coordinator's raw copy of this turn's text is replaced by
   the turn as sent; then the turn and the sanitised answer are appended. The loop's tool messages are not stored.
@@ -241,12 +242,13 @@ def _load(engine, slug: str) -> tuple[list[dict] | None, list[str]]:
 
 def _facts(engine, embedder, slug: str, text: str) -> list[str]:
     """What the learner told the tutor that is closest to this turn's text: at most MAX_FACTS, each cut to
-    MAX_FACT_CHARS, in the order `recall` gives (it covers the roadmap's facts and the general ones). Empty
-    without personal-memory consent."""
+    MAX_FACT_CHARS, in the order `recall` gives (it covers the roadmap's facts and the general ones). Angle
+    brackets become U+2039/U+203A so a fact cannot forge a tag. Empty without personal-memory consent."""
     if not consented(engine):
         return []
     found = recall(engine, embedder, text, MAX_FACTS, slug)
-    return [" ".join(f["text"].split())[:MAX_FACT_CHARS] for f in found[:MAX_FACTS]]
+    return [" ".join(f["text"].split()).replace("<", "\u2039").replace(">", "\u203a")[:MAX_FACT_CHARS]
+            for f in found[:MAX_FACTS]]
 
 
 async def _contradiction(sources: list[dict], seen: Seen, web: list[dict], budget: Budget, trace) -> str | None:
