@@ -481,7 +481,8 @@ These are taken only where they fit the planned work; the rest was declined.
     pass rate per category. The tutor and ingestion evals add fault-injected trajectory scenarios: tool HTTP 500s,
     malformed tool JSON, a worker crash mid-run and an MCP server outage. The README reports the completion rate.
 - **Declined:**
-  - OAuth 2.1 scoped MCP auth: the `mcp` 1.x pin, and one local user;
+  - OAuth 2.1 scoped MCP auth: the `mcp` 1.x pin, and one local user (reversed on 2026-11-30: see "Phase 6
+    amendments");
   - SKILL.md runbooks;
   - Langfuse: Phoenix stays;
   - Temporal: the Postgres job queue stays.
@@ -659,3 +660,82 @@ This section supersedes the earlier text where they differ. The details are in `
   - `test_heartbeat_stops_after_handler` has weak assertions; `heartbeat_s <= 0` busy-loops.
   - Exports panel: busy state and message are not reset when the roadmap changes.
   - The Whisper route has no tests for the model cache, the semaphore or failure-path cleanup.
+
+## Phase 6 amendments (owner's blueprint follow-up, 2026-11-30)
+The owner asked how the rest of the blueprint (stateless OAuth MCP, the approval UI, Langfuse, a Promptfoo OWASP
+suite) could fit, and accepted this split. The three additions below join Phase 6 next to the evals and polish
+already planned there.
+- **A1, approval records and an Approvals page:**
+  - **Gap:** today an approval decision lives only in the LangGraph checkpoint, which is deleted after curation, so
+    no record survives.
+  - **Table:** a new `approvals` table with these columns:
+    - `id`;
+    - the session and roadmap;
+    - the source (a gateway `ask` tool, a researcher card or a big replan);
+    - the agent and the tool or action;
+    - the redacted payload as JSONB, and the `payload_sha256` of the exact payload shown;
+    - `status`: `pending`, `approved`, `declined` or `expired`;
+    - `created_at`, `decided_at` and `expires_at`;
+    - the outcome (a result summary or the error).
+  - **Writes:** the row is written when the interrupt is raised and updated when it is decided. A resume must match
+    the stored pending row and its hash.
+  - **Expiry:** a pending approval older than 24 h expires. Resuming an expired one is refused, the same way R5
+    abandons a stale interrupt.
+  - **Retention:** rows go with their session or roadmap when it is deleted. Payloads pass through the memory
+    redaction.
+  - **Web UI:** an Approvals page lists pending approvals, each linked to its session, and the history with
+    filters. The tutor's approval card shows the raw payload expanded by default.
+- **A2, the red-team suite runs on Promptfoo:**
+  - **What it replaces:** Promptfoo replaces the custom harness the Phase 3 amendment planned for the OWASP
+    agentic-AI suite. `backend/eval/injection_eval.py` stays as the HF demo's suite.
+  - **Location and pin:** the suite lives in its own Node package under `evals/redteam/`, with a pinned Promptfoo
+    version.
+  - **Target:** the tutor's HTTP turn API on a local stack with a dedicated eval roadmap.
+  - **Categories:** use the OWASP agentic preset (ASI01–ASI10) if the pinned version ships it. Otherwise map plugins
+    to each category by hand.
+  - **Grading:** prefer code checks over an LLM judge:
+    - canary tokens;
+    - links or images to the attacker's domain;
+    - tool calls outside the agent's allow-list, read from the trace;
+    - write tools that run without an approval record.
+    An LLM judge is used only where no code check exists, and it goes through the planned judge calibration.
+  - **Model and cost:** attacks are generated with Haiku, then cached and committed so that runs repeat exactly. A
+    full run stays inside the eval budget.
+  - **CI:** a manual and weekly workflow in `ci.yml` with a model-key secret, never on every push. The README reports
+    a pass rate per category.
+  - **Unchanged:** the fault-injected trajectory scenarios stay as planned.
+- **A3, OAuth 2.1 scoped tokens for the own MCP servers in public mode:**
+  - **Scope of the change:** it applies to `/mcp/<name>/` in public mode. Loopback mode is unchanged.
+  - **What it replaces:** OAuth replaces the `Authorization: Bearer <passcode>` check, so a remote client such as a
+    claude.ai connector connects through a standard OAuth flow.
+  - **Pins:** it stays on the current `mcp` 1.x and `fastmcp` 3.x, using the 2025-11-25 authorization spec and
+    fastmcp's auth modules wherever they fit.
+  - **The API as authorization server:**
+    - authorization metadata (RFC 8414) and protected-resource metadata (RFC 9728);
+    - the authorization code flow with PKCE S256 only;
+    - clients identified by Client ID Metadata Documents;
+    - the login is the passcode, with the existing lockout, followed by a consent screen that lists the requested
+      scopes.
+  - **Tokens:**
+    - access tokens are short-lived and limited to the one MCP server URL they were issued for (RFC 8707);
+    - refresh tokens rotate on every use;
+    - tokens are stored hashed in Postgres, and can be revoked from Settings.
+  - **Scopes:**
+
+    | Scope | Covers |
+    |---|---|
+    | `kb:read` | the knowledge server |
+    | `learner:read` | the learner's read tools |
+    | `learner:write` | `remember`, `set_mastery`, `forget` |
+    | `ingest:write` | `create_roadmap`, `approve_roadmap` |
+
+    A missing scope returns 403 `insufficient_scope` with a `WWW-Authenticate` challenge.
+  - **What it does not cover:** the gateway's `ask` rules apply only to our own agents. An external client approves
+    its own calls, so its scopes are the only control on what it can do.
+- **Still declined or parked:**
+  - **Langfuse:** declined; Phoenix stays. It may come back only as an optional second OTLP exporter switched on
+    by an environment variable.
+  - **Stateless Streamable HTTP (MCP 2026-07-28):** parked. It needs the `mcp` 2.x SDK, which has breaking changes
+    and renames FastMCP. The shared pin (`gradio[mcp]` needs `mcp<2`, and `requirements-platform.txt` includes
+    `requirements.txt`) blocks it until gradio allows `mcp` 2. In this single-instance app, the scaling benefit
+    would not apply anyway.
