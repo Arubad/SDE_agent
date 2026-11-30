@@ -463,22 +463,21 @@ def test_heartbeat_disabled_when_not_positive(engine, rid, ctx, monkeypatch, eve
 def test_heartbeat_stops_after_handler(engine, rid, ctx, monkeypatch):
     _add(engine, rid, n=2)
     reached, calls = _counting_heartbeat(monkeypatch, 1)
-    again = threading.Event()
     state = {}
 
     def ok(c, job):
-        assert reached.wait(5)
+        state["ok_beat"] = reached.wait(5)  # asserted in the test body: run_one swallows handler exceptions
 
     def boom(c, job):
         state["before"] = len(calls)
         deadline = time.monotonic() + 5
         while len(calls) <= state["before"] and time.monotonic() < deadline:
             time.sleep(0.005)  # a live heartbeat on the failure path beats once more
-        again.set()
-        assert len(calls) > state["before"]
+        state["beat"] = len(calls) > state["before"]
         raise PermanentError("x")
 
     assert run_one(ctx, {"t": ok}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True
+    assert state["ok_beat"] is True
     assert _heartbeat_threads() == []
     n = len(calls)
     assert n >= 1
@@ -486,7 +485,7 @@ def test_heartbeat_stops_after_handler(engine, rid, ctx, monkeypatch):
     threading.Event().wait(0.1)
     assert len(calls) == stable  # nothing beats after the first run_one returned
     assert run_one(ctx, {"t": boom}, "w1", roadmap_id=rid, heartbeat_s=0.02) is True  # also on failure
-    assert again.is_set() and _heartbeat_threads() == []
+    assert state["beat"] is True and _heartbeat_threads() == []
     stable = len(calls)
     threading.Event().wait(0.1)
     assert len(calls) == stable >= n
