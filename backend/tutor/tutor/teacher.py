@@ -32,7 +32,8 @@ One turn:
   at most MAX_ALLOWED_URLS).
 - The browser lease is released when the turn ends, however it ends.
 - The answer cache (D12, `answer_cache.py`), with `settings.answer_cache` on: a qa-mode first turn of free text with
-  no URL (`cacheable_turn`) is looked up before the tool loop. A hit streams the cached answer as the usual `reply`
+  no URL (`cacheable_turn`), whose context lists no learner facts (`_facts`, recalled once per turn), is looked up
+  before the tool loop. A hit streams the cached answer as the usual `reply`
   event (its roadmap sources, no web sources, no notice) and returns the usual state update, with no model call
   and no tool call. On a miss, an answer that is `storable` is stored after the loop. A failed lookup or store
   only loses the cache for that turn.
@@ -305,7 +306,8 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     facts = await asyncio.to_thread(_facts, deps.engine, deps.embedder, slug, text)
     turn = context_block(state.get("today"), snapshot, mode, roadmap=slug, facts=facts) + "\n\n" + text
     settings = deps.settings
-    cacheable = settings.answer_cache and answer_cache.cacheable_turn(state, inp, history)
+    # A context listing the learner's facts may tailor the answer: such a turn neither reads nor feeds the cache.
+    cacheable = settings.answer_cache and not facts and answer_cache.cacheable_turn(state, inp, history)
     if cacheable and (hit := await _cache_lookup(deps, slug, mode, text)) is not None:
         writer(reply_event(hit["answer"], roadmap_sources=hit["sources"]))
         return _update(state, history, turn, hit["answer"], [], text, None)

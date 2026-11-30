@@ -14,6 +14,7 @@ from backend.tutor.db import session_scope
 from backend.tutor.ingest import handlers
 from backend.tutor.ingest.embed import HashEmbedder
 from backend.tutor.ingest.fetch import public_resolver
+from backend.tutor.learner import store as learner_store
 from backend.tutor.models import AnswerCache, Roadmap, TutorSession
 from backend.tutor.settings import Settings, load_settings
 from backend.tutor.tests.tutor_helpers import (
@@ -175,6 +176,64 @@ async def test_another_question_misses_under_the_hash_embedder(engine, rt):
 
 
 # --- what is never cached -----------------------------------------------------------------------------------
+
+@pytest.fixture
+def memory(engine):
+    """Personal-memory consent on and no facts; consent and facts restored afterwards."""
+    def reset(consent):
+        with session_scope(engine) as s:
+            s.execute(sql_text("DELETE FROM learner_facts"))
+            s.execute(sql_text("UPDATE learner_settings SET consent_personal = :v WHERE id = 1"), {"v": consent})
+    with session_scope(engine) as s:
+        s.execute(sql_text("INSERT INTO learner_settings (id) VALUES (1) ON CONFLICT DO NOTHING"))
+        before = s.execute(sql_text("SELECT consent_personal FROM learner_settings WHERE id = 1")).scalar()
+    reset(True)
+    yield reset
+    reset(before)
+
+
+async def test_turn_with_recalled_facts_bypasses_the_cache(engine, rt, memory):
+    """A context listing the learner's facts may tailor the answer: no lookup, no store (privacy ruling)."""
+    sid = new_session(engine, mode="qa")
+    learner_store.remember(engine, rt.deps.embedder, "Show examples in Go", "preference", _slug(engine, sid))
+    with fake_llm.script([_route(), *_kb_answer()]):
+        first = await run(rt, sid, {"text": QUESTION})
+    assert _spans(first, "cache_lookup") == [] and _rows(engine, _roadmap_id(engine, sid)) == []
+    other = _next_session(engine, sid)
+    _store(engine, _slug(engine, sid))  # even a cached answer for this exact question is not used
+    sent = len(_teacher_requests())
+    with fake_llm.script(_kb_answer("Tailored again.")):  # the route is memoised from the first session
+        events = await run(rt, other, {"text": QUESTION})
+    assert _spans(events, "cache_lookup") == [] and len(_teacher_requests()) == sent + 2
+    assert _reply(events)["text"].startswith("Tailored again.")
+    assert len(_rows(engine, _roadmap_id(engine, sid))) == 1  # only the row put in by hand
+
+
+async def test_consent_without_facts_caches_as_before(engine, rt, memory):
+    sid = new_session(engine, mode="qa")
+    with fake_llm.script([_route(), *_kb_answer()]):
+        first = await run(rt, sid, {"text": QUESTION})
+    assert len(_rows(engine, _roadmap_id(engine, sid))) == 1
+    other = _next_session(engine, sid)
+    sent = len(_teacher_requests())
+    with fake_llm.script([_route()]):
+        events = await run(rt, other, {"text": QUESTION})
+    assert len(_teacher_requests()) == sent and _reply(events)["text"] == _reply(first)["text"]
+    [hit] = _spans(events, "cache_lookup")
+    assert hit["hit"] is True
+
+
+async def test_facts_are_recalled_once_per_turn(engine, rt, memory, monkeypatch):
+    from backend.tutor.tutor import teacher
+
+    calls = []
+    real = teacher.recall
+    monkeypatch.setattr(teacher, "recall", lambda *a, **k: calls.append(a) or real(*a, **k))
+    sid = new_session(engine, mode="qa")
+    with fake_llm.script([_route(), *_kb_answer()]):
+        await run(rt, sid, {"text": QUESTION})
+    assert len(calls) == 1
+
 
 async def test_tutor_mode_never_cached(engine, rt):
     sid = new_session(engine, mode="tutor")

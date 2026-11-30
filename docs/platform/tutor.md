@@ -335,6 +335,9 @@ A qa-mode question asked again gets the earlier answer without a model call (D12
 **What is looked up.** Only the first turn of a qa-mode session (no earlier messages), when it is free text with no
 URL in it. Tutor-mode turns, later turns of a session, button actions and questions that name a URL are never looked
 up or stored.
+A turn whose context lists the learner's remembered facts (personal memory on and at least one fact recalled) skips
+the cache entirely, so an answer tailored to the learner is never stored and a learner with facts always gets a
+tailored answer.
 
 **What is stored.** The answer the learner saw (links already sanitised) and its roadmap sources, only when the
 teacher's tool loop ended normally, the answer cites the roadmap, it has no web sources and it raised no notice (no
