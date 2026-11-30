@@ -1,7 +1,7 @@
 {
   "eval": "cost",
   "split": "all",
-  "provider": "record",
+  "provider": "replay",
   "n": 18,
   "harness_errors": 0,
   "cost_usd": 0.023253,
@@ -148,6 +148,23 @@
         }
       ],
       "error": null,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": true,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": true
+        }
+      ],
       "cost_usd": 0.005094,
       "config": "on/tutor-lesson",
       "mode": "on"
@@ -172,6 +189,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.00065,
       "config": "on/qa-1",
       "mode": "on"
@@ -196,6 +215,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000619,
       "config": "on/qa-2",
       "mode": "on"
@@ -220,6 +241,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000636,
       "config": "on/qa-3",
       "mode": "on"
@@ -244,6 +267,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000579,
       "config": "on/qa-4",
       "mode": "on"
@@ -268,6 +293,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 7.2e-05,
       "config": "on/qa-5",
       "mode": "on"
@@ -292,6 +319,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000578,
       "config": "on/qa-6",
       "mode": "on"
@@ -316,6 +345,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 7e-05,
       "config": "on/qa-7",
       "mode": "on"
@@ -340,6 +371,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 7e-05,
       "config": "on/qa-8",
       "mode": "on"
@@ -448,6 +481,23 @@
         }
       ],
       "error": null,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": true,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": true
+        }
+      ],
       "cost_usd": 0.006247,
       "config": "off/tutor-lesson",
       "mode": "off"
@@ -472,6 +522,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001063,
       "config": "off/qa-1",
       "mode": "off"
@@ -496,6 +548,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001086,
       "config": "off/qa-2",
       "mode": "off"
@@ -520,6 +574,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.00111,
       "config": "off/qa-3",
       "mode": "off"
@@ -544,6 +600,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001046,
       "config": "off/qa-4",
       "mode": "off"
@@ -568,6 +626,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001074,
       "config": "off/qa-5",
       "mode": "off"
@@ -592,6 +652,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001059,
       "config": "off/qa-6",
       "mode": "off"
@@ -616,6 +678,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001113,
       "config": "off/qa-7",
       "mode": "off"
@@ -640,6 +704,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001087,
       "config": "off/qa-8",
       "mode": "off"

@@ -38,3 +38,10 @@
 | off/qa-6 | 1 | 0.0011 | 0 |  |
 | off/qa-7 | 1 | 0.0011 | 0 |  |
 | off/qa-8 | 1 | 0.0011 | 0 |  |
+
+Script notes:
+
+- `on/tutor-lesson`: scripted `skip` did not run (no card was pending)
+- `on/tutor-lesson`: the approval card after `I would like to learn about Cache-Control today.` was auto-answered {"approved": false} and counted as a turn
+- `off/tutor-lesson`: scripted `skip` did not run (no card was pending)
+- `off/tutor-lesson`: the approval card after `I would like to learn about Cache-Control today.` was auto-answered {"approved": false} and counted as a turn

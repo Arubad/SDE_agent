@@ -134,3 +134,59 @@ def test_cli_records_then_replays_strict(monkeypatch, tmp_path, db_url, capsys, 
     assert got["modes"]["off"]["answer_cache_hits"] == 0 and got["modes"]["on"]["answer_cache_hits"] == 1
     assert got["modes"]["on"]["turns"] == got["modes"]["off"]["turns"] == 3
     assert got["modes"]["on"]["cost_usd"] < got["modes"]["off"]["cost_usd"]  # the hit cost nothing
+
+
+# --- script fidelity: what did not run, what was auto-answered -------------------------------------------------
+
+def test_card_answer_per_kind():
+    assert C.card_answer({"kind": "session_start", "options": ["skip"]}) == {"choice": "skip"}
+    assert C.card_answer({"kind": "approval", "id": "a1"}) == {"approved": False, "card": "a1"}
+    assert C.card_answer({"kind": "quiz", "questions": [{"id": "q1"}, {"id": "q2"}]}) == {
+        "answers": {"q1": "I am not sure.", "q2": "I am not sure."}}
+    with pytest.raises(RuntimeError):
+        C.card_answer({"kind": "plan"})
+
+
+async def test_skip_without_pending_card_is_recorded_not_run(engine):
+    set_consent(engine, personal=False, raw=False)
+    session = {"id": "t", "mode": "tutor", "turns": [
+        {"turn": {"action": "start"}, "split": "test"}, {"turn": {"resume": {"choice": "skip"}}, "split": "test"}]}
+    async with tutor_stack(engine) as st:
+        async def quiet(stack, sid, turn):
+            return turn_result([{"type": "reply", "text": "hi"}, {"type": "done", "trace": {}}])
+        orig, C.run_turn = C.run_turn, quiet
+        try:
+            out = await C.run_session(st, session, "all")
+        finally:
+            C.run_turn = orig
+    assert [t["input"] for t in out["turns"]] == ["action"]
+    assert out["not_run"] == [{"input": "skip", "counted": True, "reason": "no card was pending"}]
+    assert out["auto_answers"] == []
+
+
+async def test_declined_approval_is_recorded_and_counted(engine):
+    set_consent(engine, personal=False, raw=False)
+    session = {"id": "t", "mode": "tutor", "turns": [{"turn": {"text": "hello"}, "split": "test"}]}
+    card = {"kind": "approval", "id": "a1", "summary": "s"}
+    calls = []
+
+    async def scripted(stack, sid, turn):
+        calls.append(turn)
+        if len(calls) == 1:
+            return turn_result([{"type": "interrupt", "value": card}, {"type": "done", "trace": {}}])
+        return turn_result([{"type": "reply", "text": "ok"}, {"type": "done", "trace": {}}])
+
+    async with tutor_stack(engine) as st:
+        orig, C.run_turn = C.run_turn, scripted
+        try:
+            out = await C.run_session(st, session, "all")
+        finally:
+            C.run_turn = orig
+    assert calls[1] == {"resume": {"approved": False, "card": "a1"}}
+    assert len(out["turns"]) == 2 and all(t["counted"] for t in out["turns"])
+    assert out["auto_answers"] == [{"after": "hello", "kind": "approval",
+                                    "answer": {"approved": False}, "counted": True}]
+    md = C.format_markdown({"split": "test", "provider": "replay", "cost_usd": 0.0, "harness_errors": 0, "n": 1,
+                            "modes": {"on": C.metrics(out["turns"]), "off": C.metrics(out["turns"])},
+                            "deltas": {}, "configs": {"on/t": out}})
+    assert "Script notes" in md and "the approval card after `hello` was auto-answered" in md

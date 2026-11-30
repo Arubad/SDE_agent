@@ -148,6 +148,23 @@
         }
       ],
       "error": null,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": false,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": false
+        }
+      ],
       "cost_usd": 0.005094,
       "config": "on/tutor-lesson",
       "mode": "on"
@@ -256,6 +273,23 @@
         }
       ],
       "error": null,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": false,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": false
+        }
+      ],
       "cost_usd": 0.006247,
       "config": "off/tutor-lesson",
       "mode": "off"

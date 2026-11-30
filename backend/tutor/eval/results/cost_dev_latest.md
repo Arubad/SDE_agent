@@ -22,3 +22,10 @@
 |---|---|---|---|---|
 | on/tutor-lesson | 2 | 0.0051 | 0 |  |
 | off/tutor-lesson | 2 | 0.0062 | 0 |  |
+
+Script notes:
+
+- `on/tutor-lesson`: scripted `skip` did not run (no card was pending)
+- `on/tutor-lesson`: the approval card after `I would like to learn about Cache-Control today.` was auto-answered {"approved": false} and counted as a turn
+- `off/tutor-lesson`: scripted `skip` did not run (no card was pending)
+- `off/tutor-lesson`: the approval card after `I would like to learn about Cache-Control today.` was auto-answered {"approved": false} and counted as a turn

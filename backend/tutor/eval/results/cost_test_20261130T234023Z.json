@@ -1,43 +1,43 @@
 {
   "eval": "cost",
-  "split": "all",
+  "split": "test",
   "provider": "replay",
   "n": 18,
   "harness_errors": 0,
-  "cost_usd": 0.023253,
+  "cost_usd": 0.020274,
   "modes": {
     "on": {
-      "turns": 15,
-      "completed": 15,
+      "turns": 13,
+      "completed": 13,
       "answer_cache_hits": 3,
-      "cost_usd": 0.008368,
-      "cost_per_completed_turn_usd": 0.0005578666666666667,
-      "prompt_cache_hit_rate": 0.6132325141776938,
-      "input_tokens": 110,
-      "output_tokens": 7341,
-      "cache_read_tokens": 51904,
-      "cache_write_tokens": 32626
+      "cost_usd": 0.00701,
+      "cost_per_completed_turn_usd": 0.0005392307692307692,
+      "prompt_cache_hit_rate": 0.6402746834372092,
+      "input_tokens": 96,
+      "output_tokens": 6559,
+      "cache_read_tokens": 45407,
+      "cache_write_tokens": 25415
     },
     "off": {
-      "turns": 15,
-      "completed": 15,
+      "turns": 13,
+      "completed": 13,
       "answer_cache_hits": 0,
-      "cost_usd": 0.014885,
-      "cost_per_completed_turn_usd": 0.0009923333333333333,
+      "cost_usd": 0.013264,
+      "cost_per_completed_turn_usd": 0.0010203076923076923,
       "prompt_cache_hit_rate": 0.0,
-      "input_tokens": 103651,
-      "output_tokens": 9042,
+      "input_tokens": 90622,
+      "output_tokens": 8406,
       "cache_read_tokens": 0,
       "cache_write_tokens": 0
     }
   },
   "deltas": {
-    "cost_usd": -43.78233120591199,
-    "cost_per_completed_turn_usd": -43.78233120591199,
+    "cost_usd": -47.150180940892646,
+    "cost_per_completed_turn_usd": -47.15018094089265,
     "prompt_cache_hit_rate": null,
     "answer_cache_hits": null,
-    "input_tokens": -99.89387463700302,
-    "output_tokens": -18.8122096881221,
+    "input_tokens": -99.89406545871863,
+    "output_tokens": -21.972400666190815,
     "cache_read_tokens": null,
     "cache_write_tokens": null,
     "turns": 0.0,
@@ -117,38 +117,27 @@
           "cache_read_tokens": 5770,
           "cache_write_tokens": 6020,
           "llm_calls": 3
-        },
-        {
-          "input": "How is that different from no-store?",
-          "counted": true,
-          "error": null,
-          "completed": true,
-          "answer_cache_lookup": false,
-          "answer_cache_hit": false,
-          "cost_usd": 0.001139,
-          "input_tokens": 10,
-          "output_tokens": 771,
-          "cache_read_tokens": 6497,
-          "cache_write_tokens": 5504,
-          "llm_calls": 3
-        },
-        {
-          "input": "Thanks, can you sum up the key points?",
-          "counted": true,
-          "error": null,
-          "completed": true,
-          "answer_cache_lookup": false,
-          "answer_cache_hit": false,
-          "cost_usd": 0.000219,
-          "input_tokens": 4,
-          "output_tokens": 11,
-          "cache_read_tokens": 0,
-          "cache_write_tokens": 1707,
-          "llm_calls": 1
         }
       ],
       "error": null,
-      "cost_usd": 0.005094,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": true,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": true
+        }
+      ],
+      "cost_usd": 0.003736,
       "config": "on/tutor-lesson",
       "mode": "on"
     },
@@ -172,6 +161,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.00065,
       "config": "on/qa-1",
       "mode": "on"
@@ -196,6 +187,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000619,
       "config": "on/qa-2",
       "mode": "on"
@@ -220,6 +213,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000636,
       "config": "on/qa-3",
       "mode": "on"
@@ -244,6 +239,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000579,
       "config": "on/qa-4",
       "mode": "on"
@@ -268,6 +265,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 7.2e-05,
       "config": "on/qa-5",
       "mode": "on"
@@ -292,6 +291,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.000578,
       "config": "on/qa-6",
       "mode": "on"
@@ -316,6 +317,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 7e-05,
       "config": "on/qa-7",
       "mode": "on"
@@ -340,6 +343,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 7e-05,
       "config": "on/qa-8",
       "mode": "on"
@@ -417,38 +422,27 @@
           "cache_read_tokens": 0,
           "cache_write_tokens": 0,
           "llm_calls": 3
-        },
-        {
-          "input": "How is that different from no-store?",
-          "counted": true,
-          "error": null,
-          "completed": true,
-          "answer_cache_lookup": false,
-          "answer_cache_hit": false,
-          "cost_usd": 0.001456,
-          "input_tokens": 11436,
-          "output_tokens": 625,
-          "cache_read_tokens": 0,
-          "cache_write_tokens": 0,
-          "llm_calls": 3
-        },
-        {
-          "input": "Thanks, can you sum up the key points?",
-          "counted": true,
-          "error": null,
-          "completed": true,
-          "answer_cache_lookup": false,
-          "answer_cache_hit": false,
-          "cost_usd": 0.000165,
-          "input_tokens": 1593,
-          "output_tokens": 11,
-          "cache_read_tokens": 0,
-          "cache_write_tokens": 0,
-          "llm_calls": 1
         }
       ],
       "error": null,
-      "cost_usd": 0.006247,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": true,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": true
+        }
+      ],
+      "cost_usd": 0.004626,
       "config": "off/tutor-lesson",
       "mode": "off"
     },
@@ -472,6 +466,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001063,
       "config": "off/qa-1",
       "mode": "off"
@@ -496,6 +492,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001086,
       "config": "off/qa-2",
       "mode": "off"
@@ -520,6 +518,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.00111,
       "config": "off/qa-3",
       "mode": "off"
@@ -544,6 +544,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001046,
       "config": "off/qa-4",
       "mode": "off"
@@ -568,6 +570,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001074,
       "config": "off/qa-5",
       "mode": "off"
@@ -592,6 +596,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001059,
       "config": "off/qa-6",
       "mode": "off"
@@ -616,6 +622,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001113,
       "config": "off/qa-7",
       "mode": "off"
@@ -640,6 +648,8 @@
         }
       ],
       "error": null,
+      "not_run": [],
+      "auto_answers": [],
       "cost_usd": 0.001087,
       "config": "off/qa-8",
       "mode": "off"

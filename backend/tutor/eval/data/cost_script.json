@@ -1,4 +1,5 @@
 {
+  "description": "Nine fixed sessions. Tutor session: start, skip, five texts (last two dev). The skip item answers a session-start card and runs only when one is pending (the recorded run raised none, so it did not run); a card raised by a text turn is answered by a fixed rule and counted as an extra turn (the first text raised an approval card, declined). Eight qa sessions, three exact repeats.",
   "sessions": [
     {
       "id": "tutor-lesson",

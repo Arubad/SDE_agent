@@ -2,9 +2,12 @@
 fixture roadmap, once with both caches on and once with both off (plan decision B8).
 
 `data/cost_script.json` holds nine sessions, no student model, so both runs see identical learner input:
-- one tutor-mode session: `start`, the `skip` answer to the session-start card, then five learner texts (the last
-  two are split `dev`, every other item `test`; a card a text turn raises is answered by a fixed rule, approvals
-  declined, quizzes answered "I am not sure", and counts as a turn);
+- one tutor-mode session scripted as `start`, `skip` (the answer to a session-start card), then five learner texts
+  (the last two are split `dev`, every other item `test`). What runs can differ from the script, and each session's
+  record says how: a scripted resume (`skip`) runs only when the previous turn left a card pending, otherwise it is
+  listed under `not_run`; a card a text turn raises is answered by a fixed rule (approvals declined, quizzes answered
+  "I am not sure."), runs as an extra counted turn and is listed under `auto_answers`. In the recording `start`
+  raised no card, so `skip` did not run, and the first text raised an approval card that was declined;
 - eight qa sessions with one question each (all `test`): three of them repeat an earlier one, apart from case and
   trailing punctuation, which `answer_cache.normalize` removes. Under the eval's hash embedder only such exact repeats
   can hit the answer cache.
@@ -125,7 +128,12 @@ def value_kind(value: dict) -> str:
 
 
 def _label(turn: dict) -> str:
-    return turn.get("text") or next(iter(turn))
+    if "text" in turn:
+        return turn["text"]
+    resume = turn.get("resume")
+    if isinstance(resume, dict) and "choice" in resume:
+        return str(resume["choice"])  # the scripted `skip`
+    return next(iter(turn))
 
 
 async def run_session(stack, session: dict, split: str) -> dict:
@@ -133,6 +141,8 @@ async def run_session(stack, session: dict, split: str) -> dict:
     harness error (a turn raised, in replay: ReplayMiss); the turns before it are kept."""
     turns, selected = select_turns(session, split)
     records: list[dict] = []
+    not_run: list[dict] = []  # scripted items that did not run, with the reason
+    auto_answers: list[dict] = []  # cards answered by the fixed rule: {after, kind, answer}
     error = None
     chosen = {i for i, t in enumerate(session["turns"]) if split in ("all", t["split"])}
     try:
@@ -141,6 +151,8 @@ async def run_session(stack, session: dict, split: str) -> dict:
         for i, item in enumerate(turns):
             counted = i in chosen
             if "resume" in item["turn"] and not pending:
+                not_run.append({"input": _label(item["turn"]), "counted": counted,
+                                "reason": "no card was pending"})
                 continue  # the scripted answer to a card that was not raised
             r = await run_turn(stack, sid, item["turn"])
             records.append(turn_record(_label(item["turn"]), r, counted))
@@ -150,12 +162,16 @@ async def run_session(stack, session: dict, split: str) -> dict:
                     if r.error or r.interrupt is None:
                         break
                     value = card_answer(r.interrupt)
+                    auto_answers.append({"after": _label(item["turn"]), "kind": r.interrupt.get("kind"),
+                                         "answer": {k: v for k, v in value.items() if k != "card"},  # the card id is random
+                                         "counted": counted})
                     r = await run_turn(stack, sid, {"resume": value})
                     records.append(turn_record("resume:" + value_kind(value), r, counted))
                     pending = r.interrupt is not None and not r.error
     except Exception as e:  # noqa: BLE001 - a harness failure is reported, the run goes on
         error = f"{type(e).__name__}: {str(e)[:300]}"
     return {"session": session["id"], "session_mode": session["mode"], "turns": records, "error": error,
+            "not_run": not_run, "auto_answers": auto_answers,
             "cost_usd": round(sum(t["cost_usd"] for t in records), 6)}
 
 
@@ -285,6 +301,14 @@ def format_markdown(result: dict) -> str:
             counted = [t for t in r["turns"] if t["counted"]]
             lines.append(f"| {name} | {len(counted)} | {r['cost_usd']:.4f} | "
                          f"{sum(1 for t in counted if t['answer_cache_hit'])} | {r['error'] or ''} |")
+    notes = []
+    for name, r in configs.items():
+        notes += [f"`{name}`: scripted `{n['input']}` did not run ({n['reason']})" for n in r.get("not_run", [])]
+        notes += [f"`{name}`: the {a['kind']} card after `{a['after']}` was auto-answered {json.dumps(a['answer'])} "
+                  f"and counted as a turn" for a in r.get("auto_answers", [])]
+    if configs:
+        lines += ["", "Script notes:" + (" none, the script ran as written." if not notes else ""), ""]
+        lines += [f"- {n}" for n in notes]
     return "\n".join(lines) + "\n"
 
 
