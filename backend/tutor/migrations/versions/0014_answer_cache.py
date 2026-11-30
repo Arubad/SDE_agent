@@ -1,7 +1,8 @@
 """answer_cache: qa-mode answers kept for repeat questions (D12, plan decision B2)
 
 A dimensionless `vector` column plus the embedder's name, like `learner_facts`; lookups are scoped by roadmap, mode
-and embedder. Rows go with their roadmap.
+and embedder. No question text is kept (D3): only `question_digest`, the sha256 hex of the normalized, redacted
+question. Rows go with their roadmap.
 
 Revision ID: 0014
 Revises: 0013
@@ -24,7 +25,7 @@ def upgrade() -> None:
         sa.Column("roadmap_id", postgresql.UUID(as_uuid=True),
                   sa.ForeignKey("roadmaps.id", ondelete="CASCADE"), nullable=False),
         sa.Column("mode", sa.Text(), nullable=False),
-        sa.Column("question", sa.Text(), nullable=False),
+        sa.Column("question_digest", sa.Text(), nullable=False),
         sa.Column("embedding", Vector(), nullable=False),
         sa.Column("embedder", sa.Text(), nullable=False),
         sa.Column("answer", sa.Text(), nullable=False),

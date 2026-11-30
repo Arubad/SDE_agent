@@ -2,6 +2,8 @@
 fake gateway and the fake model."""
 import asyncio
 import dataclasses
+import hashlib
+import json
 import logging
 import uuid
 
@@ -162,7 +164,7 @@ async def test_normalized_question_hits(engine, rt):
 
 
 async def test_another_question_misses_under_the_hash_embedder(engine, rt):
-    """The hash embedder is a bag of words: a hit also needs the same normalized question."""
+    """The hash embedder is a bag of words: a hit also needs the same question digest."""
     sid = new_session(engine, mode="qa")
     with fake_llm.script([_route(), *_kb_answer()]):
         await run(rt, sid, {"text": QUESTION})
@@ -254,7 +256,7 @@ async def test_second_turn_never_cached(engine, rt):
     assert _reply(events)["text"].startswith("Again, from the model.")
     with fake_llm.script([_route(), *_kb_answer("Eviction.")]):
         await run(rt, sid, {"text": "What is eviction?"})
-    assert [r.question for r in _rows(engine, _roadmap_id(engine, sid))] == [QUESTION]
+    assert [r.question_digest for r in _rows(engine, _roadmap_id(engine, sid))] == [answer_cache.digest(QUESTION)]
 
 
 async def test_action_turn_never_cached(engine, rt):
@@ -354,15 +356,23 @@ def _store(engine, slug, question=QUESTION, answer=ANSWER, mode="qa"):
                        sources=[PASSAGE])
 
 
-def test_question_stored_redacted(engine):
+def test_row_holds_no_question_plaintext(engine):
+    """D3: no learner text outside the raw-message consent. A row keeps only the question's digest and vector."""
     sid = new_session(engine, mode="qa")
     slug = _slug(engine, sid)
-    _store(engine, slug, question="I am jane.doe@example.com. What is a Pod?")
-    [row] = _rows(engine, _roadmap_id(engine, sid))
-    assert "jane.doe@example.com" not in row.question and "[email]" in row.question
-    assert row.sources == [PASSAGE]
+    question = "I am jane.doe@example.com. How do sidecars share volumes?"
+    _store(engine, slug, question=question)
+    assert not hasattr(AnswerCache, "question")
+    with session_scope(engine) as s:
+        [row] = s.execute(sql_text("SELECT * FROM answer_cache WHERE roadmap_id = :id"),
+                          {"id": _roadmap_id(engine, sid)}).mappings().all()
+    stored = " ".join(json.dumps(v, default=str) for k, v in row.items() if k != "embedding").lower()
+    for word in ("jane", "example.com", "[email]", "sidecars", "share", "volumes"):
+        assert word not in stored, word
+    assert row["question_digest"] == answer_cache.digest(question)
+    assert row["question_digest"] == hashlib.sha256(b"i am [email]. how do sidecars share volumes").hexdigest()
     hit = answer_cache.lookup(engine, HashEmbedder(), roadmap=slug, mode="qa",
-                              question="i am jane.doe@example.com. what is a pod")
+                              question="i am jane.doe@example.com. how do sidecars share volumes")
     assert hit is not None and hit["answer"] == ANSWER and hit["sources"] == [PASSAGE]
 
 
@@ -425,13 +435,14 @@ def test_expire_after_ttl(engine):
     _store(engine, _slug(engine, sid), question="What is eviction?")
     with session_scope(engine) as s:
         s.execute(sql_text("UPDATE answer_cache SET created_at = now() - interval '8 days' "
-                           "WHERE roadmap_id = :id AND question = :q"), {"id": rid, "q": QUESTION})
+                           "WHERE roadmap_id = :id AND question_digest = :d"),
+                  {"id": rid, "d": answer_cache.digest(QUESTION)})
         before = s.scalar(select(func.count()).select_from(AnswerCache))
     look = lambda **kw: answer_cache.lookup(engine, HashEmbedder(), roadmap=_slug(engine, sid), mode="qa",  # noqa: E731
                                             question=QUESTION, **kw)
     assert look() is not None and look(ttl_days=7) is None  # past the TTL a row is ignored before it is deleted
     assert answer_cache.expire(engine, 7) >= 1
-    assert [r.question for r in _rows(engine, rid)] == ["What is eviction?"]
+    assert [r.question_digest for r in _rows(engine, rid)] == [answer_cache.digest("What is eviction?")]
     with session_scope(engine) as s:
         assert s.scalar(select(func.count()).select_from(AnswerCache)) < before
 

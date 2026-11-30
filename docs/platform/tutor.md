@@ -341,9 +341,10 @@ tailored answer.
 
 **What is stored.** The answer the learner saw (links already sanitised) and its roadmap sources, only when the
 teacher's tool loop ended normally, the answer cites the roadmap, it has no web sources and it raised no notice (no
-step limit, no cut-off, no contradiction). The question is stored redacted (`backend/core/redact.py`, the same
-redaction as learner facts), with the embedding of its normalized form: lower-cased, surrounding spaces and trailing
-`?`, `!` and `.` removed.
+step limit, no cut-off, no contradiction). The question itself is never stored (D3: learner messages are kept only
+under the raw-message consent). A row holds `question_digest`, the sha256 of the question's redacted
+(`backend/core/redact.py`) and normalized form (lower-cased, surrounding spaces and trailing `?`, `!` and `.`
+removed), and the embedding of that form.
 
 **A hit.** A row of the same roadmap, mode and embedder with cosine similarity of at least 0.95
 (`SIMILARITY`). The reply is the usual `reply` event (cached text and roadmap sources, no web sources, no notice), the
@@ -352,13 +353,14 @@ turn and answer are appended to the session as for a model reply, and no model o
 and only loses the cache for that turn.
 
 **With the hash embedder (`EMBEDDER=hash`), only exact repeats hit.** Its vectors are hashed bags of words with no
-meaning: a reworded question misses, and a hit also needs the same normalized question, so reordered words or a
+meaning: a reworded question misses, and a hit also needs the same question digest, so reordered words or a
 near-identical sentence miss too. With `bge`, a paraphrase close enough to reach 0.95 hits.
 
 **Lifetime.** A row lives `ANSWER_CACHE_TTL_DAYS` (default 7): older rows are ignored by the lookup and deleted by
 the retention step `expire-answer-cache`. When a roadmap's ingestion settles (re-ingested, or a proposal approved
 and ingested), its rows are deleted, since the index the answers came from may have changed. Deleting a roadmap
-deletes its rows.
+deletes its rows. Revoking personal memory (the purge of remembered facts) or the raw-message consent deletes every
+cached answer, in the same transaction as the consent change, since an answer may restate its question.
 
 **Settings.** `ANSWER_CACHE` (default `true`; `false` turns off lookups and stores) and `ANSWER_CACHE_TTL_DAYS`
 (default 7, at least 1). The evals run with the cache off unless an eval turns it on (the cost eval).

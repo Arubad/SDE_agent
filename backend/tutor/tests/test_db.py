@@ -395,7 +395,7 @@ def test_migration_0014_round_trip(fresh_db_url):
         migrate(fresh_db_url)
         insp = inspect(eng)
         assert {c["name"] for c in insp.get_columns("answer_cache")} == {
-            "id", "roadmap_id", "mode", "question", "embedding", "embedder", "answer", "sources", "created_at"}
+            "id", "roadmap_id", "mode", "question_digest", "embedding", "embedder", "answer", "sources", "created_at"}
         assert {i["name"]: i["column_names"] for i in insp.get_indexes("answer_cache")} == {
             "ix_answer_cache_scope": ["roadmap_id", "mode", "embedder"]}
         fks = {fk["referred_table"]: fk["options"].get("ondelete") for fk in insp.get_foreign_keys("answer_cache")}

@@ -388,9 +388,10 @@ class LlmMemo(Base):
 
 
 class AnswerCache(Base):
-    """A qa-mode answer kept for repeat questions (D12, `tutor/answer_cache.py`). `question` is redacted;
-    `embedding` (no fixed dimension) is of its normalized form, made by `embedder`; lookups compare only rows of the
-    same roadmap, mode and embedder. `sources` are the answer's roadmap sources, as the reply event carries them."""
+    """A qa-mode answer kept for repeat questions (D12, `tutor/answer_cache.py`). The question itself is not kept
+    (D3): `question_digest` is the sha256 hex of its normalized, redacted form and `embedding` (no fixed dimension)
+    that form's vector, made by `embedder`; lookups compare only rows of the same roadmap, mode and embedder.
+    `sources` are the answer's roadmap sources, as the reply event carries them."""
 
     __tablename__ = "answer_cache"
     __table_args__ = (Index("ix_answer_cache_scope", "roadmap_id", "mode", "embedder"),)
@@ -398,7 +399,7 @@ class AnswerCache(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     roadmap_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _roadmap_fk(), nullable=False)
     mode: Mapped[str] = mapped_column(Text, nullable=False)
-    question: Mapped[str] = mapped_column(Text, nullable=False)
+    question_digest: Mapped[str] = mapped_column(Text, nullable=False)
     embedding = mapped_column(Vector(), nullable=False)
     embedder: Mapped[str] = mapped_column(Text, nullable=False)
     answer: Mapped[str] = mapped_column(Text, nullable=False)

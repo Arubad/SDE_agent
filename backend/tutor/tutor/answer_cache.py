@@ -5,24 +5,28 @@
   roadmap, has no web sources and raised no notice (a step limit, a cut-off, a contradiction).
 - Matching: `lookup` and `store` embed `normalize(question)` (after `redact`). A hit needs cosine similarity of at
   least SIMILARITY with a row of the same roadmap, mode and embedder. Under an embedder in EXACT_ONLY (the hash
-  embedder: a bag of hashed words with no meaning) a hit also needs the same normalized question, so there only an
+  embedder: a bag of hashed words with no meaning) a hit also needs the same question digest, so there only an
   exact repeat (case, surrounding spaces and trailing `?!.` aside) hits.
-- The question is stored redacted (`backend.core.redact.redact`, as learner facts are); the answer is the
+- No question text is stored (D3: learner messages live only under the raw-message consent). A row keeps
+  `question_digest`, the sha256 hex of `normalize(redact(question))`, and that form's embedding; the answer is the
   sanitised reply text the learner saw, `sources` its roadmap sources.
 - Lifetime: `expire` (the retention step `expire-answer-cache`) removes rows older than `answer_cache_ttl_days`;
-  `invalidate` removes a roadmap's rows when its ingestion settles (`ingest/handlers.settled_hook`); rows go with
-  their roadmap by cascade.
+  `invalidate` removes a roadmap's rows when its ingestion settles (`ingest/handlers.settled_hook`); `purge_in`
+  removes every row when the learner revokes personal-memory (purging facts) or raw-message consent
+  (`memory_api.put_settings`), since an answer may restate its question; rows go with their roadmap by cascade.
 
 Every function is sync and opens its own `session_scope`; a caller on an event loop runs it in a thread.
 """
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import case, delete, select
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from backend.core.redact import redact
 from backend.core.trace import current_trace
@@ -50,12 +54,17 @@ def _distance(vec: list[float], name: str):
     return case((AnswerCache.embedder == name, AnswerCache.embedding.cosine_distance(vec)), else_=None)
 
 
+def digest(question: str) -> str:
+    """The sha256 hex of the normalized, redacted question: what a row keeps instead of the question."""
+    return hashlib.sha256(normalize(redact(question)).encode("utf-8")).hexdigest()
+
+
 def _key(embedder: Embedder, question: str) -> tuple[str, list[float] | None]:
-    """The normalized redacted question and its embedding; None for a question with no words (an all-zero vector
-    has no direction, so its cosine distance is undefined)."""
+    """The question's digest and the embedding of its normalized redacted form; None for a question with no words
+    (an all-zero vector has no direction, so its cosine distance is undefined)."""
     key = normalize(redact(question))
     vec = embedder.embed([key])[0] if key else None
-    return key, vec if vec is not None and any(vec) else None
+    return digest(question), vec if vec is not None and any(vec) else None
 
 
 def lookup(engine: Engine, embedder: Embedder, *, roadmap: str, mode: str, question: str,
@@ -86,7 +95,7 @@ def lookup(engine: Engine, embedder: Embedder, *, roadmap: str, mode: str, quest
                 similarity = 1 - d
                 if similarity < SIMILARITY:
                     break
-                if exact and normalize(row.question) != key:
+                if exact and row.question_digest != key:
                     continue
                 span.set(hit=True, similarity=round(similarity, 4))
                 return {"answer": row.answer, "sources": list(row.sources or []), "similarity": similarity}
@@ -95,8 +104,8 @@ def lookup(engine: Engine, embedder: Embedder, *, roadmap: str, mode: str, quest
 
 def store(engine: Engine, embedder: Embedder, *, roadmap: str, mode: str, question: str, answer: str,
           sources: list) -> None:
-    """Keep `answer` for `question` (stored redacted). A question with no words, or an unknown roadmap, is not
-    stored."""
+    """Keep `answer` for `question` (only its digest and embedding are stored). A question with no words, or an
+    unknown roadmap, is not stored."""
     key, vec = _key(embedder, question)
     if vec is None:
         return
@@ -104,7 +113,7 @@ def store(engine: Engine, embedder: Embedder, *, roadmap: str, mode: str, questi
         rm = get_roadmap_by_slug(s, roadmap)
         if rm is None:
             return
-        s.add(AnswerCache(id=uuid.uuid4(), roadmap_id=rm.id, mode=mode, question=redact(question), embedding=vec,
+        s.add(AnswerCache(id=uuid.uuid4(), roadmap_id=rm.id, mode=mode, question_digest=key, embedding=vec,
                           embedder=embedder_name(embedder), answer=answer, sources=list(sources)))
 
 
@@ -123,6 +132,11 @@ def invalidate(engine: Engine, roadmap_id) -> int:
     """Delete a roadmap's cached answers (its ingestion settled: the index may have changed). Returns how many."""
     with session_scope(engine) as s:
         return s.execute(delete(AnswerCache).where(AnswerCache.roadmap_id == roadmap_id)).rowcount
+
+
+def purge_in(s: Session) -> int:
+    """Delete every cached answer inside the caller's transaction (a consent revoke). Returns how many."""
+    return s.execute(delete(AnswerCache)).rowcount
 
 
 def expire(engine: Engine, ttl_days: int) -> int:

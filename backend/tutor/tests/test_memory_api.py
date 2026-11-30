@@ -349,6 +349,63 @@ def test_thread_delete_failure_leaves_consent_on_and_retry_completes(lenient_cli
         assert s.query(TutorSession).filter(TutorSession.raw_kept.is_(True)).count() == 0
 
 
+def _cache_rows(engine) -> int:
+    with session_scope(engine) as s:
+        return s.execute(text("SELECT count(*) FROM answer_cache")).scalar()
+
+
+def _cache_answer(engine, slug="rm"):
+    from backend.tutor.tutor import answer_cache
+
+    answer_cache.store(engine, EMBEDDER, roadmap=slug, mode="qa", question="What is a cache?",
+                       answer="A cache is a fast copy.", sources=[{"url": "https://x.example"}])
+
+
+def test_revoking_personal_consent_empties_the_answer_cache(client, engine):
+    _consent(engine, True, None)
+    _roadmap(engine)
+    _cache_answer(engine)
+    assert _cache_rows(engine) == 1
+    assert client.put("/api/learner/settings", json={"consent_personal": False}).status_code == 409
+    assert _cache_rows(engine) == 1  # nothing changed without the confirmation
+    r = client.put("/api/learner/settings", json={"consent_personal": False, "confirm_purge": True})
+    assert r.status_code == 200 and _cache_rows(engine) == 0
+
+
+def test_revoking_raw_messages_empties_the_answer_cache(client, engine):
+    _consent(engine, None, True)
+    _roadmap(engine)
+    _cache_answer(engine)
+    r = client.put("/api/learner/settings", json={"consent_raw_messages": False})
+    assert r.status_code == 200 and _cache_rows(engine) == 0
+
+
+def test_other_settings_changes_keep_the_answer_cache(client, engine):
+    _consent(engine, True, False)
+    _roadmap(engine)
+    _cache_answer(engine)
+    for body in ({"retention_days": 30}, {"consent_raw_messages": True}, {"consent_personal": True}):
+        assert client.put("/api/learner/settings", json=body).status_code == 200
+    assert _cache_rows(engine) == 1
+
+
+def test_cache_purge_failure_leaves_consent_unchanged(lenient_client, engine, monkeypatch):
+    from backend.tutor.tutor import answer_cache
+
+    _consent(engine, None, True)
+    _roadmap(engine)
+    _cache_answer(engine)
+
+    def boom(s):
+        raise OSError("boom")
+
+    monkeypatch.setattr(answer_cache, "purge_in", boom)
+    r = lenient_client.put("/api/learner/settings", json={"consent_raw_messages": False})
+    assert r.status_code == 500
+    assert lenient_client.get("/api/learner/settings").json()["consent_raw_messages"] is True
+    assert _cache_rows(engine) == 1
+
+
 def test_purge_failure_leaves_settings_unchanged(lenient_client, engine, monkeypatch):
     _consent(engine, True)
     _fact(engine, "likes diagrams")

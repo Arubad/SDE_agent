@@ -25,7 +25,7 @@ from backend.tutor.exports import notes
 from backend.tutor.learner import store
 from backend.tutor.models import LearnerFact, LearnerSettings, Roadmap, SkillProgress, StudyPlan, TutorSession
 from backend.tutor.repo import get_roadmap_by_slug
-from backend.tutor.tutor import checkpoint, planner, retention
+from backend.tutor.tutor import answer_cache, checkpoint, planner, retention
 from backend.tutor.tutor.sessions import parse_id
 
 UNAVAILABLE = "Database unavailable"
@@ -91,11 +91,15 @@ def _fact_count(engine: Engine) -> int:
         return s.scalar(select(func.count()).select_from(LearnerFact))
 
 
-def _save_settings(engine: Engine, changes: dict, purge: bool) -> dict:
-    """The settings change and, when asked, the facts purge, in one transaction: both happen or neither."""
+def _save_settings(engine: Engine, changes: dict, purge: bool, drop_raw: bool = False) -> dict:
+    """The settings change and, when asked, the facts purge, in one transaction: both happen or neither. Revoking
+    personal memory (`purge`) or raw messages (`drop_raw`) also empties the answer cache: a cached answer may
+    restate the learner's question (D3, D12)."""
     with session_scope(engine) as s:
         if purge:
             store.purge_facts_in(s)
+        if purge or drop_raw:
+            answer_cache.purge_in(s)
         row = s.get(LearnerSettings, 1)
         if row is None:
             row = LearnerSettings(id=1, retention_days=DEFAULT_RETENTION_DAYS)
@@ -141,7 +145,7 @@ async def put_settings(request: Request):
         for sid in await asyncio.to_thread(_kept_sessions, engine):
             await checkpoint.delete_thread(saver, str(sid))
             await asyncio.to_thread(retention._unkeep, engine, sid)
-    return await asyncio.to_thread(_save_settings, engine, changes, purge)
+    return await asyncio.to_thread(_save_settings, engine, changes, purge, drop_raw)
 
 
 # --- facts ------------------------------------------------------------------------------------------------
