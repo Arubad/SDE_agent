@@ -764,8 +764,13 @@ already planned there.
       `form-action` to the redirect after the form is submitted.
     - `/revoke` is our own handler, so public clients can revoke without a client secret, and only their own
       tokens.
-    - Requested scopes are intersected with the target server's. None left is `invalid_scope`; none requested
-      gives the server's base scope.
+    - Requested scopes are intersected with the target server's. None left is `invalid_scope`. The grant always
+      includes the server's base scope as well, so none requested gives just the base scope, and a step-up that
+      asks for only the missing scope keeps the base scope every request needs.
+    - A tool-scope 403 challenges with the token's current scopes plus the one needed (MCP 2025-11-25 step-up),
+      e.g. `scope="learner:read learner:write"`; the base-scope 403 likewise names the token's scopes plus the
+      base. An unknown or malformed tool name is a plain 403 `{"error": "unknown tool"}` with no
+      `insufficient_scope` challenge, so a typo cannot start a re-consent loop.
     - `PUBLIC_BASE_URL`'s scheme and host are lowercased, and resources match case-insensitively on scheme and
       host.
     - A replayed authorization code revokes its grant.

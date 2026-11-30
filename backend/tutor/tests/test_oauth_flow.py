@@ -229,6 +229,11 @@ def test_scopes_default_and_are_limited_to_the_server(client):
     assert "Change what the tutor remembers about you and your mastery" in page.text
     assert "Read your roadmaps" not in page.text  # kb:read means nothing to the learner server: dropped
 
+    page = client.get("/oauth/consent", params={"request": _consent_id(
+        client, challenge, resource=learner, scope="learner:write")})  # a step-up asking for only what was missing
+    assert "Change what the tutor remembers about you and your mastery" in page.text
+    assert "Read what the tutor remembers about you and your progress" in page.text  # the base scope is always in
+
     r = _authorize(client, challenge, scope="learner:write")  # nothing the knowledge server uses
     assert r.status_code == 302 and r.headers["location"].startswith(f"{REDIRECT}?")
     assert _query(r.headers["location"])["error"] == "invalid_scope"

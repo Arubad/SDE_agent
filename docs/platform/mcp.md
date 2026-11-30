@@ -267,11 +267,17 @@ Each server is connected on its own: a token works for exactly the one server UR
 | `web:read` | the `web` server: `search`, `fetch` |
 
 - Opening a session on a server needs its base scope: `kb:read` for `knowledge` and `ingestion`, `learner:read` for
-  `learner`, `web:read` for `web`. A client that asks for no scope gets just that base scope; scopes the server
-  never checks are dropped from the request.
-- A call to a tool whose scope the token lacks, or to a tool the server does not have, answers 403 with
-  `WWW-Authenticate: Bearer error="insufficient_scope", scope="<the scope needed>", resource_metadata="..."`. The
-  check covers every `tools/call` in a request, batches included, whatever the content type. Request bodies are
+  `learner`, `web:read` for `web`. Every sign-in gets that base scope, plus whichever requested scopes the server
+  checks; a client that asks for no scope gets just the base scope, and scopes the server never checks are dropped
+  from the request.
+- A call to a tool whose scope the token lacks answers 403 with `WWW-Authenticate: Bearer
+  error="insufficient_scope", scope="<the token's scopes> <the scope needed>", resource_metadata="..."`, for example
+  `scope="learner:read learner:write"`. This is the step-up of the MCP authorization spec (2025-11-25): the client
+  signs in again asking for the scopes the challenge names, and the new token can do both what the old one could
+  and the call that was refused. A client that asks for only the missing scope still gets the base scope too.
+- A call to a tool the server does not have answers a plain 403 (`{"error": "unknown tool"}`) with no
+  `insufficient_scope` challenge, so a typo in a tool name never sends the client back to the sign-in page.
+- The check covers every `tools/call` in a request, batches included, whatever the content type. Request bodies are
   capped at 1 MiB (413).
 - A missing, unknown, expired or revoked token, or one for another server, answers 401 with
   `error="invalid_token"` and the same `resource_metadata`.

@@ -134,10 +134,13 @@ class McpGuard:
       1. the token must be live (`verify`) and issued for this server's URL, else 401 `invalid_token`;
       2. it must carry the server's base scope (`SERVER_SCOPE`), else 403 `insufficient_scope`;
       3. the body of every request is read (up to 1 MiB, else 413) and replayed to the server; each `tools/call`
-         in it (a single message or a batch, whatever the content type) must name a known tool whose scope the
-         token has (`TOOL_SCOPES`), else 403 `insufficient_scope`.
-      Every 401 and 403 of these carries a `WWW-Authenticate: Bearer` challenge with the error, the scope needed
-      and the server's protected-resource metadata URL. The passcode is not accepted here (P6).
+         in it (a single message or a batch, whatever the content type) must name a known tool (else a plain 403,
+         no challenge: a typo must not send the client to re-consent) whose scope the token has (`TOOL_SCOPES`),
+         else 403 `insufficient_scope`.
+      Every 401 and `insufficient_scope` 403 carries a `WWW-Authenticate: Bearer` challenge with the error, a scope
+      and the server's protected-resource metadata URL. A 401 names the base scope; a 403 names the token's scopes
+      plus the one needed (step-up, MCP 2025-11-25), since a client re-authorizes with exactly the challenged
+      scopes. The passcode is not accepted here (P6).
     Lifespan scopes pass through; websockets are refused (MCP does not use them). Nothing here logs."""
 
     def __init__(self, app: ASGIApp, *, public_mode: bool, lockout_key: LockoutKey, name: str | None = None,
@@ -190,9 +193,14 @@ class McpGuard:
         if info is None or info.get("resource") != resource_url(self.base_url, self.name):
             return self._challenge(401, "invalid_token", base_scope,
                                    "An access token issued for this MCP server is required."), receive
-        scopes = set(info.get("scopes") or ())
+        held = list(dict.fromkeys(info.get("scopes") or ()))
+        scopes = set(held)
+
+        def step_up(needed: str) -> str:
+            return " ".join([*held, needed])
+
         if base_scope not in scopes:
-            return self._challenge(403, "insufficient_scope", base_scope,
+            return self._challenge(403, "insufficient_scope", step_up(base_scope),
                                    f"This MCP server needs the {base_scope} scope."), receive
 
         declared = request.headers.get("content-length", "").strip()
@@ -207,11 +215,10 @@ class McpGuard:
         tools = TOOL_SCOPES[self.name]
         for tool in _called_tools(body):
             needed = tools.get(tool) if isinstance(tool, str) else None
-            if needed is None:
-                return self._challenge(403, "insufficient_scope", base_scope,
-                                       "This MCP server has no such tool."), receive
+            if needed is None:  # deny by default, but no scope would help: no challenge
+                return _error(403, "unknown tool"), receive
             if needed not in scopes:
-                return self._challenge(403, "insufficient_scope", needed,
+                return self._challenge(403, "insufficient_scope", step_up(needed),
                                        f"This tool needs the {needed} scope."), receive
         return None, _replay(body, receive)
 

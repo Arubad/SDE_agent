@@ -1,7 +1,7 @@
 """Scopes for the own MCP servers (A3, P4, P5).
 
 Every tool of every own server needs exactly one scope. A token is issued for one server URL (its `resource`,
-RFC 8707); a client that asks for no scope gets that server's base scope (`SERVER_SCOPE`).
+RFC 8707); every grant holds that server's base scope (`SERVER_SCOPE`), whatever else it asked for.
 """
 from __future__ import annotations
 

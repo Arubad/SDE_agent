@@ -154,7 +154,7 @@ def test_token_without_the_server_scope_is_403(client, engine):
     r = _post(client, "learner", INIT, token)
     assert r.status_code == 403
     assert 'error="insufficient_scope"' in _challenge(r)
-    assert 'scope="learner:read"' in _challenge(r)
+    assert 'scope="learner:write learner:read"' in _challenge(r)  # the token's scopes plus the one needed
     assert f'resource_metadata="{_metadata_url("learner")}"' in _challenge(r)
 
 
@@ -180,14 +180,14 @@ def test_read_scope_cannot_call_write_tool(client, engine, consent_on):
     refused = _post(client, "learner", _call("remember", {"text": "likes tea"}, 3), token, **headers)
     assert refused.status_code == 403
     assert 'error="insufficient_scope"' in _challenge(refused)
-    assert 'scope="learner:write"' in _challenge(refused)
+    assert 'scope="learner:read learner:write"' in _challenge(refused)  # step-up: current scopes plus the needed
     assert f'resource_metadata="{_metadata_url("learner")}"' in _challenge(refused)
     # in a batch, and with a content type the transport would refuse anyway
     batch = [_call("get_progress", {"roadmap": slug}, 4), _call("remember", {"text": "likes tea"}, 5)]
     for r in (_post(client, "learner", batch, token, **headers),
               _post(client, "learner", _call("remember", {"text": "likes tea"}, 6), token,
                     **{**headers, "Content-Type": "text/plain"})):
-        assert r.status_code == 403 and 'scope="learner:write"' in _challenge(r)
+        assert r.status_code == 403 and 'scope="learner:read learner:write"' in _challenge(r)
     assert _facts(engine) == before
 
     # the same call with the write scope goes through
@@ -202,6 +202,7 @@ def test_read_scope_cannot_call_write_tool(client, engine, consent_on):
 
 
 def test_unknown_tool_is_403(client, engine):
+    """A plain 403, not an `insufficient_scope` challenge: a typo must not start a re-consent loop."""
     token, _ = _mint(engine, "knowledge", ["kb:read"])
     headers = _session(client, "knowledge", token)
     for params in ({"name": "nope", "arguments": {}}, {"name": "remember", "arguments": {}}, {"arguments": {}},
@@ -209,7 +210,8 @@ def test_unknown_tool_is_403(client, engine):
         body = {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": params}
         r = _post(client, "knowledge", body, token, **headers)
         assert r.status_code == 403, params
-        assert 'error="insufficient_scope"' in _challenge(r)
+        assert r.json() == {"error": "unknown tool"}
+        assert "insufficient_scope" not in _challenge(r) and "www-authenticate" not in r.headers
     ok = _post(client, "knowledge", _call("list_roadmaps"), token, **headers)
     assert ok.status_code == 200 and "result" in _rpc(ok)
 
@@ -218,7 +220,7 @@ def test_ingestion_scopes(client, engine):
     token, _ = _mint(engine, "ingestion", ["kb:read"])
     headers = _session(client, "ingestion", token)
     r = _post(client, "ingestion", _call("create_roadmap", {"text": "x"}), token, **headers)
-    assert r.status_code == 403 and 'scope="ingest:write"' in _challenge(r)
+    assert r.status_code == 403 and 'scope="kb:read ingest:write"' in _challenge(r)
     r = _post(client, "ingestion", _call("ingestion_status", {"roadmap": "missing"}), token, **headers)
     assert r.status_code == 200
 
@@ -236,6 +238,45 @@ def test_body_over_1mib_is_413(client, engine):
     under = json.dumps(_call("search", {"query": "pods", "roadmap": "none"}) | {"pad": "y" * 1_000_000}).encode()
     assert len(under) <= 1024 * 1024
     assert _post(client, "knowledge", under, token, **headers).status_code == 200
+
+
+def test_step_up_with_only_the_challenged_scope(engine, tmp_path, consent_on):
+    """A client that re-authorizes with only the scope a 403 named (the pinned `mcp` client asks for exactly the
+    challenged scope) still gets the server's base scope, so the new token can initialize and call the tool."""
+    from backend.tutor.tests import test_oauth_flow as flow
+
+    flow_app = create_app(_settings(tmp_path), engine=engine, oauth_fetch_client=flow.fake_fetch)
+    with TestClient(flow_app, base_url=BASE, follow_redirects=False) as c:
+        learner = resource_url(BASE, "learner")
+
+        def sign_in(**over) -> dict:
+            verifier, challenge = flow._pkce()
+            code = flow._code_for(c, challenge, resource=learner, **over)
+            t = flow._token(c, grant_type="authorization_code", code=code, redirect_uri=flow.REDIRECT,
+                            code_verifier=verifier)
+            assert t.status_code == 200, t.text
+            return t.json()
+
+        first = sign_in()  # no scope asked: the base scope only
+        assert first["scope"] == "learner:read"
+        headers = _session(c, "learner", first["access_token"])
+        refused = _post(c, "learner", _call("remember", {"text": "likes green tea"}), first["access_token"],
+                        **headers)
+        assert refused.status_code == 403
+        assert 'error="insufficient_scope"' in _challenge(refused)
+        assert 'scope="learner:read learner:write"' in _challenge(refused)
+
+        stepped = sign_in(scope="learner:write")  # only the scope that was missing
+        assert set(stepped["scope"].split()) == {"learner:read", "learner:write"}
+        before = _facts(engine)
+        headers = _session(c, "learner", stepped["access_token"])  # initialize works with the new token
+        written = _post(c, "learner", _call("remember", {"text": "likes green tea"}), stepped["access_token"],
+                        **headers)
+        assert written.status_code == 200, written.text
+        assert not _rpc(written)["result"].get("isError"), written.text
+        assert _facts(engine) == before + 1
+    with session_scope(engine) as s:
+        s.execute(text("DELETE FROM learner_facts WHERE text = 'likes green tea'"))
 
 
 # ---- revoking ----------------------------------------------------------------------------------------------------

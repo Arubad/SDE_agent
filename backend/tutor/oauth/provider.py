@@ -6,8 +6,9 @@
   addresses, pins the checked address for the connection, follows no redirect and caps the size and time. A new
   one is made per fetch so this module's 300 s cache is the only one.
 - `/authorize` needs `resource` (RFC 8707) to name one of the own MCP server URLs; the code, and every token from
-  it, is bound to that canonical URL. A client that asks for no scope gets the server's base scope; requested
-  scopes that server never checks are dropped.
+  it, is bound to that canonical URL. The grant always holds the server's base scope (`SERVER_SCOPE`), plus the
+  requested scopes that server checks; others are dropped. So a client stepping up with only the scope a 403 named
+  (as the `mcp` client does) keeps the base scope every request needs.
 - The learner then signs in with the passcode and consents on `/oauth/consent` (routes.py); that step creates the
   grant and the code. PKCE S256 is checked by the SDK's token endpoint.
 - Every store call runs in a worker thread. Nothing here logs a token, code or document.
@@ -128,13 +129,15 @@ class TutorOAuthProvider:
         server = server_for_resource(self.base_url, params.resource or "")
         if server is None:
             raise AuthorizeError("invalid_request", "resource must be one of this server's MCP URLs")
+        base = SERVER_SCOPE[server]
         if params.scopes:
             allowed = server_scopes(server)
-            scopes = [s for s in dict.fromkeys(params.scopes) if s in allowed]
-            if not scopes:
+            requested = [s for s in dict.fromkeys(params.scopes) if s in allowed]
+            if not requested:
                 raise AuthorizeError("invalid_scope", f"none of the requested scopes apply to the {server} server")
+            scopes = list(dict.fromkeys([base, *requested]))
         else:
-            scopes = [SERVER_SCOPE[server]]
+            scopes = [base]
         request = {"state": params.state, "scopes": scopes, "code_challenge": params.code_challenge,
                    "redirect_uri": str(params.redirect_uri),
                    "redirect_uri_provided_explicitly": params.redirect_uri_provided_explicitly,
