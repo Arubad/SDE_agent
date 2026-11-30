@@ -24,6 +24,8 @@ Replay determinism (a recording is keyed on the exact request): everything that 
 - The coordinator's (and quiz grading's) `llm_memo` is emptied on entry, so whether a call is memoised depends only
   on the steps of this stack, not on what ran before it in the same database (e.g. another `--split`).
 - The roadmap slug is fixed (`EVAL_SLUG`) and the context block has no dates.
+- Ingestion runs its resources in spec order (`requeue_in_spec_order`), so document ids and the index's point
+  order, which breaks ties between equal search scores, are the same every run.
 
 The fixture net's search table is matched loosely (`common.EvalSearch`): a model writes its own query,
 so the entry sharing the most words with it is returned."""
@@ -55,7 +57,7 @@ from backend.tutor.jobs import queue
 from backend.tutor.jobs.worker import JobContext, PermanentError, process_tag
 from backend.tutor.learner import store
 from backend.tutor.mcp.build import build_gateway
-from backend.tutor.models import Job, LearnerSettings, Roadmap, TutorSession
+from backend.tutor.models import Job, LearnerSettings, Resource, Roadmap, TutorSession
 from backend.tutor.repo import create_roadmap
 from backend.tutor.roadmap.spec import RoadmapSpec
 from backend.tutor.settings import Settings
@@ -125,14 +127,31 @@ def _fresh_memory(engine: Engine) -> None:
 
 
 # -- the roadmap -----------------------------------------------------------------------------------------
+def requeue_in_spec_order(s: Session, roadmap_id: uuid.UUID, spec: RoadmapSpec) -> None:
+    """Re-enqueue the roadmap's queued `ingest_resource` jobs in spec order. `service.approve` enqueues them in
+    the order an unordered SELECT returns the resources, which Postgres may serve by heap or by index; the order
+    decides document ids (`deterministic_uuids` counts them) and the in-memory index's point order, which breaks
+    ties between equal search scores, and the order of passages reaches the model."""
+    order = {r.id: i for i, r in enumerate(r for st in spec.stages for r in st.resources)}
+    jobs = s.scalars(select(Job).where(Job.roadmap_id == roadmap_id, Job.type == "ingest_resource",
+                                       Job.status == "queued")).all()
+    resources = [s.get(Resource, uuid.UUID(j.payload["resource_id"])) for j in jobs]
+    for j in jobs:
+        s.delete(j)
+    s.flush()
+    for res in sorted(resources, key=lambda r: (order.get(r.key, len(order)), r.key)):
+        service.enqueue_ingest(s, res)
+
+
 def _create(engine: Engine, slug: str, net_root: Path) -> uuid.UUID:
-    """Create and approve the fixture roadmap (agent off); its ingest jobs are queued."""
+    """Create and approve the fixture roadmap (agent off); its ingest jobs are queued, in spec order."""
     spec = RoadmapSpec.model_validate(json.loads((net_root / "roadmap.json").read_text(encoding="utf-8")))
     with session_scope(engine) as s:
         rm = create_roadmap(s, slug=slug, title=spec.title, source_text="eval")
         rm.status = "parsed"
         s.flush()
         service.approve(s, rm, spec, {}, agent=False)
+        requeue_in_spec_order(s, rm.id, spec)
         return rm.id
 
 

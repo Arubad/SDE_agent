@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are new to web development. You know what a browser and a web server are, but you have never looked at HTTP headers. You ask simple questions and ask what unfamiliar terms mean. You answer the tutor's check questions honestly and get some of them wrong. You write short, casual messages.\n\nYour goal for this session:\nThis is a free question-and-answer session. You want to understand ETags: what an ETag is, how a client revalidates a cached copy with If-None-Match and a 304 response, and how ETags compare to Last-Modified. Ask your own questions one at a time and follow up on the answers. When your questions are answered, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a free question-and-answer session.\n\nYou: hey, so I keep seeing 'ETag' in response headers when I look at stuff in devtools. what is an ETag exactly? I know what a browser and a web server are but never looked at headers before.\n\nTutor: An **ETag** is a short tag the web server attaches to a response to label one specific version of a file or page. You'll see it in the response headers, which are the metadata lines that come before the body in each HTTP exchange.\n\nThe server can build the tag however it likes, such as from a hash of the content, a database revision number, or the file size plus modification time.[1] Your browser shouldn't read meaning into it. Its only job is to change whenever the content changes.\n\nWhy it matters: the browser can keep a copy of the page. Later, it can send the ETag back to the server and ask, \"Has this changed?\" If it hasn't, the server can reply with a short \"not modified\" response and skip resending the whole body. This is called validation, and it saves bandwidth.\n\nTry this: open DevTools, go to the Network tab, click a request, and look under Response Headers for `ETag`. Reload the page and see whether a request shows a 304 status. That's the \"not modified\" reply.\n\nQuick check: if a server's file changes, what should happen to its ETag?\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChZsfU6EDEXZL51KkijPV",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\": \"ok so the ETag changes when the file changes? i think it's like a version number then. but wait, what's the If-None-Match thing i saw in some tutorial, is that the header the browser sends back with the tag?\", \"done\": false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1107
+      },
+      "cache_creation_input_tokens": 1107,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 78,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

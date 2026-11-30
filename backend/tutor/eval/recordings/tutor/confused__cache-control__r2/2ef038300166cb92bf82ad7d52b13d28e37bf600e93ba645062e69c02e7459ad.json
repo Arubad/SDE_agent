@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou have read a little about HTTP caching and hold two misconceptions. First, you misread `max-age` as an expiry date: you think it names a calendar date and time when the response expires, not a number of seconds. Second, you keep mixing up the skills: you blur Cache-Control directives with ETag validation (for example you think an ETag decides how long a copy stays fresh, and that no-cache means never store). Hold on to these ideas until the tutor clearly corrects them, then only partly accept the correction and slip back once. You write short messages.\n\nYour goal for this session:\nThis is a guided tutor-mode lesson. Today's plan is the Cache-Control skill. Follow the tutor's lesson and reply to its questions. After a few exchanges, ask the tutor to quiz you on what you covered. When you have learned what you came for, or nothing new is coming, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Hi! So I looked at a response header that says max-age=3600 and I think it means the response expires at 3600, like a date and time on the calendar? Is that right? Also I'm not sure how ETag fits in, I figured it decides how long a copy stays fresh.\n\nTutor: You're close on the first point, but not quite. **max-age is a duration, not a clock time.** The value of max-age is a number of seconds, and it is a duration rather than a date.[1] So `max-age=3600` means the copy can be trusted for an hour counted from when the origin generated it. It doesn't mean something expires at 3600 on a calendar. The older header that does use an absolute date is Expires. When a response carries both Expires and max-age, max-age wins.[2]\n\nAlso, max-age doesn't say the content will change after that hour. It only says how long a cache may trust its copy without asking.[1]\n\n**ETag is not the freshness lifetime.** It's a validator, used after a copy goes stale. The cache sends the request again with an If-None-Match header carrying the stored ETag. The origin compares that tag with the tag of its current version.[3] If they match, the origin replies 304, and the cache then refreshes the stored headers, resets the age of its copy and serves it as fresh.[3] So max-age decides when the copy needs checking, and the ETag decides whether the full body must be downloaded again.\n\nPutting it together: a copy is fresh while its age is under max-age. Once it's stale, the cache asks the origin with the ETag. A 304 makes it fresh again, and a 200 replaces it.\n\nQuick check: if a response says `max-age=600` and the copy is 700 seconds old, is the cache allowed to serve it without asking the origin, and what would it send next?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] Conditional requests with ETags (https://cachebook.example/validation/etags)\n\nYou: Okay so max-age is a number of seconds, not a date. But wait, if the copy is 700 seconds old and max-age is 600, then it's stale, so the cache has to ask the origin. Does it send the ETag then? I'm still a bit fuzzy on whether the ETag is what sets how long it stays fresh, or just what gets checked after.\n\nTutor: Yes, the cache sends the ETag, but only to check the copy. It doesn't set how long the copy stays fresh.\n\nFreshness comes from max-age. The copy's age is worked out from transit time and storage time, and it stays fresh while that age is below max-age.[2] Your 700-second copy with max-age=600 is past that limit, so the cache can't serve it without asking.\n\nTo check it, the cache makes a conditional request. It puts the stored ETag in an If-None-Match header, and the origin compares that tag with its current version.[1] If the tags match, the origin returns 304 with no body. The cache then updates the stored headers, resets the copy's age, and serves it as fresh again.[1] If the tags differ, the origin sends a normal 200 with the new body and ETag, and the cache replaces its copy.[1]\n\nSo the ETag decides whether the body has to be downloaded again. It doesn't extend the freshness window. Each new response's max-age sets the next window.\n\nQuick check: after a 304 resets the copy's age, what decides whether the cache can serve it without asking again?\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChZsRsJbZyHxn4V8Xbhra",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\": \"Okay, so after the 304 the copy is fresh again, and I guess the ETag is what decides it? Like if the tag matches, the copy gets a new freshness window? Hmm, I still feel like max-age is when it expires on the calendar though, so I'm mixed up on that part.\", \"done\": false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1976
+      },
+      "cache_creation_input_tokens": 1976,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 104,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

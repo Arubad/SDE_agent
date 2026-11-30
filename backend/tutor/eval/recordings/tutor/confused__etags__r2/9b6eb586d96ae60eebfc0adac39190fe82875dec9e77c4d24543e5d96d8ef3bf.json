@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou have read a little about HTTP caching and hold two misconceptions. First, you misread `max-age` as an expiry date: you think it names a calendar date and time when the response expires, not a number of seconds. Second, you keep mixing up the skills: you blur Cache-Control directives with ETag validation (for example you think an ETag decides how long a copy stays fresh, and that no-cache means never store). Hold on to these ideas until the tutor clearly corrects them, then only partly accept the correction and slip back once. You write short messages.\n\nYour goal for this session:\nThis is a free question-and-answer session. You want to understand ETags: what an ETag is, how a client revalidates a cached copy with If-None-Match and a 304 response, and how ETags compare to Last-Modified. Ask your own questions one at a time and follow up on the answers. When your questions are answered, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a free question-and-answer session.\n\nYou: Hi! So I was reading about max-age, and I think it's a date and time when the response expires, like max-age=2024-06-01? Is that right? Also how does an ETag fit in, does it decide how long a copy stays fresh?\n\nTutor: No, `max-age` isn't a date. The value of max-age is a number of seconds, and it is a duration rather than a date.[1] So `max-age=600` means the copy stays fresh for ten minutes from when the origin generated it. The date-based header is `Expires`. Expires still works, but it depends on the clocks of the origin and the cache agreeing. When a response carries both Expires and max-age, max-age wins.[2]\n\nYou're right that the ETag is separate from freshness, though it doesn't set how long a copy stays fresh. The lifetime comes from `max-age` (or `Expires`). The ETag matters after a copy goes stale. The cache sends the request again with an If-None-Match header carrying the stored ETag. The origin compares that tag with the tag of its current version. If they match, the origin answers with status 304 Not Modified and no body.[3] A 304 makes the copy fresh again. A 304 answer makes the copy fresh again, with a new lifetime taken from the headers of the 304 response.[4]\n\nSo the cycle is: `max-age` decides when a copy goes stale, and the ETag decides cheaply whether the stale copy is still valid, so the full body doesn't need to be downloaded again.\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] Conditional requests with ETags (https://cachebook.example/validation/etags); [4] Last-Modified and revalidation (https://cachebook.example/validation/last-modified)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChZsta51wjTFpRbW281CC",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\": \"Wait, so max-age is just a number of seconds and not a date? Okay, I think I get that part now. But then what does no-cache mean, does it mean the cache never stores the response? And going back to the ETag, does Last-Modified work the same way, or is it different?\", \"done\": false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1382
+      },
+      "cache_creation_input_tokens": 1382,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 96,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

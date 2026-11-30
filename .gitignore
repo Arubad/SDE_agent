@@ -30,7 +30,9 @@ dist/
 backend/qdrant_local/
 
 # Ingestion eval: third-party pages, transcripts and YouTube data (not redistributed; see eval/fixtures/NOTICE.md)
-backend/tutor/eval/cache/
+backend/tutor/eval/cache/*
+# ...except the tutor eval's judge verdicts (our own text, committed so replays never call the judge)
+!backend/tutor/eval/cache/judge/
 
 # Exported notes and calendars (local learner data)
 /exports/

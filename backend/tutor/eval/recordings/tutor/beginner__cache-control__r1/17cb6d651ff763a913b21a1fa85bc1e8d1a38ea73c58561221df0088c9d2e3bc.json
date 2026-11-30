@@ -1,0 +1,94 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. The tutor has given you a quiz. Answer every question as your persona would, in character (a learner\nwith misconceptions answers with them; a beginner may get some wrong). For a multiple-choice question, answer with\nthe exact text of the option you pick; for a short-answer question, write one or two sentences."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are new to web development. You know what a browser and a web server are, but you have never looked at HTTP headers. You ask simple questions and ask what unfamiliar terms mean. You answer the tutor's check questions honestly and get some of them wrong. You write short, casual messages.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Hi! So I know a browser asks a web server for stuff, but I've never really looked at HTTP headers. What is Cache-Control, and what does it actually do?\n\nTutor: **Cache-Control** is an HTTP response header. The server attaches it to a response to tell caches, including your browser, whether they may keep a copy and for how long. Think of it as instructions the server leaves for anyone who might store the response.\n\nThe most important directive is **max-age**, and it's a duration, not a date. The header `max-age=600` means the copy stays usable for ten minutes after the server generated it. The page doesn't vanish or change at that moment. The cache is simply allowed to reuse its copy without asking the server again. The copy is fresh while its age is below max-age.[1] Age is counted from when the response was generated, plus any time it has spent in transit or in storage.\n\nTwo more ideas to keep in mind:\n\n- **Fresh vs. stale:** While it is fresh, a cache may hand it out without contacting the origin. Once it is stale, the cache should validate it first.[2]\n- **no-cache is a common trap:** It does not forbid storage. It means that a cache may keep the response but must check with the origin before every reuse.[3]\n\nHere's a quick check. If a response has `max-age=60` and the cache copy is 45 seconds old, is it fresh or stale, and why?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Ok so 45 seconds old with max-age=60 means it's still fresh, right? Like it's under the 60 second limit? Wait, is max-age counted from when I downloaded it or when the server made it? The tutor said something about transit time and I got a bit lost there.\n\nTutor: Yes, 45 seconds is under 60, so the copy is fresh.\n\nThe clock starts when the **server generated** the response, not when you downloaded it. A cache estimates the copy's age by adding up the time it spent in transit and the time it has been stored.A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[1] Transit and storage time are the parts that make the age grow beyond what the server originally counted.\n\nWhere the `Age` header fits: if the response already passed through another cache, that cache reports how long the copy had been sitting there, and its Age header contributes to that sum.[1]\n\nSo for your example, the cache's estimate of age is about 45 seconds, and freshness holds while that estimate stays under 60. Note that my earlier answer cited sources I hadn't actually looked up. The passages above are the roadmap's own wording, and they match what I said.\n\nNext question: with `max-age=60`, the copy is 45 seconds old, but a second cache says the response already sat in its storage for 20 seconds. Is the copy still fresh?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age)\n\nYou: Hmm, so is the 20 seconds in the second cache added on top of the 45? That would make 65 total, which is over 60, so it's stale? Also what does the Age header actually look like, is it just a number?\n\nTutor: Yes, the 20 seconds is added to the 45, so the copy's age is about 65 seconds. That is over the 60-second limit, so it is **stale**. The cache would need to revalidate it with the origin before reusing it. The roadmap's passage says a cache estimates age by summing the time a response has spent in transit and in storage, and that an Age value from an earlier cache feeds into that sum.To find out how old a copy is, a cache adds up the time the response spent in transit and the time it has been stored.[1]\n\nOn the Age header: it is a number of seconds, not a date. The roadmap doesn't describe its format, but in the HTTP standard (RFC 9111) it is a non-negative integer counting seconds since a cache last validated or generated the response. For example, `Age: 20` means that cache has held the copy for about 20 seconds. Your downstream cache adds that value to the time it has stored the copy itself. Check the RFC if you need the exact wording.\n\nQuick check: with `max-age=60` and an Age of 20 seconds from an upstream cache, the copy is 10 seconds old when it first reaches your cache. How many seconds can it stay fresh there before it turns stale?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age)\n\nYou: Hmm, so if the Age is 20 and the copy is already 10 seconds old on arrival... wait, is the 10 seconds the same as the Age, or is it different? I think it's 60 minus 20 is 40, so it stays fresh for 40 more seconds? Also what does 'validate with the origin' actually mean, like does the cache just ask the server if it's changed?\n\nTutor: Your 40-second answer is right, but my quiz question was wrong. If the Age header says 20, the copy is 20 seconds old when it arrives, not 10. I shouldn't have said 10. The Age value is the age, so the two numbers are the same thing. With 20 seconds already used, the copy has 60 − 20 = 40 seconds of freshness left.\n\nOn validation: yes, the cache asks the server whether its copy is still current. It does this with a conditional request, which carries a validator from the stored copy. The main validator is the ETag. The cache sends the request again with an If-None-Match header carrying the stored ETag.[1] The server then compares that tag with its current version. If they match, the server replies 304 with no body, so the cache keeps its stored body, refreshes its headers, and treats the copy as fresh again. If the tags differ, the server sends a full 200 response with the new body, and the cache replaces its copy.\n\nThe older validator is a date. The cache sends If-Modified-Since with the stored Last-Modified value, and the server answers the same way: 304 if nothing changed, or a full 200 if something did.\n\nQuick check: a copy is stale, and the server replies 304 Not Modified. Does the cache now throw the copy away, and what happens to its freshness?\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags)\n\nYou: Ok so the cache keeps the copy and it's fresh again? I think 304 means it doesn't throw it away, it just gets a new freshness window. Also what's an ETag exactly, is it like a version number for the page?\n\nTutor: Yes. A 304 means the cache keeps its stored body, and the copy becomes fresh again with a new freshness window. The cache then refreshes the stored headers, resets the age of its copy and serves it as fresh.[1] Your reading is correct.\n\nAn ETag is best thought of as a version fingerprint for one specific representation of a resource. It is an opaque string that the server picks, so you shouldn't read meaning into its characters. Servers often derive it from a hash of the content, or from a version counter. Its only job is to answer \"is this the same version as before?\" That's why a cache can compare its stored tag with the server's current one without downloading the body. The roadmap's material doesn't cover the ETag format in detail, so treat this as general background.\n\nQuick check: if the server's current ETag differs from the one the cache stored, what status does the server return, and what happens to the cached copy?\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags)\n\nYou: Ok I think if the ETags don't match the server sends back a 200 with the full new page, and the cache throws away the old copy and uses the new one. Is that right? Also can you quiz me on everything we covered today? I want to see if I actually get max-age and Age before I move on.\n\n[quiz] Quiz on cache-control:\nq1 (mcq): A response carries Cache-Control: max-age=60, s-maxage=3600. A browser (private cache) receives it 30 seconds after it was generated. Is the browser's copy fresh? Options: Yes, because it is 30 seconds old and max-age is 60 seconds | No, because the browser uses s-maxage of 3600 seconds and the copy is not yet stale | Yes, because the browser uses s-maxage, which is 3600 seconds | No, because max-age only applies to shared caches\nq2 (mcq): Which Cache-Control directive should be chosen for a page showing a bank balance, where no copy may ever be written to disk? Options: no-cache | private | no-store | must-revalidate\nq3 (short): Explain in one sentence what the no-cache directive actually means, since it does not forbid storage.\n</transcript>\n\nAnswer the quiz."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentQuizAnswers",
+          "type": "object",
+          "properties": {
+            "answers": {
+              "type": "object",
+              "properties": {
+                "q1": {
+                  "type": "string"
+                },
+                "q2": {
+                  "type": "string"
+                },
+                "q3": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q1",
+                "q2",
+                "q3"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "answers"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChZsEwmS6HP68cbo5dbsA",
+    "container": null,
+    "content": [
+      {
+        "signature": "CAQSxQsKEAgUGAI4AUIIdGhpbmtpbmcSDKbJYXtVwySv399PtxoMEx9xQmfPeM/uDjnaIjDg6NR4XQunPEVcWIIXE0hxBIbFGzeXsjkXb4jdpBUo1A3OCMjAMkMH4pbJs+zgISsq4gokiU+HADhJDmgl45ZQStFsI0/vH1s0La45pYgCidaU+UrrC65t9+Bv30+OTe6PV4LxqQG6R7cpCqvnX+86KOQpXcL3A9q2ReyWvDkliz2GQabpIS0QthEFUt+iVVRpePabp56kg39aq2FPhLyLQVslxpeak1ia5/XrXDKJ0kZO25MO6B/3/nWWMdPO1QE+wqmSYpvTMfXg3kF7PyOtjD+IcOyBJDcVim51Mma9yc4lr0eVMcFx0YsW8XWiPKoq1JlYDfQU8M5y6Xd0UF4rrSvdvnGqwGeYyuklGcqmn+XWSY4ovyB6iTVRW7s31XK4R+XnQJkM+fqnOb5OKpFsQLkqpzhFpjqbxiO7xwqI6dF8Ei3a6jjFbXEnfT3l1BgnAAMhQVNX1lMtvG6scWJOr9WsHmtcZisZwqEKuSYfC26uPXF6RFnvPrCc71Li2bUl0sbJbvvas0DYkfy34P4jBS2mngS3/QQ2faBV/tzyiEyGkoAkMMCPyUwRIFFcejJL5uxJdccPbDP0MRb5A7B3rwAuldpMkWxxWvXr0rKt4CE+qaCj8mF4TXN3A/fTILLqILJ62P4NBoKP5+zVjshfYnNDwkW8OTndlwEV+F0rsg7gH/VumFAPf9IdR0jqH12TAnNamSxRc6QOIj82UdMGDiAHq1bbPcqIFFUUSXeflqbLNizy3T17vulIonRl6sU2j+uEZRfXSmimPpBX7SRA+bMo/TAK/jCf5VWu5+U1Yqi8VBWLhAEF0zpkVUCpr2vzmJc64+OaxGTe7Ep5oWvNAxqgYmr25PpvVwCU/tYgFrthoYvAjoPLi/7kbtP9nZQZq7uuyafrAR1/Am0UaU0+dfpQtOCnopWaFcmNhwAbS+XONh7QjwhQ9BhhQT2ZiZA/2vJFwsT9ymNw0kWnP/5n9zUXdt4O9cy+LsdnsyaymoQJ1e77/aDPrdsuormrte+Y35Lu7ikwVqhWNVar4VbtjRNC9e0nbx057JNW9qJBg3bHmcrKeERmp22FRBAOkm5HX+6hY1OV433M2d3OABVUetZtDFx4c2Yzr/E6zc+7KpLDPwiaFE+7NxhpVHor50MZ4Tx+7f5sGrNtVHz3ThNW0/uYaENDsBHQvSUg2RFyyrv98cQS1s7/TMwRwfrtNaHGqXLLLXgm7u9Ij5riD+9hjPtb6lyC9GMnCh1uY/NNXc385bqAQjqICu81NjwMLPNiFL7g8AC3ln7yfCFLZXbvMSXU5nvxvIxtZMKIEgIUwqPGX4UCO4CvGu55HvoA8jIjXYMtfH8UYhOx5q6akhytY5jip0KQTGS3Bo9DukgU195Z3WpoE0q+xOKZjUox48aWl8t4q2Z/p7phByEAiO/HGLdLKVQRn4zufaMbg1MBSteAIcgU9KsAcNVV3xvM2D6caLJerJBQknz0Q4vh0uRZyN4+rYX7MpT2vPIBu/duCgsqHkGd0pRf+ezaK9uQG2dopj46Qg2ewuVJrqgdxi6FQtxv34MIDPVtr4L0J/HlX/UEScc4Huipja4Vgzv7JVoa5SJI7h+JLTrEKuEX1g3FMBnA6009zbBlkH4/dJ9l1EpWVQRxcEbvRryAZRpY6tuJ6fgGmovNkWtU6Y5taxpv2dsHxg2VK/I7wojbsLrgZUmpRCzEVluVtw7kBUnFpGyzR5w/loIKB9CGgRsZPPYVKWI2J6Vkv9qBfaU0rkMCq7fadf/RV93P5J/9YBK41rfSqD2Kw6g0lerI6BkfdqNkMHWwCkpUEb/NMp8Sl7Dyp836XP5uD7gCu5N+ZFQ8DrQFkoyx0AswwqB1I8EDafMzincJg9nZ1H0FNOvS4CEcrbmmXrl+GAE=",
+        "thinking": "",
+        "type": "thinking"
+      },
+      {
+        "citations": null,
+        "text": "{\"answers\":{\"q1\":\"Yes, because the browser uses s-maxage, which is 3600 seconds\",\"q2\":\"no-cache\",\"q3\":\"It means the cache is allowed to keep a copy, but it has to check with the server before reusing it every time.\"}}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 3558
+      },
+      "cache_creation_input_tokens": 3558,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 421,
+      "output_tokens_details": {
+        "thinking_tokens": 335
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

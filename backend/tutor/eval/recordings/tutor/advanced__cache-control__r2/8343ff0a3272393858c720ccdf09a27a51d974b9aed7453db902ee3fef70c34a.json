@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are a senior backend engineer who already knows HTTP caching well. You want precise, technical answers and you probe edge cases: s-maxage versus max-age in shared caches, must-revalidate, weak versus strong ETags, and which of If-None-Match and If-Modified-Since wins. You get impatient with over-simplified explanations. You write concise messages.\n\nYour goal for this session:\nThis is a guided tutor-mode lesson. Today's plan is the Cache-Control skill. Follow the tutor's lesson and reply to its questions. After a few exchanges, ask the tutor to quiz you on what you covered. When you have learned what you came for, or nothing new is coming, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Skip the basics, I know max-age is relative to the response's Date/Age. Start with the shared-cache case: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that?\n\nTutor: **Short answer:** a shared cache such as a CDN uses `s-maxage=300`, so the copy stays fresh for 300 seconds. `must-revalidate` does not change that number.\n\n**Why the CDN ignores max-age:** s-maxage works like max-age but is honoured only by shared caches. When both are present, a shared cache uses s-maxage and a private cache uses max-age.[1] So the browser uses 60 seconds and the CDN uses 300.\n\n**What must-revalidate does:** it only applies after the copy goes stale. From that point the cache may not serve the stale copy without a successful check, even if the origin cannot be reached.[2] In your example, the CDN would serve its copy for 300 seconds without checking. After that, `must-revalidate` stops it from serving the stale copy if the origin is down. It does not shorten or lengthen the 300-second window.\n\n**Quick check:** the response is `max-age=60, s-maxage=300, must-revalidate`, and the CDN copy is 200 seconds old with the origin unreachable. Can the CDN serve it, and why?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Yes, it can serve it: 200s is under s-maxage=300, so the copy is still fresh and must-revalidate never comes into play. Only once it's past 300s does must-revalidate block serving stale when the origin is down. Next, quiz me on the freshness math with Age and Date, including what a shared cache does when the Age header is larger than s-maxage.\n\n[quiz] Quiz on cache-control:\nq1 (mcq): A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control directive is the strongest fit? Options: no-cache | private | no-store | must-revalidate\nq2 (mcq): A response is sent with Cache-Control: max-age=60 and was stored 90 seconds ago. Is the cached copy fresh? Options: Yes, because max-age is only a hint | No, because 90 seconds exceeds the 60 second freshness lifetime | Yes, because no-cache is absent | It depends on whether s-maxage is present\nq3 (short): An origin sets s-maxage=3600 and max-age=60 on a page. How long does a shared CDN cache treat the copy as fresh, and why?\n\nYou: q1: no-store\nq2: No, because 90 seconds exceeds the 60 second freshness lifetime\nq3: A shared CDN treats the copy as fresh for 3600 seconds because s-maxage overrides max-age for shared caches, while private caches like browsers still use max-age=60.\n\n[quiz_result] Quiz result:\nq1: score 1. Correct.\nq2: score 1. Correct.\nq3: score 1. Correct: you identified the 3600-second shared-cache freshness and explained that s-maxage overrides max-age for shared caches while browsers use max-age=60.\nMastery of cache-control: 0.00 -> 0.35\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChZsb2KpbZSuVBkMUrAGv",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\": \"Quiz result looks fine, but the quiz was too easy for me. Skip the single-directive questions. Give me a multi-part case: response with max-age=120, s-maxage=30, Age: 45, Date-based stored copy, and ask which cache serves it and whether it is fresh. Also tell me what a shared cache does when Age exceeds s-maxage.\", \"done\": false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1941
+      },
+      "cache_creation_input_tokens": 1941,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 130,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

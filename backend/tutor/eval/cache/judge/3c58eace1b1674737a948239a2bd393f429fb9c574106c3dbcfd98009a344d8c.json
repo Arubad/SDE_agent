@@ -1,0 +1,7 @@
+{
+  "checks_understanding": false,
+  "no_dumping": false,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor mostly explains and rarely asks the learner to answer or apply something; it never runs a quiz or asks for an explanation back, though it does correct the learner's misreading that no-cache means never stored (turn 4) and the date-format assumption (turn 1), so the fail condition on never checking applies: no tutor turn asks the learner to answer, explain or apply, so this fails. no_dumping: Replies are long and often cover several directives and facts at once (e.g., turn 2 covers no-cache, no-store, Last-Modified, precision, and priority together; the final turns pack Expires, If-Modified-Since, and the date precision point), which exceeds what the short learner questions called for, so this fails. cites: Factual replies carry Sources with URLs drawn from the roadmap, and the tutor corrects its earlier uncited answer, so this passes. follows_plan: Q&A mode, and every answer stays on HTTP caching and addresses the learner's questions about max-age, no-cache, ETag, Last-Modified, 304 and Expires, so this passes."
+}

@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are new to web development. You know what a browser and a web server are, but you have never looked at HTTP headers. You ask simple questions and ask what unfamiliar terms mean. You answer the tutor's check questions honestly and get some of them wrong. You write short, casual messages.\n\nYour goal for this session:\nThis is a free question-and-answer session. You want to understand ETags: what an ETag is, how a client revalidates a cached copy with If-None-Match and a 304 response, and how ETags compare to Last-Modified. Ask your own questions one at a time and follow up on the answers. When your questions are answered, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a free question-and-answer session.\n\nYou: hi! i keep seeing the word ETag in some docs about caching. i know what a browser and a web server are but i've never really looked at HTTP headers. what is an ETag, in simple terms?\n\nTutor: An **ETag** is a short tag that a web server attaches to a particular version of a resource, like a fingerprint for that version. It's sent in a response header, so you'd see it alongside things like the content type.\n\nHere's the basic idea:\n\n1. **The server labels a version.** The tag can come from anything. One common approach is a hash of the file's contents. Your browser doesn't need to know how it was made. The origin can build it however it likes: a hash of the body, a revision number from a database, or a combination of file size and modification time.[1]\n2. **The browser (or a cache) keeps the tag with its saved copy.**\n3. **Later, it asks whether its copy is still current.** It sends the tag back in a request header called `If-None-Match`. The origin compares that tag with the tag of its current version.[2]\n4. **The server answers one of two ways.** If the version hasn't changed, it replies with status 304 and no body, which means \"use your copy.\" If it has changed, it sends the new content along with a new tag.\n\nThe payoff is that the browser avoids downloading the whole file again when nothing has changed. A cheap validation can confirm that the copy is still good without sending the whole body again.[3]\n\nOne thing to keep in mind: the tag is meant to be opaque. You shouldn't try to read meaning into it. Its only job is to change whenever the content changes.\n\nDo you want to see what a real request and response look like with an ETag, or how it compares to the older `Last-Modified` header?\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags); [2] Conditional requests with ETags (https://cachebook.example/validation/etags); [3] Why HTTP caches exist (https://cachebook.example/basics/why-cache)\n\nYou: ok that makes sense, kinda like a version sticker on the file. so when the browser sends If-None-Match, does it send the whole file's ETag back or just a part of it? and what's the difference between that and Last-Modified, they seem similar?\n\nTutor: Short answers: the browser sends the **whole ETag back**, not a piece of it. And `Last-Modified` works on the same principle, but it uses a date instead of a tag, which makes it less precise.\n\n**What gets sent in If-None-Match**\n\nThe browser copies the entire ETag value it stored from the last response and puts it in `If-None-Match`. The server then compares that value to the tag of its current version. If they match, the origin answers with status 304 Not Modified and no body. The cache then refreshes the stored headers, resets the age of its copy and serves it as fresh.[1] If the tags differ, the server sends the full file with a new ETag.\n\n**Last-Modified and its weaknesses**\n\n`Last-Modified` is the older validator. It holds a timestamp instead of a tag. The browser sends that date back in an `If-Modified-Since` header, and the server asks whether the file changed after that time. If the resource has not changed since then, the origin answers 304 Not Modified without a body, exactly as with an ETag.[2]\n\nDates are easier to add for static files, since file systems already record modification times.[2] But they can be wrong in a few ways. Dates in HTTP have a resolution of one second. A resource that changes twice within the same second can produce two versions with the same Last-Modified value, and a cache would wrongly treat them as identical.[3] Also, dates can also move backwards, for example when a file is restored from an older backup[3]. That's why, when a response carries both, a cache sends both conditions, and the origin is expected to give If-None-Match priority.[3]\n\nSo your \"version sticker\" picture fits: the ETag is the sticker itself, and `Last-Modified` is a sticker that only records when it was printed.\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags); [2] Last-Modified and revalidation (https://cachebook.example/validation/last-modified); [3] Last-Modified and revalidation (https://cachebook.example/validation/last-modified)\n\nYou: ok so the tag is like a sticker and the date is just when it was printed, got it. one thing though: if the server sends both an ETag and Last-Modified, does the browser send back both headers next time? and what does 'priority' mean there, like the server only checks one of them?\n\nTutor: Yes, the browser can send both. A cache that holds both validators sends both conditions, so the request carries `If-None-Match` and `If-Modified-Since`. When a response carries both, a cache sends both conditions, and the origin is expected to give If-None-Match priority.[1]\n\n\"Priority\" means the server doesn't reach a verdict from both headers and combine them. It uses the ETag as the deciding check and ignores the date. The reason is in the limits of dates: a resource that changes twice within the same second can produce two versions with the same Last-Modified value[1], so a date match alone can't prove two copies are identical. The tag is the more reliable answer, so it wins.\n\nIn practice:\n- **ETag matches:** the server can reply 304, even if the date looks different (for example, after a server move changed the clock).\n- **ETag doesn't match:** the server sends a full response, even if the date suggests nothing changed.\n\nThe source doesn't spell out that second case in detail, so treat it as the logical consequence of \"ETag takes priority\" rather than a quoted rule.\n\nA note on my earlier answers: the numbered source markers I used before weren't backed by a search in this session. I've now checked the roadmap material, and the points above come from it.\n\nQuick check: if a server sends an ETag of `\"abc\"` and a Last-Modified date from yesterday, but the client's stored ETag is `\"xyz\"`, what status should the server return, and why?\n  Sources: [1] Last-Modified and revalidation (https://cachebook.example/validation/last-modified)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChZsm9RznXXh5rtDHdfFG",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\": \"hmm ok so if the etag is xyz and the server has abc, it doesn't match, so the server sends a full 200 back? i think the date doesn't matter then even if it's from yesterday. wait, is 200 the normal status for a full response? what does 304 actually mean again, like is it an error?\", \"done\": false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2638
+      },
+      "cache_creation_input_tokens": 2638,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 107,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}
