@@ -1,0 +1,150 @@
+{
+  "sessions": [
+    {
+      "id": "tutor-lesson",
+      "mode": "tutor",
+      "turns": [
+        {
+          "turn": {
+            "action": "start"
+          },
+          "split": "test"
+        },
+        {
+          "turn": {
+            "resume": {
+              "choice": "skip"
+            }
+          },
+          "split": "test"
+        },
+        {
+          "turn": {
+            "text": "I would like to learn about Cache-Control today."
+          },
+          "split": "test"
+        },
+        {
+          "turn": {
+            "text": "What does max-age actually control?"
+          },
+          "split": "test"
+        },
+        {
+          "turn": {
+            "text": "So does no-cache mean the response is never stored?"
+          },
+          "split": "test"
+        },
+        {
+          "turn": {
+            "text": "How is that different from no-store?"
+          },
+          "split": "dev"
+        },
+        {
+          "turn": {
+            "text": "Thanks, can you sum up the key points?"
+          },
+          "split": "dev"
+        }
+      ]
+    },
+    {
+      "id": "qa-1",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "What does max-age do in Cache-Control?"
+          },
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "id": "qa-2",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "What is the difference between a private and a shared cache?"
+          },
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "id": "qa-3",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "How does an ETag let a client revalidate a cached copy?"
+          },
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "id": "qa-4",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "Why do HTTP caches exist?"
+          },
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "id": "qa-5",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "WHAT DOES MAX-AGE DO IN CACHE-CONTROL"
+          },
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "id": "qa-6",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "What is the difference between max-age and s-maxage?"
+          },
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "id": "qa-7",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "how does an etag let a client revalidate a cached copy?!"
+          },
+          "split": "test"
+        }
+      ]
+    },
+    {
+      "id": "qa-8",
+      "mode": "qa",
+      "turns": [
+        {
+          "turn": {
+            "text": "  What is the difference between a private and a shared cache.  "
+          },
+          "split": "test"
+        }
+      ]
+    }
+  ]
+}

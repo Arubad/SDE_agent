@@ -1,0 +1,648 @@
+{
+  "eval": "cost",
+  "split": "all",
+  "provider": "replay",
+  "n": 18,
+  "harness_errors": 0,
+  "cost_usd": 0.023253,
+  "modes": {
+    "on": {
+      "turns": 15,
+      "completed": 15,
+      "answer_cache_hits": 3,
+      "cost_usd": 0.008368,
+      "cost_per_completed_turn_usd": 0.0005578666666666667,
+      "prompt_cache_hit_rate": 0.6132325141776938,
+      "input_tokens": 110,
+      "output_tokens": 7341,
+      "cache_read_tokens": 51904,
+      "cache_write_tokens": 32626
+    },
+    "off": {
+      "turns": 15,
+      "completed": 15,
+      "answer_cache_hits": 0,
+      "cost_usd": 0.014885,
+      "cost_per_completed_turn_usd": 0.0009923333333333333,
+      "prompt_cache_hit_rate": 0.0,
+      "input_tokens": 103651,
+      "output_tokens": 9042,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    }
+  },
+  "deltas": {
+    "cost_usd": -43.78233120591199,
+    "cost_per_completed_turn_usd": -43.78233120591199,
+    "prompt_cache_hit_rate": null,
+    "answer_cache_hits": null,
+    "input_tokens": -99.89387463700302,
+    "output_tokens": -18.8122096881221,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "turns": 0.0,
+    "completed": 0.0
+  },
+  "configs": {
+    "on/tutor-lesson": {
+      "session": "tutor-lesson",
+      "session_mode": "tutor",
+      "turns": [
+        {
+          "input": "action",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "I would like to learn about Cache-Control today.",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001659,
+          "input_tokens": 14,
+          "output_tokens": 1890,
+          "cache_read_tokens": 6331,
+          "cache_write_tokens": 4477,
+          "llm_calls": 5
+        },
+        {
+          "input": "resume:approved",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "What does max-age actually control?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000799,
+          "input_tokens": 10,
+          "output_tokens": 856,
+          "cache_read_tokens": 5551,
+          "cache_write_tokens": 2515,
+          "llm_calls": 3
+        },
+        {
+          "input": "So does no-cache mean the response is never stored?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001278,
+          "input_tokens": 10,
+          "output_tokens": 933,
+          "cache_read_tokens": 5770,
+          "cache_write_tokens": 6020,
+          "llm_calls": 3
+        },
+        {
+          "input": "How is that different from no-store?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001139,
+          "input_tokens": 10,
+          "output_tokens": 771,
+          "cache_read_tokens": 6497,
+          "cache_write_tokens": 5504,
+          "llm_calls": 3
+        },
+        {
+          "input": "Thanks, can you sum up the key points?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000219,
+          "input_tokens": 4,
+          "output_tokens": 11,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 1707,
+          "llm_calls": 1
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.005094,
+      "config": "on/tutor-lesson",
+      "mode": "on"
+    },
+    "on/qa-1": {
+      "session": "qa-1",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "What does max-age do in Cache-Control?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": false,
+          "cost_usd": 0.00065,
+          "input_tokens": 10,
+          "output_tokens": 636,
+          "cache_read_tokens": 5551,
+          "cache_write_tokens": 2207,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.00065,
+      "config": "on/qa-1",
+      "mode": "on"
+    },
+    "on/qa-2": {
+      "session": "qa-2",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "What is the difference between a private and a shared cache?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000619,
+          "input_tokens": 10,
+          "output_tokens": 602,
+          "cache_read_tokens": 5551,
+          "cache_write_tokens": 2090,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.000619,
+      "config": "on/qa-2",
+      "mode": "on"
+    },
+    "on/qa-3": {
+      "session": "qa-3",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "How does an ETag let a client revalidate a cached copy?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000636,
+          "input_tokens": 10,
+          "output_tokens": 607,
+          "cache_read_tokens": 5551,
+          "cache_write_tokens": 2207,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.000636,
+      "config": "on/qa-3",
+      "mode": "on"
+    },
+    "on/qa-4": {
+      "session": "qa-4",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "Why do HTTP caches exist?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000579,
+          "input_tokens": 10,
+          "output_tokens": 500,
+          "cache_read_tokens": 5551,
+          "cache_write_tokens": 2178,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.000579,
+      "config": "on/qa-4",
+      "mode": "on"
+    },
+    "on/qa-5": {
+      "session": "qa-5",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "WHAT DOES MAX-AGE DO IN CACHE-CONTROL",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": true,
+          "cost_usd": 7.2e-05,
+          "input_tokens": 4,
+          "output_tokens": 10,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 529,
+          "llm_calls": 1
+        }
+      ],
+      "error": null,
+      "cost_usd": 7.2e-05,
+      "config": "on/qa-5",
+      "mode": "on"
+    },
+    "on/qa-6": {
+      "session": "qa-6",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "What is the difference between max-age and s-maxage?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000578,
+          "input_tokens": 10,
+          "output_tokens": 505,
+          "cache_read_tokens": 5551,
+          "cache_write_tokens": 2154,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.000578,
+      "config": "on/qa-6",
+      "mode": "on"
+    },
+    "on/qa-7": {
+      "session": "qa-7",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "how does an etag let a client revalidate a cached copy?!",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": true,
+          "cost_usd": 7e-05,
+          "input_tokens": 4,
+          "output_tokens": 10,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 520,
+          "llm_calls": 1
+        }
+      ],
+      "error": null,
+      "cost_usd": 7e-05,
+      "config": "on/qa-7",
+      "mode": "on"
+    },
+    "on/qa-8": {
+      "session": "qa-8",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "  What is the difference between a private and a shared cache.  ",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": true,
+          "answer_cache_hit": true,
+          "cost_usd": 7e-05,
+          "input_tokens": 4,
+          "output_tokens": 10,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 518,
+          "llm_calls": 1
+        }
+      ],
+      "error": null,
+      "cost_usd": 7e-05,
+      "config": "on/qa-8",
+      "mode": "on"
+    },
+    "off/tutor-lesson": {
+      "session": "tutor-lesson",
+      "session_mode": "tutor",
+      "turns": [
+        {
+          "input": "action",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "I would like to learn about Cache-Control today.",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001961,
+          "input_tokens": 10322,
+          "output_tokens": 1858,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 5
+        },
+        {
+          "input": "resume:approved",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "What does max-age actually control?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001195,
+          "input_tokens": 8024,
+          "output_tokens": 786,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        },
+        {
+          "input": "So does no-cache mean the response is never stored?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.00147,
+          "input_tokens": 10296,
+          "output_tokens": 881,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        },
+        {
+          "input": "How is that different from no-store?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001456,
+          "input_tokens": 11436,
+          "output_tokens": 625,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        },
+        {
+          "input": "Thanks, can you sum up the key points?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000165,
+          "input_tokens": 1593,
+          "output_tokens": 11,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 1
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.006247,
+      "config": "off/tutor-lesson",
+      "mode": "off"
+    },
+    "off/qa-1": {
+      "session": "qa-1",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "What does max-age do in Cache-Control?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001063,
+          "input_tokens": 7768,
+          "output_tokens": 572,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.001063,
+      "config": "off/qa-1",
+      "mode": "off"
+    },
+    "off/qa-2": {
+      "session": "qa-2",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "What is the difference between a private and a shared cache?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001086,
+          "input_tokens": 7651,
+          "output_tokens": 642,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.001086,
+      "config": "off/qa-2",
+      "mode": "off"
+    },
+    "off/qa-3": {
+      "session": "qa-3",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "How does an ETag let a client revalidate a cached copy?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.00111,
+          "input_tokens": 7768,
+          "output_tokens": 667,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.00111,
+      "config": "off/qa-3",
+      "mode": "off"
+    },
+    "off/qa-4": {
+      "session": "qa-4",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "Why do HTTP caches exist?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001046,
+          "input_tokens": 7739,
+          "output_tokens": 545,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.001046,
+      "config": "off/qa-4",
+      "mode": "off"
+    },
+    "off/qa-5": {
+      "session": "qa-5",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "WHAT DOES MAX-AGE DO IN CACHE-CONTROL",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001074,
+          "input_tokens": 7851,
+          "output_tokens": 577,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.001074,
+      "config": "off/qa-5",
+      "mode": "off"
+    },
+    "off/qa-6": {
+      "session": "qa-6",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "What is the difference between max-age and s-maxage?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001059,
+          "input_tokens": 7780,
+          "output_tokens": 562,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.001059,
+      "config": "off/qa-6",
+      "mode": "off"
+    },
+    "off/qa-7": {
+      "session": "qa-7",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "how does an etag let a client revalidate a cached copy?!",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001113,
+          "input_tokens": 7768,
+          "output_tokens": 673,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.001113,
+      "config": "off/qa-7",
+      "mode": "off"
+    },
+    "off/qa-8": {
+      "session": "qa-8",
+      "session_mode": "qa",
+      "turns": [
+        {
+          "input": "  What is the difference between a private and a shared cache.  ",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001087,
+          "input_tokens": 7655,
+          "output_tokens": 643,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.001087,
+      "config": "off/qa-8",
+      "mode": "off"
+    }
+  }
+}
