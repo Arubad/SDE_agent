@@ -331,7 +331,7 @@ def _notes_files(engine, slug: str) -> dict[str, str] | JSONResponse:
         return notes.render_notes(engine, slug)
     except LookupError:
         return _no_roadmap(slug)
-    except ValueError:
+    except notes.NoApprovedSpec:
         return _error(409, NO_SPEC.format(slug=slug))
 
 
@@ -345,7 +345,7 @@ def rebuild_notes(slug: str, request: Request):
         return notes.export_roadmap(request.app.state.engine, settings, slug)  # renders inside the folder lock
     except LookupError:
         return _no_roadmap(slug)
-    except ValueError:
+    except notes.NoApprovedSpec:
         return _error(409, NO_SPEC.format(slug=slug))
     except OSError as exc:
         return _error(503, f"Couldn't write notes to {settings.notes_dir}: {type(exc).__name__}")

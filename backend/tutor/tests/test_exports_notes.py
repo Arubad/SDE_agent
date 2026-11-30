@@ -149,7 +149,8 @@ def test_body_fields_cannot_inject_html_headings_or_wikilinks(engine):
         s.add(Resource(roadmap_id=rm, key="r1", stage_id="s1", skill_ids=["pods"], title="R <img src=z>\n# T",
                        kind="doc", url="https://example.com/a", status="done"))
     files = notes.render_notes(engine, "k8s")
-    for path, body in files.items():
+    for path, text_ in files.items():
+        body = text_.split("\n---\n", 1)[1]  # the frontmatter is a quoted scalar and keeps the title as is
         assert "<img" not in body and "<b>" not in body and "<script" not in body, path
         assert "\n## Injected" not in body and "\n## Sneaky" not in body and "\n# Evil" not in body, path
         assert "[[Injected]]" not in body and "[[Two]]" not in body and "\n# T" not in body, path
@@ -206,7 +207,7 @@ def test_unknown_roadmap_and_missing_spec(engine):
         notes.render_notes(engine, "nope")
     with session_scope(engine) as s:
         create_roadmap(s, slug="bare", title="Bare", source_text="x")
-    with pytest.raises(ValueError):
+    with pytest.raises(notes.NoApprovedSpec):
         notes.render_notes(engine, "bare")
 
 
@@ -561,3 +562,61 @@ def test_notes_export_off_blocks_post_but_not_the_zip(engine, curated, tmp_path)
         assert c.post("/api/roadmaps/k8s/notes").status_code == 409
         assert c.get("/api/roadmaps/k8s/notes.zip").status_code == 200
     assert not (tmp_path / "n").exists()
+
+
+# --- Phase 6a follow-ups ----------------------------------------------------------------------------------
+
+def test_no_spec_raises_no_approved_spec(engine):
+    with session_scope(engine) as s:
+        create_roadmap(s, slug="bare", title="Bare", source_text="x")
+    with pytest.raises(notes.NoApprovedSpec):
+        notes.render_notes(engine, "bare")
+    assert not issubclass(notes.NoApprovedSpec, ValueError)
+
+
+def test_notes_routes_map_only_no_spec_to_409(client, engine, monkeypatch, tmp_path):
+    with session_scope(engine) as s:
+        create_roadmap(s, slug="bare", title="Bare", source_text="x")
+    for r in (client.post("/api/roadmaps/bare/notes"), client.get("/api/roadmaps/bare/notes.zip")):
+        assert r.status_code == 409 and r.json() == {"error": "Roadmap 'bare' has no approved spec yet."}
+    _seed(engine)
+
+    def boom(*a, **k):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(notes, "render_notes", boom)
+    app = create_app(Settings(web_dist=tmp_path / "no-dist", embedder="hash", notes_dir=tmp_path / "n"), engine=engine)
+    with local_client(app, raise_server_exceptions=False) as c:
+        assert c.get("/api/roadmaps/k8s/notes.zip").status_code == 500
+
+
+def test_frontmatter_title_is_not_body_escaped(engine):
+    rm = _seed(engine)
+    _session(engine, rm, title="a <b> [[c]]")
+    files = notes.render_notes(engine, "k8s")
+    session = next(v for k, v in files.items() if k.startswith("sessions/"))
+    assert 'title: "a <b> [[c]]"' in session
+    assert "# a &lt;b&gt; \\[\\[c\\]\\]" in session
+
+
+def test_resource_url_control_chars_are_percent_encoded():
+    assert notes._md_url("https://x.example/a\tb\nc\x7f<d>") == "https://x.example/a%09b%0Ac%7F%3Cd%3E"
+
+
+def test_symlinked_note_is_skipped_not_fatal(tmp_path):
+    notes.write_notes(tmp_path, "k8s", FILES)
+    outside = tmp_path / "outside.md"
+    outside.write_text("secret")
+    note = tmp_path / "k8s" / "skills" / "A.md"
+    note.unlink()
+    note.symlink_to(outside)
+    out = notes.write_notes(tmp_path, "k8s", {"Hub.md": "hub2", "skills/A.md": "a2", "sessions/2026-11-25 S.md": "s2"})
+    assert out["skipped"] >= 1
+    assert outside.read_text() == "secret"
+    assert (tmp_path / "k8s" / "Hub.md").read_text() == "hub2"
+    assert (tmp_path / "k8s" / "sessions" / "2026-11-25 S.md").read_text() == "s2"
+
+
+def test_rel_escaping_the_folder_still_raises(tmp_path):
+    with pytest.raises(OSError):
+        notes.write_notes(tmp_path, "k8s", {"../x.md": "y"})

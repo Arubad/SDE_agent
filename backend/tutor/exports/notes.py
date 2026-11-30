@@ -39,6 +39,11 @@ from backend.tutor.tutor import planner
 
 log = logging.getLogger(__name__)
 
+
+class NoApprovedSpec(Exception):
+    """The roadmap exists but has no approved spec yet, so there is nothing to export. Not a ValueError, so a
+    stray ValueError from rendering is never mistaken for it."""
+
 MANIFEST = ".roadmap-tutor.json"
 MAX_NAME = 80
 MAX_NAME_BYTES = 200  # file systems cap a name at 255 bytes: this leaves room for a suffix and `.md`
@@ -103,6 +108,12 @@ def _block(value) -> str:
     return _brackets(_angle(_s(value).strip()))
 
 
+def _plain(value) -> str:
+    """A frontmatter value: redacted and on one line, with no body escaping (the JSON quoting in `_q` is its
+    escaping; `&lt;` or `\\[` would show up literally in Obsidian's properties)."""
+    return " ".join(_s(value).split())
+
+
 def _q(value) -> str:
     """A frontmatter scalar: a JSON string is a valid YAML double-quoted scalar."""
     return json.dumps(value, ensure_ascii=False)
@@ -130,7 +141,7 @@ def _frontmatter(fields: list[tuple[str, object]]) -> str:
 def _md_url(url: str) -> str | None:
     if not re.match(r"https?://", url or "", re.I):
         return None
-    return url.strip().replace(" ", "%20").replace("(", "%28").replace(")", "%29")
+    return re.sub(r"[\x00-\x20\x7f<>()]", lambda m: f"%{ord(m.group()):02X}", url.strip())
 
 
 def _zone(name: str) -> ZoneInfo | timezone:
@@ -146,7 +157,7 @@ def _load(engine, slug: str) -> dict:
         if rm is None:
             raise LookupError(f"No roadmap '{slug}'")
         if not (rm.spec or {}).get("stages"):
-            raise ValueError(f"Roadmap '{slug}' has no approved spec")
+            raise NoApprovedSpec(f"Roadmap '{slug}' has no approved spec")
         sessions = [{"title": t.title, "summary": t.summary, "started_at": t.started_at, "skills": list(t.skills or []),
                      "changes": list(t.mastery_changes or [])}
                     for t in s.scalars(select(TutorSession).where(
@@ -193,7 +204,7 @@ def render_notes(engine, slug: str) -> dict[str, str]:
         known = [i for i in t["skills"] if i in by_id]
         changes = {c.get("skill_id"): c for c in t["changes"] if isinstance(c, dict)}
         title = _inline(t["title"]) or "Session"
-        out = [_frontmatter([("title", title), ("date", date), ("roadmap", _link(hub)),
+        out = [_frontmatter([("title", _plain(t["title"]) or "Session"), ("date", date), ("roadmap", _link(hub)),
                              ("skills", [_link(stem[i]) for i in known])]),
                f"\n# {title}\n\nRoadmap: {_link(hub)}\n\n## Summary\n\n{_block(t['summary']) or 'No summary.'}\n"]
         if known:
@@ -211,7 +222,7 @@ def render_notes(engine, slug: str) -> dict[str, str]:
         i, entry = sk["id"], progress.get(sk["id"]) or {}
         title = _inline(sk["title"])
         mine = [(n, d_) for n, t, d_ in reversed(sessions) if i in t["skills"]]  # newest first
-        out = [_frontmatter([("title", title), ("roadmap", _link(hub)), ("mastery", _pct(entry.get("mastery") or 0))]),
+        out = [_frontmatter([("title", _plain(sk["title"])), ("roadmap", _link(hub)), ("mastery", _pct(entry.get("mastery") or 0))]),
                f"\n# {title}\n\nRoadmap: {_link(hub)} · Mastery: {_pct(entry.get('mastery') or 0)}\n"]
 
         def section(heading: str, lines: list[str]) -> None:
@@ -233,7 +244,7 @@ def render_notes(engine, slug: str) -> dict[str, str]:
         files[f"skills/{stem[i]}.md"] = "".join(out)
 
     # hub
-    out = [_frontmatter([("title", _inline(d["title"])), ("type", "roadmap")]), f"\n# {_inline(d['title'])}\n"]
+    out = [_frontmatter([("title", _plain(d["title"])), ("type", "roadmap")]), f"\n# {_inline(d['title'])}\n"]
     for stage in spec["stages"]:
         out.append(f"\n## {_inline(stage.get('title'))}\n")
         for sk in stage.get("skills", []):
@@ -377,9 +388,12 @@ def write_notes(root: Path, slug: str, files: dict[str, str]) -> dict:
         mine: dict[str, Path] = {}
         for rel in files:
             target = folder / rel
-            if not _inside(base, target):
-                raise OSError(f"refusing to write outside the notes folder: {rel}")
             if rel in left_alone:
+                continue
+            if not _inside(base, target.parent):
+                raise OSError(f"refusing to write outside the notes folder: {rel}")
+            if target.is_symlink() or not _inside(base, target):
+                left_alone.add(rel)  # a link (a note the learner replaced): never followed, never overwritten
                 continue
             if _present(target) and not (rel in old and _exact(target)):
                 left_alone.add(rel)  # not ours (or only spelled like ours): never overwritten, never claimed
