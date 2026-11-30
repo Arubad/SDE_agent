@@ -31,6 +31,7 @@ from backend.tutor.jobs.worker import JobContext, WorkerPool, maybe_settle
 from backend.tutor.mcp.build import OWN_SERVERS, build_gateway, build_own_servers
 from backend.tutor.mcp.http import LOOPBACK_HOSTS, host_name, loopback_origin, mount_mcp
 from backend.tutor.mcp.registry import set_enabled
+from backend.tutor.oauth.routes import oauth_routes
 from backend.tutor.repo import DuplicateRoadmap, create_roadmap, get_roadmap_by_slug, list_roadmaps
 from backend.tutor.roadmap.parse import normalize_spec
 from backend.tutor.settings import Settings
@@ -121,8 +122,9 @@ class _TracingMiddleware:
 
 
 def create_app(settings: Settings, *, engine: Engine | None = None, handlers: dict | None = None,
-               on_settled=None, tutor_groups: dict | None = None) -> FastAPI:
-    """`tutor_groups` overrides tutor graph groups by name (`build_tutor_graph`'s `groups`; tests plug in nodes)."""
+               on_settled=None, tutor_groups: dict | None = None, oauth_fetch_client=None) -> FastAPI:
+    """`tutor_groups` overrides tutor graph groups by name (`build_tutor_graph`'s `groups`; tests plug in nodes).
+    `oauth_fetch_client` replaces the authorization server's client-document fetch (tests; public mode only)."""
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         settings.validate()
@@ -415,6 +417,9 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
     app.include_router(tutor_api.router)  # before the SPA catch-all
     app.include_router(memory_api.router)
     app.include_router(approvals_api.router)
+    if settings.public_mode:  # the OAuth authorization server for remote MCP clients (A3)
+        app.router.routes.extend(oauth_routes(lambda: app.state.engine, settings, _lockout_key,
+                                              fetch_client=oauth_fetch_client))
 
     dist = Path(settings.web_dist).resolve()
     index = dist / "index.html"
@@ -422,7 +427,7 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def spa(full_path: str):
-            if full_path.split("/", 1)[0] in ("api", "mcp"):
+            if full_path.split("/", 1)[0] in ("api", "mcp", "oauth", ".well-known"):
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
             candidate = (dist / full_path).resolve()
             if full_path and candidate.is_file() and candidate.is_relative_to(dist):

@@ -60,6 +60,15 @@ def test_public_base_url_accepts_an_https_origin(monkeypatch, value):
         "https://tutor.example.com:8443"
 
 
+def test_public_base_url_lowercases_scheme_and_host(monkeypatch):
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "secret")
+    s = load_settings({"PUBLIC_MODE": "true", "PUBLIC_BASE_URL": "HTTPS://Tutor.Example.com"})
+    s.validate()
+    assert s.public_base_url == "https://tutor.example.com"
+    assert load_settings({"PUBLIC_BASE_URL": " HTTPS://Tutor.Example.com:8443/ "}).public_base_url == \
+        "https://tutor.example.com:8443"
+
+
 @pytest.mark.parametrize("value", ["true", "TRUE", "True", "1", "yes", "YES", "on", " On "])
 def test_public_mode_true_spellings(value):
     assert load_settings({"PUBLIC_MODE": value}).public_mode is True

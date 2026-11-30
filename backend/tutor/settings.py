@@ -97,8 +97,13 @@ def _is_https_origin(url: str) -> bool:
 
 
 def _public_base_url(raw: str | None) -> str | None:
-    """Trimmed, with any trailing `/` dropped; empty means unset. `validate()` checks the shape."""
+    """Trimmed, with any trailing `/` dropped and the scheme and host lowercased (the issuer and the resource URLs
+    are compared as strings); empty means unset. `validate()` checks the shape."""
     value = (raw or "").strip().rstrip("/")
+    scheme, sep, rest = value.partition("://")
+    if sep:
+        authority, slash, tail = rest.partition("/")
+        value = f"{scheme.lower()}://{authority.lower()}{slash}{tail}"
     return value or None
 
 

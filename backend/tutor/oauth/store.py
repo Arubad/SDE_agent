@@ -9,6 +9,8 @@
 - A refresh token rotates on every use. Presenting one that was rotated out (or otherwise revoked) revokes its whole
   grant (reuse detection), in `load_refresh` as well as `rotate_refresh`: the `mcp` SDK token endpoint loads the
   refresh token first and answers `invalid_grant` itself when the load returns None.
+- Likewise an authorization code presented again after its exchange revokes its grant (`load_code`,
+  `exchange_code`).
 - `expires_at` values handed back are Unix seconds (int), the shape the `mcp` SDK's token models take.
 - Nothing here logs.
 """
@@ -65,6 +67,20 @@ def create_request(engine: Engine, client_id: str, client_name: str | None, para
     return raw
 
 
+def load_request(engine: Engine, raw_id: str) -> dict | None:
+    """Read a live request without using it up (the consent page shows it). The shape `take_request` returns, or
+    None if it is missing or expired."""
+    if not _usable(raw_id):
+        return None
+    stmt = (select(OAuthRequest.client_id, OAuthRequest.client_name, OAuthRequest.params)
+            .where(OAuthRequest.id_hash == _hash(raw_id), OAuthRequest.expires_at > func.now()))
+    with engine.connect() as conn:
+        row = conn.execute(stmt).one_or_none()
+    if row is None:
+        return None
+    return {"client_id": row.client_id, "client_name": row.client_name, "params": row.params}
+
+
 def take_request(engine: Engine, raw_id: str) -> dict | None:
     """Single use: the row is deleted whatever its age. `{"client_id", "client_name", "params"}`, or None if it is
     missing or expired."""
@@ -101,9 +117,19 @@ def issue_code(engine: Engine, grant_id: uuid.UUID, code_challenge: str, redirec
     return raw
 
 
+def _revoke_if_replayed(conn: Connection, raw: str) -> None:
+    """A code presented again after its exchange revokes its grant (OAuth 2.1: the tokens issued from it may be in
+    the wrong hands)."""
+    grant_id = conn.execute(select(OAuthCode.grant_id).where(OAuthCode.code_hash == _hash(raw),
+                                                             OAuthCode.used_at.is_not(None))).scalar_one_or_none()
+    if grant_id is not None:
+        _revoke_grant(conn, grant_id)
+
+
 def load_code(engine: Engine, raw: str) -> dict | None:
     """`{"grant_id", "client_id", "scopes", "resource", "code_challenge", "redirect_uri", "redirect_uri_explicit",
-    "expires_at"}`, or None if the code is unknown, used, expired or its grant is revoked."""
+    "expires_at"}`, or None if the code is unknown, used, expired or its grant is revoked. A used code (a replay)
+    also revokes its grant: the `mcp` SDK token endpoint loads the code first and answers `invalid_grant` itself."""
     if not _usable(raw):
         return None
     stmt = (select(OAuthCode.grant_id, OAuthCode.code_challenge, OAuthCode.redirect_uri,
@@ -112,10 +138,11 @@ def load_code(engine: Engine, raw: str) -> dict | None:
             .join(OAuthGrant, OAuthGrant.id == OAuthCode.grant_id)
             .where(OAuthCode.code_hash == _hash(raw), OAuthCode.used_at.is_(None),
                    OAuthCode.expires_at > func.now(), OAuthGrant.revoked_at.is_(None)))
-    with engine.connect() as conn:
+    with engine.begin() as conn:
         row = conn.execute(stmt).one_or_none()
-    if row is None:
-        return None
+        if row is None:
+            _revoke_if_replayed(conn, raw)
+            return None
     return {"grant_id": row.grant_id, "client_id": row.client_id, "scopes": list(row.scopes),
             "resource": row.resource, "code_challenge": row.code_challenge, "redirect_uri": row.redirect_uri,
             "redirect_uri_explicit": row.redirect_uri_explicit, "expires_at": _epoch(row.expires_at)}
@@ -123,7 +150,8 @@ def load_code(engine: Engine, raw: str) -> dict | None:
 
 def exchange_code(engine: Engine, raw: str) -> dict:
     """Mark the code used and issue an access and a refresh token. Raises `InvalidGrant` when the code cannot be
-    exchanged (unknown, used, expired, or its grant revoked); of two concurrent exchanges only one wins."""
+    exchanged (unknown, used, expired, or its grant revoked). A used code (a replay) also revokes its grant; of two
+    concurrent exchanges one wins and the other, a replay, then revokes the winner's grant."""
     if not _usable(raw):
         raise InvalidGrant()
     live_grants = select(OAuthGrant.id).where(OAuthGrant.revoked_at.is_(None))
@@ -133,9 +161,10 @@ def exchange_code(engine: Engine, raw: str) -> dict:
             .values(used_at=func.now()).returning(OAuthCode.grant_id))
     with engine.begin() as conn:
         grant_id = conn.execute(stmt).scalar_one_or_none()
-        if grant_id is None:
-            raise InvalidGrant()
-        return _issue_pair(conn, grant_id)
+        if grant_id is not None:
+            return _issue_pair(conn, grant_id)
+        _revoke_if_replayed(conn, raw)  # committed with this block, before the refusal
+    raise InvalidGrant()
 
 
 def _issue_pair(conn: Connection, grant_id: uuid.UUID) -> dict:

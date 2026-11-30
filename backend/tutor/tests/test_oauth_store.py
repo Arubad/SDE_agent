@@ -96,6 +96,14 @@ def test_resource_urls():
     assert server_for_resource(BASE, "https://evil.example/mcp/knowledge") is None
     assert server_for_resource(BASE, "https://tutor.example.com/mcp/knowledge/x") is None
     assert server_for_resource(BASE, "") is None
+    # scheme and host compare case-insensitively; the path exactly, with one trailing `/` tolerated
+    assert server_for_resource(BASE, "https://TUTOR.example.com/mcp/knowledge") == "knowledge"
+    assert server_for_resource(BASE, "HTTPS://Tutor.Example.COM/mcp/learner/") == "learner"
+    assert server_for_resource(BASE, "https://tutor.example.com/MCP/knowledge") is None
+    assert server_for_resource(BASE, "https://tutor.example.com/mcp/knowledge//") is None
+    assert server_for_resource(BASE, "https://tutor.example.com/mcp/knowledge?x=1") is None
+    assert server_for_resource(BASE, "https://tutor.example.com/mcp/knowledge#f") is None
+    assert server_for_resource(BASE, "http://tutor.example.com/mcp/knowledge") is None
 
 
 # ---- the store -----------------------------------------------------------------------------------------------------
@@ -154,10 +162,11 @@ def test_code_single_use_and_expiry(engine):
     assert loaded["client_id"] == "https://client.example/meta.json"
     assert isinstance(loaded["expires_at"], int)
     store.exchange_code(engine, code)
-    assert store.load_code(engine, code) is None  # used
+    assert store.load_code(engine, code) is None  # used (and replayed: see test_code_replay_revokes_grant)
     with pytest.raises(store.InvalidGrant):
         store.exchange_code(engine, code)
 
+    grant_id = _grant(engine)  # the replay above revoked the first grant
     expired = _code(engine, grant_id)
     _expire(engine, "oauth_codes", "code_hash", expired)
     assert store.load_code(engine, expired) is None
@@ -174,6 +183,38 @@ def test_code_single_use_and_expiry(engine):
         lifetime = conn.execute(text("SELECT round(extract(epoch FROM expires_at - now())) FROM oauth_codes "
                                      "WHERE code_hash = :h"), {"h": _sha(revoked)}).scalar_one()
     assert abs(lifetime - 300) <= 5
+
+
+@pytest.mark.parametrize("replay", ["load", "exchange"])
+def test_code_replay_revokes_grant(engine, replay):
+    """OAuth 2.1: a code presented again after its exchange is refused and its grant revoked, so the tokens from the
+    first exchange stop working. The SDK token endpoint loads the code first; a direct exchange is caught too."""
+    grant_id = _grant(engine)
+    code = _code(engine, grant_id)
+    first = store.exchange_code(engine, code)
+    assert store.verify_access(engine, first["access_token"]) is not None
+    if replay == "load":
+        assert store.load_code(engine, code) is None
+    else:
+        with pytest.raises(store.InvalidGrant):
+            store.exchange_code(engine, code)
+    assert store.verify_access(engine, first["access_token"]) is None
+    assert store.load_refresh(engine, first["refresh_token"]) is None
+    assert not _listed(engine, grant_id)
+    assert store.revoke_grant(engine, grant_id) is False  # already revoked
+
+
+def test_unknown_or_expired_code_does_not_revoke(engine):
+    grant_id, out = _tokens(engine)
+    unused = _code(engine, grant_id)
+    _expire(engine, "oauth_codes", "code_hash", unused)
+    assert store.load_code(engine, unused) is None
+    with pytest.raises(store.InvalidGrant):
+        store.exchange_code(engine, unused)
+    assert store.load_code(engine, "unknown") is None
+    with pytest.raises(store.InvalidGrant):
+        store.exchange_code(engine, "unknown")
+    assert store.verify_access(engine, out["access_token"]) is not None
 
 
 def test_refresh_rotates(engine):
@@ -316,6 +357,10 @@ def test_request_is_single_use_and_expires(engine):
         lifetime = conn.execute(text("SELECT round(extract(epoch FROM expires_at - now())) FROM oauth_requests "
                                      "WHERE id_hash = :h"), {"h": _sha(raw)}).scalar_one()
     assert abs(lifetime - 600) <= 5
+    peeked = store.load_request(engine, raw)  # the consent page reads it without using it up
+    assert peeked == {"client_id": "https://client.example/meta.json", "client_name": "Test client",
+                      "params": params}
+    assert store.load_request(engine, raw) == peeked
     taken = store.take_request(engine, raw)
     assert taken == {"client_id": "https://client.example/meta.json", "client_name": "Test client",
                      "params": params}
@@ -323,8 +368,10 @@ def test_request_is_single_use_and_expires(engine):
 
     expired = store.create_request(engine, "https://client.example/meta.json", None, params)
     _expire(engine, "oauth_requests", "id_hash", expired)
+    assert store.load_request(engine, expired) is None
     assert store.take_request(engine, expired) is None
     with engine.connect() as conn:  # an expired request is deleted too
         assert conn.execute(text("SELECT count(*) FROM oauth_requests WHERE id_hash = :h"),
                             {"h": _sha(expired)}).scalar_one() == 0
     assert store.take_request(engine, "unknown") is None
+    assert store.load_request(engine, "unknown") is None and store.load_request(engine, raw) is None
