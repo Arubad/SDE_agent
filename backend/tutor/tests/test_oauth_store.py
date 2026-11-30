@@ -599,13 +599,18 @@ def _race(fn, n=2):
             out[i] = ("ok", fn())
         except store.InvalidGrant:
             out[i] = ("invalid", None)
+        except BaseException as exc:  # keep the real error for the assertion below
+            out[i] = ("error", exc)
 
     threads = [threading.Thread(target=work, args=(i,)) for i in range(n)]
     for t in threads:
         t.start()
     for t in threads:
         t.join(30)
-    assert all(o is not None for o in out)
+    assert all(o is not None for o in out), "a thread did not finish"
+    errors = [v for kind, v in out if kind == "error"]
+    if errors:
+        raise errors[0]
     return out
 
 
@@ -629,9 +634,9 @@ def test_concurrent_refresh_revokes_grant(engine):
     assert all(kind == "ok" for kind, _ in out)
     pairs = [v for _, v in out if v is not None]
     assert len(pairs) <= 1
-    # P7: a second rotation of the used token is reuse; whatever the interleaving, the grant ends revoked
-    store.rotate_refresh(engine, pair["refresh_token"])
+    # P7: the row lock makes one thread rotate and the other present a rotated-out token, which revokes the grant
     assert not _listed(engine, grant_id)
+    assert store.rotate_refresh(engine, pair["refresh_token"]) is None  # reuse again: still refused
     for p in pairs:
         assert store.verify_access(engine, p["access_token"]) is None
         assert store.rotate_refresh(engine, p["refresh_token"]) is None
