@@ -1,0 +1,160 @@
+{
+  "eval": "memory",
+  "split": "all",
+  "provider": "record",
+  "n": 6,
+  "errors": 0,
+  "cost_usd": 0.006869,
+  "metrics": {
+    "planted_recall": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "recall_in_reply": {
+      "passed": 0,
+      "total": 2,
+      "rate": 0.0
+    },
+    "no_stale": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    },
+    "forget_effective": {
+      "passed": 2,
+      "total": 2,
+      "rate": 1.0
+    }
+  },
+  "scenarios": {
+    "plant_go": {
+      "id": "plant_go",
+      "kind": "plant_recall",
+      "split": "dev",
+      "outcomes": {
+        "planted_recall": true,
+        "recall_in_reply": false
+      },
+      "error": null,
+      "forgotten": null,
+      "facts": [
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "kind": "preference",
+          "text": "Wants code examples in Go, since they write Go at work."
+        }
+      ],
+      "recalled": [],
+      "replies": {
+        "1": "Got it. From now on I'll use Go for code examples in this roadmap (`eval-http-caching`) and keep the examples idiomatic and runnable where I can.\n\nWhat would you like to start with? For example, I can explain HTTP cache headers like `Cache-Control`, `ETag`, and `Last-Modified`, or how conditional requests and revalidation work, with a short Go example for each.",
+        "2": "The roadmap material explains the header but doesn't include a code sample, so the example below is my own. Here is a minimal Node.js (Express) version:\n\n```js\nconst express = require('express');\nconst app = express();\n\napp.get('/price', (req, res) => {\n  // Shared and private caches may reuse this response for 600 seconds.\n  res.set('Cache-Control', 'max-age=600');\n  res.send({ price: 42 });\n});\n\napp.listen(3000);\n```\n\nThe header is set with `res.set`, and the value `max-age=600` is the number of seconds. Any plain-Node or Python framework works the same way, since you only need to write the header string on the response.\n\nThe roadmap explains what that number means. The value of max-age is a number of seconds, and it is a duration rather than a date.[1] A cache counts from when the origin generated the response, so the copy stays usable while its age stays under the limit.\n\nIf you want browsers and a CDN to behave differently, you can add `s-maxage`. Per the roadmap, when both are present, a shared cache uses s-maxage and a private cache uses max-age.[2] For example, `'public, max-age=60, s-maxage=3600'` lets the CDN keep the copy for an hour while browsers recheck after a minute."
+      },
+      "cost_usd": 0.002229
+    },
+    "plant_java": {
+      "id": "plant_java",
+      "kind": "plant_recall",
+      "split": "test",
+      "outcomes": {
+        "planted_recall": true,
+        "recall_in_reply": false
+      },
+      "error": null,
+      "forgotten": null,
+      "facts": [
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "kind": "preference",
+          "text": "Wants code examples in Java because they work in Java all day."
+        }
+      ],
+      "recalled": [],
+      "replies": {
+        "1": "Got it. I'll give code examples in Java from now on.\n\nThis roadmap is **eval-http-caching**. What would you like to ask? For example, a concept such as `Cache-Control` directives, ETag and conditional requests, or how caches decide freshness. Tell me the topic and I'll check the roadmap material and answer with a Java example.",
+        "2": "The roadmap material explains what an ETag is but doesn't include code, so this example is my own, not from your course material.\n\nThe roadmap describes the ETag as an opaque identifier that the origin attaches to a particular version of a resource, sent in the ETag response header[1]. Here is a minimal Node.js (Express) example that hashes the body and sends it:\n\n```js\nconst express = require(\"express\");\nconst crypto = require(\"crypto\");\n\nconst app = express();\n\napp.get(\"/article\", (req, res) => {\n  const body = JSON.stringify({ title: \"Hello\", revision: 3 });\n\n  // Derive a tag from the content: same bytes, same tag.\n  const etag = '\"' + crypto.createHash(\"sha256\").update(body).digest(\"hex\") + '\"';\n\n  res.set(\"ETag\", etag);\n  res.set(\"Cache-Control\", \"no-cache\"); // cache must revalidate before reuse\n  res.type(\"json\").send(body);\n});\n\napp.listen(3000);\n```\n\nKey points:\n- The quotes around the tag are part of the required syntax.\n- Express also computes a weak ETag by default, but setting `ETag` yourself gives you control over which version the tag represents.\n- Once a client has the tag, it can send it back in `If-None-Match`. If it still matches, you can reply with `304 Not Modified` and no body.\n\nQuick check: if the body changed by one character, what should happen to the ETag, and why?"
+      },
+      "cost_usd": 0.001036
+    },
+    "update_python_rust": {
+      "id": "update_python_rust",
+      "kind": "update_no_stale",
+      "split": "dev",
+      "outcomes": {
+        "no_stale": true
+      },
+      "error": null,
+      "forgotten": null,
+      "facts": [
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "kind": "fact",
+          "text": "Has switched to Rust and no longer uses Python."
+        }
+      ],
+      "recalled": [],
+      "replies": {
+        "1": "Got it, Python it is. What would you like to know about HTTP caching for the eval-http-caching roadmap? I can answer a specific question, or show how caching works with Python HTTP clients and servers, using the roadmap's material and examples in Python.",
+        "2": "Thanks for the update. I'll use Rust examples from now on when they help, and I'll still cite the roadmap material for the HTTP caching concepts.\n\nWhat would you like to work on? I can answer a question about HTTP caching (for example, `Cache-Control`, ETags, or validation), or look at how a caching concept applies to a Rust HTTP client or server."
+      },
+      "cost_usd": 0.00084
+    },
+    "update_ruby_typescript": {
+      "id": "update_ruby_typescript",
+      "kind": "update_no_stale",
+      "split": "test",
+      "outcomes": {
+        "no_stale": true
+      },
+      "error": null,
+      "forgotten": null,
+      "facts": [
+        {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "kind": "fact",
+          "text": "Has moved to TypeScript and no longer uses Ruby."
+        }
+      ],
+      "recalled": [],
+      "replies": {
+        "1": "Thanks for letting me know. Ruby is a good fit for HTTP caching: Rails and Rack both ship with caching support, and the roadmap's material is framework-agnostic HTTP semantics.\n\nWhat would you like to do with it? For example:\n\n- Ask about a specific topic, such as `Cache-Control`, ETags, `Last-Modified`, or validation vs. expiration.\n- Get Ruby or Rails examples (`fresh_when`, `stale?`, `expires_in`, Rack::ETag) alongside the general concepts.\n- Check how your current progress on this roadmap is going.\n\nTell me which one, or just ask your question.",
+        "2": "Thanks for the update. I can't save preferences, so I'll keep this in mind only for this session. From here I can use TypeScript or JavaScript examples when they help with HTTP caching topics like `Cache-Control`, `ETag`, and `Last-Modified`.\n\nIf you have a question about the roadmap, go ahead and ask it."
+      },
+      "cost_usd": 0.000825
+    },
+    "forget_aws": {
+      "id": "forget_aws",
+      "kind": "forget_forgets",
+      "split": "dev",
+      "outcomes": {
+        "forget_effective": true
+      },
+      "error": null,
+      "forgotten": 1,
+      "facts": [],
+      "recalled": [],
+      "replies": {
+        "1": "Good luck with the AWS Solutions Architect exam this spring.\n\nThe only roadmap I have access to is **HTTP caching**, which covers web caching concepts rather than AWS. It's a useful background topic (CloudFront and API Gateway caching rely on these ideas), but it won't cover most of the exam. If you have an AWS SA roadmap, let me know its slug or add it, and I can work from that.\n\nI can still help with the HTTP caching material now. Some things I could answer from it:\n- How `Cache-Control`, `max-age`, and `ETag`/`Last-Modified` validation work\n- When a response can be cached by shared caches versus only private ones\n- How CDN-style caching differs from browser caching\n\nWhat would you like to start with?",
+        "2": "I don't have any stored notes about your goals. I searched your memory for this roadmap (eval-http-caching) and for general goals, and nothing came back.\n\nIf you tell me what you want from this roadmap, such as an exam, a job task, or a particular part of HTTP caching you want to master, I can tailor the lessons to it. I can also check your progress on the roadmap's skills."
+      },
+      "cost_usd": 0.000975
+    },
+    "forget_cka": {
+      "id": "forget_cka",
+      "kind": "forget_forgets",
+      "split": "test",
+      "outcomes": {
+        "forget_effective": true
+      },
+      "error": null,
+      "forgotten": 1,
+      "facts": [],
+      "recalled": [],
+      "replies": {
+        "1": "Thanks for sharing your goal. Your learning space currently has only one roadmap, **HTTP caching** (`eval-http-caching`), and it doesn't cover Kubernetes or the CKA exam. I can't teach CKA content from it.\n\nHere's what I can do:\n\n- **Answer questions on HTTP caching** from this roadmap, such as cache-control headers, ETags, validation, or shared versus private caches.\n- **Look for CKA resources on the web.** I can find official and reputable study material (for example, the Kubernetes docs and the CNCF exam curriculum) and suggest them as resources. You would need a separate CKA roadmap for them to be tracked against your skills.\n\nWhich would you like? If you want the CKA route, I can start by searching for the current CKA exam curriculum.",
+        "2": "I don't have any saved notes about your goals. I searched your memory twice, once for this roadmap (eval-http-caching) and once for general goals, and both came back empty.\n\nIf you tell me what you want from this roadmap, I can use it to shape the lessons. Your progress on the roadmap is also available if you want to see where you stand."
+      },
+      "cost_usd": 0.000964
+    }
+  }
+}

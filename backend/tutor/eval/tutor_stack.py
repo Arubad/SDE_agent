@@ -241,7 +241,7 @@ def _claim(engine: Engine, key: str, worker_id: str) -> Job | None:
         return job
 
 
-def _curate(ctx: JobContext, session_id: str) -> None:
+def _curate(ctx: JobContext, session_id: str) -> float:
     sid = uuid.UUID(session_id)
     with session_scope(ctx.engine) as s:
         roadmap_id = s.get(TutorSession, sid).roadmap_id
@@ -253,7 +253,7 @@ def _curate(ctx: JobContext, session_id: str) -> None:
             status = s.execute(select(Job.status).where(Job.key == key)).scalar_one_or_none()
         if status is None:  # ending a session always queues its curation: something is wrong
             raise LookupError(f"no curate_session job for session {session_id}")
-        return  # not queued any more (curated before, or running elsewhere)
+        return 0.0  # not queued any more (curated before, or running elsewhere)
     trace = start_trace("job:curate_session")
     try:
         with trace.span("job:curate_session", kind="step", job_id=job.id, attempt=job.attempts):
@@ -263,14 +263,16 @@ def _curate(ctx: JobContext, session_id: str) -> None:
                    worker_id=worker_id)
         raise
     queue.complete(ctx.engine, job.id, result, worker_id=worker_id)
+    return float(trace.summary()["cost_usd"])
 
 
-async def end_and_curate(stack: Stack, session_id: str) -> None:
+async def end_and_curate(stack: Stack, session_id: str) -> float:
     """End the session, then run its queued `curate_session` job inline through `stack.job_ctx` (claimed from the
-    queue, so it ends `done`; a failure is recorded on the job and raised). Other sessions' jobs are left queued."""
+    queue, so it ends `done`; a failure is recorded on the job and raised). Other sessions' jobs are left queued.
+    Returns the curation's model cost in USD (0.0 when there was nothing left to run)."""
     session_id = canonical_id(session_id)
     await stack.runtime.end_session(session_id)
-    await asyncio.to_thread(_curate, stack.job_ctx, session_id)
+    return await asyncio.to_thread(_curate, stack.job_ctx, session_id)
 
 
 def set_consent(engine: Engine, *, personal: bool, raw: bool) -> None:

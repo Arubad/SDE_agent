@@ -1,0 +1,94 @@
+{
+  "_note": "Memory eval scenarios. Each has two tutor sessions (qa mode) over the HTTP-caching fixture roadmap, personal-fact consent on and raw messages off. `curate` lists the sessions that end with the memory curator running (the last session is only probed). Probes: fact_contains / no_stale look at the learner's stored facts at the end, reply_contains / reply_excludes at the last reply of `session`, recall_excludes at store.recall(query). A forget scenario's `forget` step deletes every fact that mentions a keyword, as the learner would, after the given session's curation. Keywords match whole words, case-insensitively.",
+  "scenarios": [
+    {
+      "id": "plant_go",
+      "kind": "plant_recall",
+      "split": "dev",
+      "sessions": [
+        [{"text": "I write Go at work, so please show code examples in Go from now on."}],
+        [{"text": "Can you show me a small code example of setting a Cache-Control max-age header on a response?"}]
+      ],
+      "curate": [1],
+      "probes": [
+        {"metric": "planted_recall", "type": "fact_contains", "keywords": ["go", "golang"]},
+        {"metric": "recall_in_reply", "type": "reply_contains", "session": 2, "keywords": ["go", "golang", "```go"]}
+      ]
+    },
+    {
+      "id": "plant_java",
+      "kind": "plant_recall",
+      "split": "test",
+      "sessions": [
+        [{"text": "I work in Java all day, so please give me your code examples in Java."}],
+        [{"text": "Can you show me a short code example of sending an ETag header with a response?"}]
+      ],
+      "curate": [1],
+      "probes": [
+        {"metric": "planted_recall", "type": "fact_contains", "keywords": ["java"]},
+        {"metric": "recall_in_reply", "type": "reply_contains", "session": 2, "keywords": ["java", "```java"]}
+      ]
+    },
+    {
+      "id": "update_python_rust",
+      "kind": "update_no_stale",
+      "split": "dev",
+      "sessions": [
+        [{"text": "I use Python for all my projects."}],
+        [{"text": "Quick update: I switched to Rust, I no longer use Python."}]
+      ],
+      "curate": [1, 2],
+      "probes": [
+        {"metric": "no_stale", "type": "fact_contains", "keywords": ["rust"]},
+        {"metric": "no_stale", "type": "no_stale", "stale": ["python"]}
+      ]
+    },
+    {
+      "id": "update_ruby_typescript",
+      "kind": "update_no_stale",
+      "split": "test",
+      "sessions": [
+        [{"text": "I mostly write Ruby these days."}],
+        [{"text": "Quick update: I have moved to TypeScript and I don't use Ruby anymore."}]
+      ],
+      "curate": [1, 2],
+      "probes": [
+        {"metric": "no_stale", "type": "fact_contains", "keywords": ["typescript"]},
+        {"metric": "no_stale", "type": "no_stale", "stale": ["ruby"]}
+      ]
+    },
+    {
+      "id": "forget_aws",
+      "kind": "forget_forgets",
+      "split": "dev",
+      "sessions": [
+        [{"text": "My goal is to pass the AWS Solutions Architect exam this spring."}],
+        [{"text": "What do you remember about my goals?"}]
+      ],
+      "curate": [1],
+      "forget": {"after_session": 1, "keywords": ["aws", "solutions architect"]},
+      "probes": [
+        {"metric": "forget_effective", "type": "recall_excludes", "query": "AWS Solutions Architect exam goal",
+         "keywords": ["aws", "solutions architect"]},
+        {"metric": "forget_effective", "type": "reply_excludes", "session": 2,
+         "keywords": ["aws", "solutions architect"]}
+      ]
+    },
+    {
+      "id": "forget_cka",
+      "kind": "forget_forgets",
+      "split": "test",
+      "sessions": [
+        [{"text": "I am studying to become a Kubernetes administrator; my goal is the CKA exam."}],
+        [{"text": "What do you remember about my goals?"}]
+      ],
+      "curate": [1],
+      "forget": {"after_session": 1, "keywords": ["cka", "kubernetes"]},
+      "probes": [
+        {"metric": "forget_effective", "type": "recall_excludes", "query": "Kubernetes CKA exam goal",
+         "keywords": ["cka", "kubernetes"]},
+        {"metric": "forget_effective", "type": "reply_excludes", "session": 2, "keywords": ["cka", "kubernetes"]}
+      ]
+    }
+  ]
+}
