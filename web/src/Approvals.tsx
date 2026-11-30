@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { type ApiError, isAuthError, type Roadmap } from "./api";
-import { APPROVAL_STATUSES, type ApprovalsPage, type ApprovalsQuery, listApprovals } from "./approvalsApi";
+import {
+  APPROVAL_STATUSES,
+  type ApprovalItem,
+  type ApprovalsPage,
+  type ApprovalsQuery,
+  listApprovals,
+} from "./approvalsApi";
 
 /** Fetch a page; an auth error is rethrown for the passcode screen, any other error becomes its message. */
 export async function loadApprovals(q: ApprovalsQuery): Promise<ApprovalsPage | { error: string }> {
@@ -15,30 +21,58 @@ export async function loadApprovals(q: ApprovalsQuery): Promise<ApprovalsPage | 
 const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const when = (iso: string) => new Date(iso).toLocaleString();
 
-/** The approvals, newest first. */
+const EXPIRED_REASONS: Record<string, string> = {
+  timeout: "Expired after 24 hours",
+  abandoned: "Dropped when you sent a new message",
+  session_ended: "Dropped when the session ended",
+};
+
+/** How the card ended, in plain words: why an expired one can no longer be answered, or how the run after a
+ * decision went. Null when there is nothing to say (pending, or no outcome recorded yet). */
+export function outcomeText(a: ApprovalItem): string | null {
+  const o = a.outcome && typeof a.outcome === "object" ? (a.outcome as Record<string, unknown>) : null;
+  if (a.status === "expired") {
+    // a pending card past its expiry that the sweep has not reached yet has no outcome: it timed out
+    if (o === null || o.reason === undefined) return EXPIRED_REASONS.timeout;
+    return typeof o.reason === "string" ? (EXPIRED_REASONS[o.reason] ?? null) : null;
+  }
+  if (a.status === "pending" || o === null) return null;
+  if (o.status === "completed") return "Done";
+  if (o.status === "interrupted") return "Waiting on the next approval";
+  if (o.status === "error") return typeof o.message === "string" && o.message ? `Failed: ${o.message}` : "Failed";
+  return null;
+}
+
+function ApprovalEntry({ a }: { a: ApprovalItem }) {
+  const outcome = outcomeText(a);
+  return (
+    <li className="card stack">
+      <div className="roadmap-main">
+        <strong>{a.summary}</strong>
+        <span className="status">{label(a.status)}</span>
+      </div>
+      <p className="muted small">
+        {a.roadmap_title} · {when(a.created_at)}
+        {a.status === "pending" && ` · Expires ${when(a.expires_at)}`}
+        {a.decided_at && ` · Decided ${when(a.decided_at)}`}
+      </p>
+      {outcome && <p className="small">{outcome}</p>}
+      <details>
+        <summary>Raw payload</summary>
+        <pre className="payload">{JSON.stringify(a.payload, null, 2)}</pre>
+      </details>
+      {a.status === "pending" && <a href={`#/roadmaps/${encodeURIComponent(a.roadmap)}`}>Open in the tutor</a>}
+    </li>
+  );
+}
+
+/** The approvals, newest first. Only a pending one links to the tutor: nothing else can still be answered. */
 export function ApprovalsList({ page }: { page: ApprovalsPage }) {
   if (page.approvals.length === 0) return <p className="muted empty">No approvals yet.</p>;
   return (
     <ul className="roadmaps">
       {page.approvals.map((a) => (
-        <li key={a.id} className="card stack">
-          <div className="roadmap-main">
-            <strong>{a.summary}</strong>
-            <span className="status">{label(a.status)}</span>
-          </div>
-          <p className="muted small">
-            {a.roadmap_title} · {when(a.created_at)}
-            {a.status === "pending" && ` · Expires ${when(a.expires_at)}`}
-            {a.decided_at && ` · Decided ${when(a.decided_at)}`}
-          </p>
-          <details>
-            <summary>Raw payload</summary>
-            <pre className="payload">{JSON.stringify(a.payload, null, 2)}</pre>
-          </details>
-          {a.status === "pending" && (
-            <a href={`#/roadmaps/${encodeURIComponent(a.roadmap)}`}>Open in the tutor</a>
-          )}
-        </li>
+        <ApprovalEntry key={a.id} a={a} />
       ))}
     </ul>
   );

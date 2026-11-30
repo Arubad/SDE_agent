@@ -133,3 +133,18 @@ def test_a_session_found_busy_keeps_its_card(client, engine):
     row = sessions.end_session(engine, sid, _noop, idle_before=datetime.now(timezone.utc) - timedelta(days=1))
     assert row.status == "active"
     assert _status(engine, pending) == ("pending", None)
+
+
+def test_overdue_pending_reads_and_filters_as_expired(client, engine):
+    """A pending row past `expires_at` that the sweep has not reached yet is reported, and filtered, as expired, so
+    the page, its filter and the nav count agree."""
+    sid = new_session(engine)
+    live = _add(engine, sid, status="pending", age_s=30, expires_in_s=900)
+    overdue = _add(engine, sid, status="pending", age_s=20, expires_in_s=-5)
+    swept = _add(engine, sid, status="expired", age_s=10, expires_in_s=-60)
+    body = client.get("/api/approvals").json()
+    assert {i["id"]: i["status"] for i in body["approvals"]} == {live: "pending", overdue: "expired",
+                                                                  swept: "expired"}
+    assert body["pending_count"] == 1
+    assert [i["id"] for i in client.get("/api/approvals?status=pending").json()["approvals"]] == [live]
+    assert [i["id"] for i in client.get("/api/approvals?status=expired").json()["approvals"]] == [swept, overdue]

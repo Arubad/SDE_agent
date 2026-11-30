@@ -273,8 +273,10 @@ the skill with the most weak spots) and `skip`; it is answered from stored summa
 
 Every approval card is also a durable `approvals` row (pending, approved, declined or expired). The Approvals page
 (`#/approvals`, linked in the nav with the number still waiting, e.g. `Approvals (2)`) lists them newest first, with
-a status filter and a roadmap filter. Each entry shows the summary, when it was asked and decided, and the raw
-payload; a pending one links to `Open in the tutor`.
+a status filter and a roadmap filter. Each entry shows the summary, when it was asked and decided, how it ended in
+plain words (`Expired after 24 hours`, `Dropped when you sent a new message`, `Dropped when the session ended`, or,
+after a decision, `Done`, `Failed: <message>` or `Waiting on the next approval`), and the raw payload. Only a
+pending one links to `Open in the tutor`.
 
 A card that can no longer be answered is `expired`, and its `outcome` says why: `{"reason": "timeout"}` after 24
 hours, `{"reason": "abandoned"}` when you sent a new message instead (R5), or `{"reason": "session_ended"}` when its
@@ -286,7 +288,9 @@ answered.
 `{"approvals": [...], "pending_count": n}`. Each item has `id, session_id, roadmap, roadmap_title, source, agent,
 action, tool, summary, payload, payload_sha256, status, created_at, decided_at, expires_at, outcome`, with times in
 ISO 8601 UTC. An unknown `status` or a `limit` outside 1..200 is 422; an unknown roadmap gives an empty list.
-`pending_count` counts pending rows not yet past `expires_at`, across all roadmaps. In public mode the route needs
+`pending_count` counts pending rows not yet past `expires_at`, across all roadmaps. A pending row past `expires_at`
+that the sweep has not reached yet is reported, and filtered, as `expired`, so the list, the filter and the count
+agree. In public mode the route needs
 the `X-Access-Code` passcode like the rest of `/api/*`.
 
 The card in the chat shows its raw payload open and `Expires <time>`. Past its expiry it says `This approval expired`
