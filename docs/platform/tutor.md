@@ -192,6 +192,10 @@ Memory & privacy page.
 4. Finish a partial revoke (R14): delete every `raw_kept` thread while `consent_raw_messages` is not true, and purge
    every fact while `consent_personal` is false. Cleanup is state-based, not transition-based, so a crash between a
    revoke's steps is finished by the next sweep (within 6 h) instead of leaking data.
+5. Expire approval cards still pending past their 24 h expiry (`{"reason": "timeout"}`).
+6. Purge OAuth rows that can no longer be used (`purge-oauth`, every mode): consent requests past their expiry,
+   codes expired or used over a day ago, tokens expired or revoked over a day ago, and grants revoked over 30 days
+   ago or with nothing live, created or used in the last 30 days (their codes and tokens go with them).
 
 **Other privacy controls.** `DELETE /api/sessions/{id}` (ended sessions only) removes the thread and the row;
 `DELETE /api/roadmaps/{slug}/progress/{skill_id}` resets a skill; `GET /api/learner/export` downloads everything

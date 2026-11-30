@@ -356,8 +356,10 @@ claude mcp add roadmap-knowledge -e PYTHONPATH=<repo> -- <repo>/backend/venv/bin
   untrusted; the red-team eval of a poisoned ingested page is Phase 6.
 - `/mcp/*` is for a client on this machine, or, in public mode, for clients that signed in with OAuth. Do not
   expose it any other way.
-- OAuth (public mode): expired consent requests, codes and tokens stay in the database until a cleanup job
-  exists (they are never accepted); loopback and wildcard redirect URIs are not supported.
+- OAuth (public mode): loopback and wildcard redirect URIs are not supported. Expired consent requests, codes and
+  tokens are never accepted, and the retention sweep deletes them every 6 h (`purge-oauth`,
+  [tutor.md](tutor.md#consent-and-retention)): used codes and revoked tokens are kept a day, so a replay or a reused
+  refresh token in that day still revokes its grant, and dead grants 30 days.
 
 ### Done in Phase 4
 

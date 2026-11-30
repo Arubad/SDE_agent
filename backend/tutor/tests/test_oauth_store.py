@@ -400,3 +400,158 @@ def test_request_is_single_use_and_expires(engine):
                             {"h": _sha(expired)}).scalar_one() == 0
     assert store.take_request(engine, "unknown") is None
     assert store.load_request(engine, "unknown") is None and store.load_request(engine, raw) is None
+
+
+# ---- purging expired rows ------------------------------------------------------------------------------------------
+def _sql(engine, stmt, **params):
+    with engine.begin() as conn:
+        conn.execute(text(stmt), params)
+
+
+def _exists(engine, table, key_col, key) -> bool:
+    with engine.connect() as conn:
+        return conn.execute(text(f"SELECT count(*) FROM {table} WHERE {key_col} = :k"), {"k": key}).scalar_one() == 1
+
+
+def _token_hashes(out) -> tuple[str, str]:
+    return _sha(out["access_token"]), _sha(out["refresh_token"])
+
+
+def test_purge_expired_requests_codes_and_tokens(engine):
+    params = {"scopes": ["kb:read"]}
+    live_req = store.create_request(engine, "https://client.example/meta.json", None, params)
+    dead_req = store.create_request(engine, "https://client.example/meta.json", None, params)
+    _expire(engine, "oauth_requests", "id_hash", dead_req)
+
+    grant_id, out = _tokens(engine)  # its code is used just now: kept a day for replay detection
+    access, refresh = _token_hashes(out)
+    with engine.connect() as conn:
+        used_code = conn.execute(text("SELECT code_hash FROM oauth_codes WHERE grant_id = :g"),
+                                 {"g": grant_id}).scalar_one()
+    live_code = _code(engine, grant_id)
+    stale_code = _code(engine, grant_id)  # expired over a day ago
+    recent_code = _code(engine, grant_id)  # expired, but under a day ago
+    old_used = _code(engine, grant_id)  # used over a day ago
+    _sql(engine, "UPDATE oauth_codes SET expires_at = now() - interval '1 day 1 minute' WHERE code_hash = :h",
+         h=_sha(stale_code))
+    _sql(engine, "UPDATE oauth_codes SET expires_at = now() - interval '23 hours' WHERE code_hash = :h",
+         h=_sha(recent_code))
+    _sql(engine, "UPDATE oauth_codes SET used_at = now() - interval '1 day 1 minute', "
+                 "expires_at = now() - interval '1 day' WHERE code_hash = :h", h=_sha(old_used))
+
+    _, expired_out = _tokens(engine)  # an access token past its expiry
+    expired_access, kept_refresh = _token_hashes(expired_out)
+    _sql(engine, "UPDATE oauth_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = :h",
+         h=expired_access)
+    _, old_out = _tokens(engine)  # a refresh token rotated out over a day ago, and one under a day ago
+    old_rotated = _token_hashes(old_out)[1]
+    _sql(engine, "UPDATE oauth_tokens SET revoked_at = now() - interval '1 day 1 minute' WHERE token_hash = :h",
+         h=old_rotated)
+    _, new_out = _tokens(engine)
+    new_rotated = _token_hashes(new_out)[1]
+    _sql(engine, "UPDATE oauth_tokens SET revoked_at = now() - interval '23 hours' WHERE token_hash = :h",
+         h=new_rotated)
+
+    counts = store.purge_expired(engine)
+    assert set(counts) == {"requests", "codes", "tokens", "grants"}
+    assert counts["requests"] >= 1 and counts["codes"] >= 2 and counts["tokens"] >= 2
+
+    assert not _exists(engine, "oauth_requests", "id_hash", _sha(dead_req))
+    assert _exists(engine, "oauth_requests", "id_hash", _sha(live_req))
+    assert not _exists(engine, "oauth_codes", "code_hash", _sha(stale_code))
+    assert not _exists(engine, "oauth_codes", "code_hash", _sha(old_used))
+    for kept in (used_code, _sha(live_code), _sha(recent_code)):
+        assert _exists(engine, "oauth_codes", "code_hash", kept)
+    assert not _exists(engine, "oauth_tokens", "token_hash", expired_access)
+    assert not _exists(engine, "oauth_tokens", "token_hash", old_rotated)
+    for kept in (access, refresh, kept_refresh, new_rotated):
+        assert _exists(engine, "oauth_tokens", "token_hash", kept)
+    # the live grant and its tokens still work
+    assert store.verify_access(engine, out["access_token"])["grant_id"] == grant_id
+    assert store.load_refresh(engine, out["refresh_token"]) is not None
+    assert _listed(engine, grant_id)
+    assert store.purge_expired(engine)["requests"] == 0  # nothing left to purge of those
+
+
+def test_purge_expired_grants(engine):
+    def grant_row(grant_id) -> bool:
+        return _exists(engine, "oauth_grants", "id", grant_id)
+
+    old_revoked, _ = _tokens(engine)
+    store.revoke_grant(engine, old_revoked)
+    _sql(engine, "UPDATE oauth_grants SET revoked_at = now() - interval '31 days' WHERE id = :g", g=old_revoked)
+    new_revoked, _ = _tokens(engine)
+    store.revoke_grant(engine, new_revoked)
+    _sql(engine, "UPDATE oauth_grants SET revoked_at = now() - interval '29 days' WHERE id = :g", g=new_revoked)
+
+    idle = _grant(engine)  # no token or code at all, created 31 days ago and never used since
+    _sql(engine, "UPDATE oauth_grants SET created_at = now() - interval '31 days' WHERE id = :g", g=idle)
+    used_lately = _grant(engine)  # same age, but used 29 days ago
+    _sql(engine, "UPDATE oauth_grants SET created_at = now() - interval '31 days', "
+                 "last_used_at = now() - interval '29 days' WHERE id = :g", g=used_lately)
+    old_but_live, out = _tokens(engine)  # old, unused for long, yet its refresh token still works
+    _sql(engine, "UPDATE oauth_grants SET created_at = now() - interval '60 days', "
+                 "last_used_at = now() - interval '31 days' WHERE id = :g", g=old_but_live)
+    _sql(engine, "UPDATE oauth_tokens SET expires_at = now() - interval '1 second' "
+                 "WHERE grant_id = :g AND kind = 'access'", g=old_but_live)
+    tokens_ended, ended_out = _tokens(engine)  # every token ended over 30 days ago
+    _sql(engine, "UPDATE oauth_grants SET created_at = now() - interval '61 days', "
+                 "last_used_at = now() - interval '60 days' WHERE id = :g", g=tokens_ended)
+    _sql(engine, "UPDATE oauth_tokens SET expires_at = now() - interval '31 days' WHERE grant_id = :g",
+         g=tokens_ended)
+    _sql(engine, "UPDATE oauth_codes SET used_at = now() - interval '60 days', expires_at = now() - interval '60 days' "
+                 "WHERE grant_id = :g", g=tokens_ended)
+    pending_code = _grant(engine)  # an unused code that still works keeps it
+    _code(engine, pending_code)
+    _sql(engine, "UPDATE oauth_grants SET created_at = now() - interval '31 days' WHERE id = :g", g=pending_code)
+    fresh, fresh_out = _tokens(engine)
+
+    counts = store.purge_expired(engine)
+    assert counts["grants"] >= 3
+    for gone in (old_revoked, idle, tokens_ended):
+        assert not grant_row(gone), gone
+    with engine.connect() as conn:  # their codes and tokens went with them
+        assert conn.execute(text("SELECT count(*) FROM oauth_tokens WHERE grant_id IN (:a, :b)"),
+                            {"a": old_revoked, "b": tokens_ended}).scalar_one() == 0
+    for kept in (new_revoked, used_lately, old_but_live, pending_code, fresh):
+        assert grant_row(kept), kept
+    assert store.load_refresh(engine, out["refresh_token"]) is not None
+    assert store.verify_access(engine, fresh_out["access_token"])["grant_id"] == fresh
+
+
+def test_purge_oauth_is_a_retention_step(engine, monkeypatch, caplog):
+    import asyncio
+    import logging
+
+    from backend.tutor.tutor import approvals, retention
+
+    calls = []
+
+    async def noop(*a, **kw):
+        return 0
+
+    for name in ("end_idle_sessions", "reenqueue_uncurated", "drop_stale_threads", "sweep", "sweep_revoked"):
+        monkeypatch.setattr(retention, name, noop)
+    monkeypatch.setattr(approvals, "expire_due", lambda eng: 0)
+
+    def spy(eng):
+        calls.append(eng)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(store, "purge_expired", spy)
+
+    async def one_pass():
+        # no runtime: the purge runs in every mode, the tables exist regardless
+        task = asyncio.create_task(retention.run_forever(engine, None, None, every_s=3600))
+        for _ in range(200):
+            if calls:
+                break
+            await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    with caplog.at_level(logging.WARNING, logger=retention.__name__):
+        asyncio.run(one_pass())
+    assert calls == [engine]
+    assert "retention purge-oauth failed: RuntimeError" in caplog.text
