@@ -14,6 +14,11 @@
 - A text or action turn while an interrupt is pending abandons it (R5): the new input starts a fresh run from
   START; the state before the interrupt is kept, and `pending()` is None afterwards. LangGraph does exactly this
   when a thread with pending tasks gets new (non-Command) input, so no state surgery is needed; a test pins it.
+- Approval cards (`kind == "approval"`) get a durable row (`approvals`, A1): written `pending` when the card is
+  raised (the `interrupt` event then carries the row's `expires_at`), claimed on resume under a row lock before the
+  graph runs (a card no longer pending, or past its expiry, -> `ApprovalClosed`; another payload -> `BadResume`;
+  either way the checkpoint is untouched), expired `{"reason": "abandoned"}` by a text or action turn, and given the
+  resumed turn's `outcome` (completed, interrupted, or the error event's message) when the turn ends.
 - `BudgetExceeded` and `LLMUnavailable` (after the nodes' own retries) end the turn with an `error` event. Either
   way, and always last, `done` carries the redacted trace summary; the session's `cost_usd` grows by the turn's
   cost, its `last_turn_at` is stamped, and the trace is exported. Other exceptions propagate (cost and export still
@@ -24,10 +29,11 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import logging
 import uuid
 import weakref
 from contextlib import AsyncExitStack
-from datetime import datetime
+from datetime import datetime, timezone
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
 from typing import Any, get_args
@@ -45,9 +51,12 @@ from backend.tutor.telemetry import export_trace
 from backend.tutor.tutor.assessor import resume_ok as quiz_resume_ok
 from backend.tutor.tutor.budget import OUTAGE_MESSAGE, BudgetExceeded
 from backend.tutor.tutor.graph import TutorDeps
-from backend.tutor.tutor import sessions
+from backend.tutor.tutor import approvals, sessions
+from backend.tutor.tutor.approvals import ApprovalClosed  # re-exported: the turn route maps it to 409
 from backend.tutor.tutor.session_start import resume_ok
 from backend.tutor.tutor.state import Action, TurnEvent
+
+log = logging.getLogger(__name__)
 
 # Interrupt value `kind` -> a check of a resume value's shape. Later tasks register their kinds here.
 # A validator takes `(value)` or `(value, pending)`; the latter also sees the pending interrupt value, for answers
@@ -112,6 +121,18 @@ def _input(turn: dict) -> dict:
     raise ValueError(f"not a tutor turn: {sorted(turn)}")
 
 
+def _iso(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def _answered_card(value: Any) -> str | None:
+    """The card id of an approval-shaped answer (`{"approved": bool, "card": str}`), else None."""
+    if isinstance(value, dict) and set(value) == {"approved", "card"} and isinstance(value["approved"], bool) \
+            and isinstance(value["card"], str):
+        return value["card"]
+    return None
+
+
 def _first_interrupt(snapshot) -> Any | None:
     interrupts = getattr(snapshot, "interrupts", None) or tuple(
         i for task in snapshot.tasks for i in task.interrupts)
@@ -169,26 +190,42 @@ class TutorRuntime:
         async with lock:
             row = await asyncio.to_thread(self._session, session_id)  # under the lock: an ended session is refused
             cfg = _config(session_id)
+            resumed: str | None = None  # the approval card this turn answers
             if "resume" in turn:
                 if set(turn) != {"resume"}:
                     raise ValueError(f"not a tutor turn: {sorted(turn)}")
-                await self._check_resume(cfg, turn["resume"])
+                pending = await self._check_resume(cfg, session_id, turn["resume"])
+                if approvals.is_approval(pending):
+                    await self._claim(session_id, pending, turn["resume"]["approved"])
+                    resumed = pending["id"]
                 # Learner text in a resume (e.g. quiz answers) is redacted before it reaches the checkpoint.
                 graph_input: Any = Command(resume=redact_obj(turn["resume"]))
             else:
                 graph_input = {"roadmap": row["roadmap"], "session_id": session_id, "mode": row["mode"],
                                "input": _input(turn)}
+                pending = await self.pending(session_id)
+                if approvals.is_approval(pending):  # the new input abandons it (R5)
+                    await asyncio.to_thread(approvals.abandon, self.deps.engine, pending["id"])
             trace = start_trace("tutor_turn")
             finished = False
+            outcome: dict | None = None  # of the resumed card: the error event's message, else how the run ended
             try:
                 try:
-                    async with aclosing(self._stream(graph_input, cfg)) as events:
+                    async with aclosing(self._stream(graph_input, cfg, session_id)) as events:
                         async for event in events:
+                            if event.get("type") == "error" and (outcome or {}).get("status") != "error":
+                                outcome = {"status": "error", "message": event.get("message")}
+                            elif event.get("type") == "interrupt" and outcome is None:
+                                outcome = {"status": "interrupted"}
                             yield event
                 except BudgetExceeded as e:
+                    outcome = {"status": "error", "message": e.message}
                     yield {"type": "error", "message": e.message}
                 except LLMUnavailable:
+                    outcome = {"status": "error", "message": OUTAGE_MESSAGE}
                     yield {"type": "error", "message": OUTAGE_MESSAGE}
+                if resumed is not None:
+                    await self._record_outcome(resumed, outcome or {"status": "completed"})
                 finished = True
                 await self._finish(session_id, trace)
                 yield {"type": "done", "trace": redact_obj(trace.summary())}
@@ -198,26 +235,61 @@ class TutorRuntime:
                     # still records the cost and exports the trace.
                     with anyio.CancelScope(shield=True):
                         await self._finish(session_id, trace)
+                        if resumed is not None:  # best effort, after the bookkeeping that must happen
+                            await self._record_outcome(resumed, outcome or {"status": "error",
+                                                                            "message": "The turn did not finish."})
 
-    async def _stream(self, graph_input: Any, cfg: dict) -> AsyncIterator[TurnEvent]:
-        """Custom events as the nodes emit them, plus one `interrupt` event when the run pauses. A consumer that
-        leaves early closes the graph's stream with it (aclosing), so no run is left behind."""
+    async def _stream(self, graph_input: Any, cfg: dict, session_id: str) -> AsyncIterator[TurnEvent]:
+        """Custom events as the nodes emit them, plus one `interrupt` event when the run pauses; an approval card's
+        row is written first and its `expires_at` rides on the event. A consumer that leaves early closes the
+        graph's stream with it (aclosing), so no run is left behind."""
         stream = self.graph.astream(graph_input, cfg, stream_mode=["custom", "updates"])
         async with aclosing(stream):
             async for mode, chunk in stream:
                 if mode == "custom":
                     yield chunk
                 elif "__interrupt__" in chunk:
-                    yield {"type": "interrupt", "value": chunk["__interrupt__"][0].value}
+                    value = chunk["__interrupt__"][0].value
+                    event: TurnEvent = {"type": "interrupt", "value": value}
+                    if approvals.is_approval(value):
+                        row = await asyncio.to_thread(approvals.record_pending, self.deps.engine,
+                                                      uuid.UUID(session_id), value)
+                        event["expires_at"] = _iso(row["expires_at"])
+                    yield event
 
-    async def _check_resume(self, cfg: dict, value: Any) -> None:
+    async def _check_resume(self, cfg: dict, session_id: str, value: Any) -> Any:
+        """The pending interrupt `value` answers. An answer to an approval card that is no longer pending (decided,
+        expired or abandoned) -> `ApprovalClosed` (P3), even when another interrupt, or none, is pending now."""
         pending = _first_interrupt(await self.graph.aget_state(cfg))
+        card = _answered_card(value)
+        if card is not None and not (approvals.is_approval(pending) and pending["id"] == card):
+            status = await asyncio.to_thread(approvals.closed_status, self.deps.engine, uuid.UUID(session_id), card)
+            if status is not None:
+                raise ApprovalClosed(status, card)
         if pending is None:
             raise BadResume("nothing is waiting for an answer")
         kind = pending.get("kind") if isinstance(pending, dict) else None
         valid = RESUME_SHAPES.get(kind)
         if valid is None or not _accepts(valid, value, pending):
             raise BadResume(f"that answer does not fit the pending {kind!r} question")
+        return pending
+
+    async def _claim(self, session_id: str, card: dict, approved: bool) -> None:
+        """Decide the card's row before the graph runs. A card raised before its row could be written (e.g. one
+        pending across the upgrade that added the table) gets its row first; a decided row is never reopened."""
+        engine = self.deps.engine
+        await asyncio.to_thread(approvals.record_pending, engine, uuid.UUID(session_id), card)
+        try:
+            await asyncio.to_thread(approvals.claim_decision, engine, card["id"],
+                                    approvals.payload_sha256(card["payload"]), approved)
+        except ValueError:
+            raise BadResume("that answer is for a different version of the card") from None
+
+    async def _record_outcome(self, card_id: str, outcome: dict) -> None:
+        try:
+            await asyncio.to_thread(approvals.record_outcome, self.deps.engine, card_id, outcome)
+        except Exception as exc:  # the turn itself is done; a lost outcome must not fail it
+            log.warning("approval outcome not recorded: %s", type(exc).__name__)
 
     async def _finish(self, session_id: str, trace: Trace) -> None:
         await asyncio.to_thread(self._record_turn, session_id, trace.summary()["cost_usd"])
@@ -251,5 +323,11 @@ class TutorRuntime:
     async def state(self, session_id: str) -> dict:
         snapshot = await self.graph.aget_state(_config(canonical_id(session_id)))
         values = snapshot.values or {}
+        pending = _first_interrupt(snapshot)
+        approval = None
+        if approvals.is_approval(pending):
+            row = await asyncio.to_thread(approvals.status_of, self.deps.engine, pending["id"])
+            if row is not None:
+                approval = {"status": row["status"], "expires_at": _iso(row["expires_at"])}
         return {"messages": values.get("messages", []), "summary": values.get("summary", ""),
-                "today": values.get("today"), "pending": _first_interrupt(snapshot)}
+                "today": values.get("today"), "pending": pending, "approval": approval}

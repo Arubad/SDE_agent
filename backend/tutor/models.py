@@ -18,6 +18,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     Numeric,
+    String,
     Text,
     UniqueConstraint,
     func,
@@ -302,6 +303,40 @@ class TutorSession(Base):
     cost_usd: Mapped[float] = mapped_column(Numeric(12, 6), nullable=False, default=0, server_default="0")
     skills: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     mastery_changes: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+
+
+class Approval(Base):
+    """One approval card the tutor showed (A1). `id` is the card id. `source`: ask_tool (the card names a gated
+    tool) | replan. `payload` is the card payload redacted; `payload_sha256` is the hash of the payload as shown.
+    `status`: pending -> approved | declined | expired (by age: outcome `{"reason": "timeout"}`; abandoned by a new
+    turn: `{"reason": "abandoned"}`). `outcome` of a decided card: how the resumed turn ended."""
+
+    __tablename__ = "approvals"
+    __table_args__ = (
+        CheckConstraint("source IN ('ask_tool', 'replan')", name="ck_approvals_source"),
+        CheckConstraint("status IN ('pending', 'approved', 'declined', 'expired')", name="ck_approvals_status"),
+        Index("ix_approvals_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tutor_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    roadmap_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _roadmap_fk(), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    agent: Mapped[str] = mapped_column(Text, nullable=False)
+    action: Mapped[str] = mapped_column(Text, nullable=False)
+    tool: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="pending", server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    outcome: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
 
 class StudySettings(Base):

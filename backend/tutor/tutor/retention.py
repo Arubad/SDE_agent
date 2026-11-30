@@ -15,7 +15,7 @@ from backend.tutor.db import session_scope
 from backend.tutor.jobs import queue
 from backend.tutor.learner import store
 from backend.tutor.models import LearnerFact, TutorSession
-from backend.tutor.tutor import checkpoint
+from backend.tutor.tutor import approvals, checkpoint
 
 log = logging.getLogger(__name__)
 
@@ -153,15 +153,16 @@ async def sweep_revoked(engine: Engine, saver: Any) -> int:
 
 async def run_forever(engine: Engine, saver: Any, enqueue: Callable[..., Any],
                       every_s: float = RETENTION_EVERY_S, runtime: Any = None) -> None:
-    """End idle sessions (only with a `runtime`), re-enqueue, then sweep, now and every `every_s`. Failures are
-    logged; cancel the task to stop it."""
+    """End idle sessions (only with a `runtime`), re-enqueue, sweep, then expire approval cards past their expiry,
+    now and every `every_s`. Failures are logged; cancel the task to stop it."""
     while True:
         steps = [("end-idle", lambda: end_idle_sessions(engine, runtime))] if runtime is not None else []
         for name, step in (*steps,
                            ("re-enqueue", lambda: reenqueue_uncurated(engine, enqueue)),
                            ("drop-stale", lambda: drop_stale_threads(engine, saver)),
                            ("sweep", lambda: sweep(engine, saver)),
-                           ("revoked", lambda: sweep_revoked(engine, saver))):
+                           ("revoked", lambda: sweep_revoked(engine, saver)),
+                           ("expire-approvals", lambda: asyncio.to_thread(approvals.expire_due, engine))):
             try:
                 await step()
             except Exception as exc:

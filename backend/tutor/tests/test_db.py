@@ -297,13 +297,9 @@ def test_downgrade_drops_checkpoint_tables(fresh_db_url):
         eng.dispose()
 
 
-def test_migration_0011_head_and_columns(fresh_db_url):
-    from alembic.script import ScriptDirectory
+def test_migration_0011_columns(fresh_db_url):
     from sqlalchemy import create_engine
 
-    from backend.tutor.db import _config
-
-    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0011"
     eng = create_engine(fresh_db_url)
     cols = lambda table: {c["name"] for c in inspect(eng).get_columns(table)}  # noqa: E731
     try:
@@ -313,5 +309,32 @@ def test_migration_0011_head_and_columns(fresh_db_url):
         downgrade(fresh_db_url, "0010")
         assert not {"study_time", "timezone"} & cols("study_settings")
         assert not {"skills", "mastery_changes"} & cols("tutor_sessions")
+    finally:
+        eng.dispose()
+
+
+def test_migration_0012_head_and_approvals(fresh_db_url):
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine
+
+    from backend.tutor.db import _config
+
+    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0012"
+    eng = create_engine(fresh_db_url)
+    try:
+        migrate(fresh_db_url)
+        insp = inspect(eng)
+        assert {c["name"] for c in insp.get_columns("approvals")} == {
+            "id", "session_id", "roadmap_id", "source", "agent", "action", "tool", "summary", "payload",
+            "payload_sha256", "status", "created_at", "decided_at", "expires_at", "outcome"}
+        assert {c["name"] for c in insp.get_check_constraints("approvals")} == {"ck_approvals_source",
+                                                                               "ck_approvals_status"}
+        indexes = {i["name"]: i["column_names"] for i in insp.get_indexes("approvals")}
+        assert indexes == {"ix_approvals_session_id": ["session_id"], "ix_approvals_roadmap_id": ["roadmap_id"],
+                           "ix_approvals_status_created": ["status", "created_at"]}
+        fks = {fk["referred_table"]: fk["options"].get("ondelete") for fk in insp.get_foreign_keys("approvals")}
+        assert fks == {"tutor_sessions": "CASCADE", "roadmaps": "CASCADE"}
+        downgrade(fresh_db_url, "0011")
+        assert not inspect(eng).has_table("approvals")
     finally:
         eng.dispose()

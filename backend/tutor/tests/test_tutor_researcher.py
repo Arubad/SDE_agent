@@ -23,7 +23,7 @@ from backend.tutor.tests.tutor_helpers import (
     run,
 )
 from backend.tutor.roadmap.parse import extract_urls
-from backend.tutor.tutor.runtime import BadResume
+from backend.tutor.tutor.runtime import ApprovalClosed, BadResume
 from backend.tutor.tutor.researcher import (
     MAX_RESOURCES,
     RESEARCH_SYSTEM,
@@ -334,7 +334,9 @@ async def test_approval_answer_must_name_the_pending_card(engine, clear_memo):  
     pending = await rt.pending(sid)
     assert pending["action"] == "approve_roadmap" and pending["id"] != card["id"]
     before = await rt.state(sid)
-    for bad in (old, {"resume": {"approved": True}}, {"resume": {"approved": True, "card": 5}},
+    with pytest.raises(ApprovalClosed):  # the earlier card was decided: refused as closed (P3), not re-answered
+        await run(rt, sid, old)
+    for bad in ({"resume": {"approved": True}}, {"resume": {"approved": True, "card": 5}},
                 {"resume": {"approved": "yes", "card": pending["id"]}},
                 {"resume": {"approved": True, "card": pending["id"], "x": 1}}):
         with pytest.raises(BadResume):

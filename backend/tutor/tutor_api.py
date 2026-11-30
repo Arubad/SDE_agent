@@ -30,7 +30,7 @@ from backend.tutor.learner.store import get_progress, skills as spec_skills
 from backend.tutor.models import Resource
 from backend.tutor.repo import get_roadmap_by_slug
 from backend.tutor.tutor import planner, sessions
-from backend.tutor.tutor.runtime import BadResume, Busy, SessionEnded, TutorRuntime
+from backend.tutor.tutor.runtime import ApprovalClosed, BadResume, Busy, SessionEnded, TutorRuntime
 from backend.tutor.tutor.sessions import NotReady
 from backend.tutor.tutor.state import Action, Mode, TurnEvent
 
@@ -41,6 +41,7 @@ MODES = get_args(Mode)
 UNAVAILABLE = "Database unavailable"
 BUSY = "Another turn is running for this session."
 ENDED = "This session has ended."
+APPROVAL_CLOSED = "This approval was already answered or has expired. Send a message to carry on."
 NOT_OBJECT = "The body must be a JSON object."
 NO_SPEC = "Roadmap '{slug}' has no approved spec yet."
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
@@ -225,6 +226,8 @@ async def turn(session_id: str, request: Request):
         return _error(409, BUSY)
     except SessionEnded:
         return _error(409, ENDED)
+    except ApprovalClosed:
+        return _error(409, APPROVAL_CLOSED)
     except BadResume as exc:
         return _error(422, str(exc))
     except LookupError:
