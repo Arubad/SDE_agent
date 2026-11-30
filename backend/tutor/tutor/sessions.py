@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.tutor.db import session_scope
 from backend.tutor.models import Roadmap, TutorSession
 from backend.tutor.repo import get_roadmap_by_slug
+from backend.tutor.tutor import approvals
 
 NOT_READY = "Roadmap '{slug}' is '{status}'; the tutor opens once ingestion is ready."
 READY_STATUSES = ("ready", "ready_with_gaps")
@@ -30,9 +31,10 @@ def _has_skills(spec: dict | None) -> bool:
 
 
 def create_session(engine: Engine, slug: str, mode: str, *, enqueue: Callable[..., Any]) -> TutorSession:
-    """A new active session. Ends the roadmap's active session(s) and inserts the new row in one transaction
-    (a partial unique index allows one active session per roadmap); a concurrent create that trips the index is
-    retried once. Callers coordinate with running turns through `TutorRuntime.create_session`."""
+    """A new active session. Ends the roadmap's active session(s) (expiring their pending approval cards) and
+    inserts the new row in one transaction (a partial unique index allows one active session per roadmap); a
+    concurrent create that trips the index is retried once. Callers coordinate with running turns through
+    `TutorRuntime.create_session`."""
     for attempt in (1, 2):
         try:
             row, ended = _create(engine, slug, mode)
@@ -57,6 +59,7 @@ def _create(engine: Engine, slug: str, mode: str) -> tuple[TutorSession, list[Tu
         now = datetime.now(timezone.utc)
         for old in ended:
             old.status, old.ended_at = "ended", now
+            approvals.close_for_session(s.connection(), old.id)
         s.flush()  # the old rows leave the unique index before the new one enters it
         row = TutorSession(roadmap_id=rm.id, mode=mode, status="active")
         s.add(row)
@@ -75,7 +78,8 @@ def end_session(engine: Engine, session_id: uuid.UUID | str, enqueue: Callable[.
                 idle_before: datetime | None = None) -> TutorSession:
     """Idempotent: an ended session is returned as it is, and nothing is enqueued. With `idle_before`, a session
     whose last turn (or start, before any turn) is not older than that is returned active, untouched (R19: it was
-    used since it was found idle). Callers coordinate with a running turn through `TutorRuntime.end_session`."""
+    used since it was found idle). Ending expires the session's pending approval cards in the same transaction
+    (`{"reason": "session_ended"}`). Callers coordinate with a running turn through `TutorRuntime.end_session`."""
     sid = session_id if isinstance(session_id, uuid.UUID) else parse_id(session_id)
     with session_scope(engine) as s:
         row = s.get(TutorSession, sid, with_for_update=True)
@@ -86,6 +90,7 @@ def end_session(engine: Engine, session_id: uuid.UUID | str, enqueue: Callable[.
         if idle_before is not None and (row.last_turn_at or row.started_at) >= idle_before:
             return row
         row.status, row.ended_at = "ended", datetime.now(timezone.utc)
+        approvals.close_for_session(s.connection(), sid)
     # After the commit, so the curation job sees an ended session. The job key makes a retry harmless.
     enqueue("curate_session", {"session_id": str(sid)}, (str(sid),), roadmap_id=row.roadmap_id)
     return row

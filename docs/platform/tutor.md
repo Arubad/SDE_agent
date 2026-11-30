@@ -272,6 +272,12 @@ Every approval card is also a durable `approvals` row (pending, approved, declin
 a status filter and a roadmap filter. Each entry shows the summary, when it was asked and decided, and the raw
 payload; a pending one links to `Open in the tutor`.
 
+A card that can no longer be answered is `expired`, and its `outcome` says why: `{"reason": "timeout"}` after 24
+hours, `{"reason": "abandoned"}` when you sent a new message instead (R5), or `{"reason": "session_ended"}` when its
+session ended (ended by you, replaced by a new session on the roadmap, or ended after 6 hours idle, R19). Ending a
+session expires its pending cards in the same transaction, so the nav count never points at a card that cannot be
+answered.
+
 `GET /api/approvals?status=<pending|approved|declined|expired>&roadmap=<slug>&limit=<1..200, default 50>` returns
 `{"approvals": [...], "pending_count": n}`. Each item has `id, session_id, roadmap, roadmap_title, source, agent,
 action, tool, summary, payload, payload_sha256, status, created_at, decided_at, expires_at, outcome`, with times in

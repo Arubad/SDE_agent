@@ -13,6 +13,7 @@ from backend.tutor.models import Approval, TutorSession
 from backend.tutor.settings import Settings
 from backend.tutor.tests.clients import local_client
 from backend.tutor.tests.tutor_helpers import new_session
+from backend.tutor.tutor import sessions
 
 KEYS = {"id", "session_id", "roadmap", "roadmap_title", "source", "agent", "action", "tool", "summary", "payload",
         "payload_sha256", "status", "created_at", "decided_at", "expires_at", "outcome"}
@@ -88,3 +89,47 @@ def test_public_mode_requires_passcode(engine, tmp_path, monkeypatch):
     with local_client(_app(engine, tmp_path, public_mode=True, public_base_url=BASE_URL)) as c:
         assert c.get("/api/approvals").status_code == 401
         assert c.get("/api/approvals", headers={"X-Access-Code": "pw123456"}).status_code == 200
+
+
+# ---- ending a session closes its cards (P1) ------------------------------------------------------------------------
+def _noop(*a, **kw):
+    return None
+
+
+def _status(engine, card):
+    with session_scope(engine) as s:
+        row = s.get(Approval, card)
+        return row.status, row.outcome
+
+
+@pytest.mark.parametrize("how", ["end", "idle", "replace"])
+def test_ending_a_session_closes_its_pending_cards(client, engine, how):
+    sid = new_session(engine)
+    other = new_session(engine)
+    pending = _add(engine, sid, status="pending")
+    decided = _add(engine, sid, status="approved")
+    elsewhere = _add(engine, other, status="pending")
+    assert client.get("/api/approvals").json()["pending_count"] == 2
+    if how == "end":
+        sessions.end_session(engine, sid, _noop)
+    elif how == "idle":  # R19: the 6 h idle end goes through end_session too
+        sessions.end_session(engine, sid, _noop, idle_before=datetime.now(timezone.utc) + timedelta(seconds=60))
+    else:  # a new session on the same roadmap ends the active one
+        sessions.create_session(engine, sessions.get_session(engine, sid)["roadmap"], "tutor", enqueue=_noop)
+    assert _status(engine, pending) == ("expired", {"reason": "session_ended"})
+    assert _status(engine, decided) == ("approved", None)
+    assert _status(engine, elsewhere) == ("pending", None)
+    body = client.get("/api/approvals").json()
+    assert body["pending_count"] == 1
+    assert [i["id"] for i in client.get("/api/approvals?status=pending").json()["approvals"]] == [elsewhere]
+    sessions.end_session(engine, other, _noop)
+    assert client.get("/api/approvals").json()["pending_count"] == 0
+
+
+def test_a_session_found_busy_keeps_its_card(client, engine):
+    """An idle end that finds the session used since (R19) leaves it, and its card, as they are."""
+    sid = new_session(engine)
+    pending = _add(engine, sid, status="pending")
+    row = sessions.end_session(engine, sid, _noop, idle_before=datetime.now(timezone.utc) - timedelta(days=1))
+    assert row.status == "active"
+    assert _status(engine, pending) == ("pending", None)

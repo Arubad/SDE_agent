@@ -4,8 +4,9 @@
   the same card can be raised again: the write is idempotent and never reopens a decided row.
 - `claim_decision` decides the row on resume, under a row lock. A card past `expires_at` is expired there and then
   (`{"reason": "timeout"}`); a card already decided, expired or abandoned is refused with `ApprovalClosed` (P3).
-- `abandon` expires a card a text or action turn left behind (R5, P1: `{"reason": "abandoned"}`); `expire_due` is
-  the retention sweep of pending rows past their expiry.
+- `abandon` expires a card a text or action turn left behind (R5, P1: `{"reason": "abandoned"}`);
+  `close_for_session` expires the pending cards of a session that ends (`{"reason": "session_ended"}`), inside the
+  ending transaction; `expire_due` is the retention sweep of pending rows past their expiry.
 - The stored payload is redacted (memory redaction); `payload_sha256` is the hash of the payload as shown, so a
   resume must match what the learner saw.
 - Only `kind == "approval"` interrupts are approval cards; quiz and session-start interrupts are not recorded.
@@ -20,7 +21,7 @@ from typing import Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 
 from backend.core.redact import redact, redact_obj
 from backend.tutor.models import Approval, TutorSession
@@ -139,6 +140,18 @@ def abandon(engine: Engine, card_id: str) -> None:
     with engine.begin() as conn:
         conn.execute(update(Approval).where(Approval.id == card_id, Approval.status == "pending")
                      .values(status="expired", outcome={"reason": "abandoned"}))
+
+
+def close_for_session(conn_or_engine: Connection | Engine, session_id: uuid.UUID) -> int:
+    """Expire the session's pending cards, `{"reason": "session_ended"}` (P1): an ended session can never take their
+    answer. Given a connection it runs in the caller's transaction; given an engine, in its own. The number
+    expired."""
+    stmt = (update(Approval).where(Approval.session_id == session_id, Approval.status == "pending")
+            .values(status="expired", outcome={"reason": "session_ended"}))
+    if isinstance(conn_or_engine, Engine):
+        with conn_or_engine.begin() as conn:
+            return conn.execute(stmt).rowcount
+    return conn_or_engine.execute(stmt).rowcount
 
 
 def expire_due(engine: Engine) -> int:

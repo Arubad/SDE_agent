@@ -735,7 +735,9 @@ already planned there.
 - **Rulings made in plan 6a (approvals and OAuth, 2026-11-30):** where the amendments above are silent.
   - **P1, how a card ends:** a card abandoned by a text or action turn (R5) gets `status='expired'` and
     `outcome={"reason": "abandoned"}`; a row expired by age gets `outcome={"reason": "timeout"}`. The four statuses
-    stay as they are.
+    stay as they are. Extension (final review): ending a session (explicitly, by a new session replacing it, or the
+    6 h idle end, R19) expires its pending cards in the same transaction, with `outcome={"reason":
+    "session_ended"}`.
   - **P2, source and agent:**
     - `source` is `ask_tool` when the card payload has a `"tool"` key (the researcher's `ingest.create_roadmap` and
       `ingest.approve_roadmap` cards; a gateway `ask` tool reaches the learner only through them), else `replan`.
