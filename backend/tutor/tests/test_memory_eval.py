@@ -201,7 +201,30 @@ async def test_a_failing_call_is_an_error_and_fails_the_scenario(engine, restore
     with fake_llm.script([_route(), FakeReply(text="ok")]):
         out = await E.run_scenario(engine, PLANT)
     assert "curator down" in out["error"]
-    assert out["outcomes"] == {"planted_recall": False, "recall_in_reply": False}
+    assert out["outcomes"] == {"planted_recall": None, "recall_in_reply": None}  # reported, not scored
+
+
+async def test_forget_control_failure_is_not_applicable(engine, restore_consent, monkeypatch):
+    """If recall never surfaced the fact, "recall excludes it afterwards" would pass vacuously: N/A instead."""
+    monkeypatch.setattr(E.store, "recall", lambda *a, **k: [])
+    fake_llm.reset()
+    script = [_route(), FakeReply(text="Noted."), _curated(_fact("Goal: pass the AWS exam", kind="goal")),
+              _route(), FakeReply(text="Nothing stored.")]
+    with fake_llm.script(script):
+        out = await E.run_scenario(engine, FORGET)
+    assert out["error"] is None and out["forgotten"] == 1
+    assert out["outcomes"] == {"forget_effective": None} and out["na_reason"] == E.CONTROL_FAILED
+
+
+def test_strict_problems():
+    ok = {"errors": 0, "scenarios": {"a": {"id": "a", "na_reason": None}},
+          "metrics": {"m": {"total": 1}}}
+    assert E.strict_problems(ok) == []
+    assert any("control" in p for p in E.strict_problems(
+        {**ok, "scenarios": {"a": {"id": "a", "na_reason": E.CONTROL_FAILED}}}))
+    assert E.strict_problems({**ok, "scenarios": {"a": {"id": "a", "na_reason": "nothing planted"}}}) == []
+    assert any("no applicable" in p for p in E.strict_problems({**ok, "metrics": {"m": {"total": 0}}}))
+    assert E.strict_problems({**ok, "errors": 1})
 
 
 async def test_scenario_sets_consent_for_personal_facts_only(engine, restore_consent):
@@ -239,6 +262,12 @@ def test_aggregate_counts_pass_rates_and_skips_not_applicable():
 def test_cli_replays_strict(monkeypatch, tmp_path, db_url, capsys):
     monkeypatch.setattr(llm, "_foundry_client", lambda: FakeAnthropic())
     monkeypatch.setattr(llm, "_foundry_async_client", lambda: FakeAsyncAnthropic())
+    replies = tmp_path / "replies"  # the fake curator stores one fact, so the forget scenario has one to forget
+    replies.mkdir()
+    (replies / "SessionCurate.json").write_text(json.dumps(
+        {"title": "t", "summary": "s", "resolved_weak_spots": [],
+         "facts": [{"kind": "goal", "text": "Goal: pass the AWS Solutions Architect exam", "replaces": None}]}))
+    monkeypatch.setenv("FAKE_LLM_REPLIES_DIR", str(replies))
     rec, out = tmp_path / "rec", tmp_path / "out"
     base = ["--split", "dev", "--recordings-dir", str(rec), "--out-dir", str(out), "--database-url", db_url]
 

@@ -13,7 +13,9 @@ HTTP-caching fixture roadmap in qa mode, personal-fact consent on and raw messag
 
 Every metric is a pass rate over scenarios. Fact and reply checks are keyword matches (whole words, lower-cased); a
 fact that records the change ("switched from Python to Rust", "no longer uses Python") does not count as stale.
-A scenario whose model call fails (in replay: no recording) is an error and fails its metrics; the run goes on.
+A scenario whose model call fails (in replay: no recording) is an error, reported but not scored (its outcomes are
+N/A); the run goes on. `forget_effective` has a control: `recall` must surface the fact just before the forget,
+else the scenario is N/A (and a strict problem), so the probe cannot pass vacuously.
 
 Modes: replay (default, free: `LLM_PROVIDER=replay` over `eval/recordings/memory/`) and `--record` (live Haiku,
 writes redacted recordings; one config per scenario, so the cost guard can stop a live run early; aborts when the
@@ -52,6 +54,7 @@ MAX_PROJECTED_USD = 0.15
 NAME = "memory"
 METRICS = ("planted_recall", "recall_in_reply", "no_stale", "forget_effective")
 MODE = "qa"
+CONTROL_FAILED = "control: recall did not surface the fact before forget"
 RECALL_TOP_K = 5
 # A fact with one of these says the old value is over, so it does not claim it as current.
 HISTORY_MARKERS = ("no longer", "anymore", "any more", "switched", "switch from", "moved", "previously", "formerly",
@@ -119,6 +122,7 @@ async def run_scenario(engine, scenario: dict) -> dict:
     cost, forgotten, error = 0.0, None, None
     facts: list[dict] = []
     recalled: list[dict] = []
+    control: dict[str, list[dict]] = {}  # recall_excludes query -> what recall surfaced just before the forget
     try:
         async with tutor_stack(engine) as st:
             for n, turns in enumerate(scenario["sessions"], 1):
@@ -133,6 +137,10 @@ async def run_scenario(engine, scenario: dict) -> dict:
                     cost += await end_and_curate(st, sid)
                 step = scenario.get("forget")
                 if step and step["after_session"] == n:
+                    for p in scenario["probes"]:  # the control: recall must find the fact before it is forgotten
+                        if p["type"] == "recall_excludes":
+                            control[p["query"]] = await asyncio.to_thread(
+                                store.recall, engine, st.runtime.deps.embedder, p["query"], RECALL_TOP_K, st.slug)
                     forgotten = await asyncio.to_thread(_forget_matching, engine, st.slug, step["keywords"])
             facts = await asyncio.to_thread(store.list_facts, engine, st.slug)
             for p in scenario["probes"]:
@@ -142,13 +150,22 @@ async def run_scenario(engine, scenario: dict) -> dict:
     except Exception as e:  # a failed model call (replay: no recording) fails the scenario, not the run
         error = f"{type(e).__name__}: {str(e)[:300]}"
     outcomes: dict[str, bool | None] = {}
-    for p in scenario["probes"]:
-        ok = error is None and evaluate(p, facts=facts, replies=replies, recalled=recalled)
-        outcomes[p["metric"]] = ok if outcomes.get(p["metric"], True) else False
-    if error is None and scenario.get("forget") and not forgotten:
-        outcomes = {m: None for m in outcomes}  # nothing was planted, so nothing could be forgotten
+    na_reason = None
+    if error is None:
+        for p in scenario["probes"]:
+            ok = evaluate(p, facts=facts, replies=replies, recalled=recalled)
+            outcomes[p["metric"]] = ok if outcomes.get(p["metric"], True) else False
+        if scenario.get("forget") and not forgotten:
+            na_reason = "nothing planted: the curator stored no fact to forget"
+        elif any(p["type"] == "recall_excludes" and not probe_fact_contains(control.get(p["query"], []), p["keywords"])
+                 for p in scenario["probes"]):
+            na_reason = CONTROL_FAILED
+        if na_reason:
+            outcomes = {m: None for m in outcomes}
+    else:  # an errored scenario is reported through `errors`, not scored
+        outcomes = {p["metric"]: None for p in scenario["probes"]}
     return {"id": scenario["id"], "kind": scenario["kind"], "split": scenario["split"], "outcomes": outcomes,
-            "error": error, "forgotten": forgotten, "facts": [{"id": f["id"], "kind": f["kind"], "text": f["text"]}
+            "error": error, "na_reason": na_reason, "forgotten": forgotten, "facts": [{"id": f["id"], "kind": f["kind"], "text": f["text"]}
                                                               for f in facts],
             "recalled": [{"text": f["text"], "score": f["score"]} for f in recalled], "replies": replies,
             "cost_usd": round(cost, 6)}
@@ -198,15 +215,20 @@ def format_markdown(result: dict) -> str:
     for s in result["scenarios"].values():
         if s["error"]:
             lines += ["", f"- `{s['id']}` error: {s['error']}"]
-        if s["forgotten"] == 0 and s["kind"] == "forget_forgets" and not s["error"]:
-            lines += ["", f"- `{s['id']}`: the curator stored nothing to forget; not counted"]
+        if s.get("na_reason"):
+            lines += ["", f"- `{s['id']}`: not counted (N/A), {s['na_reason']}"]
     return "\n".join(lines) + "\n"
 
 
 def strict_problems(result: dict) -> list[str]:
+    problems = []
     if result["errors"]:
-        return [f"{result['errors']} scenario(s) failed with an error (in replay mode: a request with no recording)"]
-    return []
+        problems.append(f"{result['errors']} scenario(s) failed with an error (in replay mode: a request with no "
+                        f"recording)")
+    problems += [f"{s['id']}: {s['na_reason']}" for s in result["scenarios"].values()
+                 if s.get("na_reason") == CONTROL_FAILED]
+    problems += [f"metric {m} has no applicable scenario" for m, v in result["metrics"].items() if v["total"] == 0]
+    return problems
 
 
 def main(argv: list[str] | None = None) -> int:
