@@ -16,7 +16,7 @@ from mcp.server.auth.provider import construct_redirect_uri
 
 EXPIRED = "This sign-in link expired. Start again from your MCP client."
 WRONG_PASSCODE = "Wrong passcode"
-CHOOSE = "Choose Allow or Deny."
+CHOOSE = "Choose Allow or Deny. Start again from your MCP client."
 
 SCOPE_TEXT = {
     "kb:read": "Read your roadmaps and the knowledge base built from them",

@@ -369,13 +369,48 @@ def test_consent_page_escapes_client_name(client):
     assert "&lt;script&gt;" in page.text
 
 
-def test_empty_passcode_and_bad_decision_keep_the_request(client):
+def _expires_at(engine, request_id):
+    with engine.connect() as conn:
+        return conn.execute(text("SELECT expires_at FROM oauth_requests WHERE id_hash = :h"),
+                            {"h": hashlib.sha256(request_id.encode()).hexdigest()}).scalar_one()
+
+
+def test_wrong_passcode_keeps_the_original_deadline(client, engine):
+    """Re-creating the request after a wrong passcode never extends its 600 s life (P7)."""
     _, challenge = _pkce()
     request_id = _consent_id(client, challenge)
+    with engine.begin() as conn:  # as if the learner opened the page 500 s ago
+        conn.execute(text("UPDATE oauth_requests SET expires_at = now() + interval '100 seconds' WHERE id_hash = :h"),
+                     {"h": hashlib.sha256(request_id.encode()).hexdigest()})
+    deadline = _expires_at(engine, request_id)
+    r = _consent(client, request_id, passcode="wrong")
+    assert r.status_code == 401
+    kept = _expires_at(engine, _page_request_id(r.text))
+    assert kept <= deadline and (deadline - kept).total_seconds() < 1  # carried in whole seconds, never later
+
+
+def test_empty_passcode_counts_and_bad_decision_ends_the_request(client):
+    _, challenge = _pkce()
+    request_id = _consent_id(client, challenge)
+    r = _consent(client, request_id, decision="maybe")  # not allow or deny: an error, and the request is used up
+    assert r.status_code == 400 and "Choose Allow or Deny" in r.text
+    assert 'name="request"' not in r.text
+    assert _consent(client, request_id).status_code == 400
+
+    request_id = _consent_id(client, challenge)
+    for attempt in range(5):  # an empty passcode is a wrong attempt: it counts towards the lockout
+        r = _consent(client, request_id, passcode="")
+        assert r.status_code == 401 and "Wrong passcode" in r.text, attempt
+        request_id = _page_request_id(r.text)
     r = _consent(client, request_id, passcode="")
-    assert r.status_code == 401 and "Wrong passcode" in r.text
-    r = _consent(client, _page_request_id(r.text), decision="maybe")
-    assert r.status_code == 400
+    assert r.status_code == 429  # locked out: no fresh request for an empty passcode either
+    assert "Too many wrong passcodes" in r.text
+
+
+def test_right_passcode_after_a_wrong_one(client):
+    _, challenge = _pkce()
+    r = _consent(client, _consent_id(client, challenge), passcode="")
+    assert r.status_code == 401
     r = _consent(client, _page_request_id(r.text))
     assert r.status_code == 302 and "code" in _query(r.headers["location"])
 

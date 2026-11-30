@@ -58,12 +58,19 @@ def _epoch(when: datetime) -> int:
 
 
 # ---- consent requests ----------------------------------------------------------------------------------------------
-def create_request(engine: Engine, client_id: str, client_name: str | None, params: dict) -> str:
-    """Keep an `/authorize` request while the learner logs in and consents. Returns the raw request id."""
+def create_request(engine: Engine, client_id: str, client_name: str | None, params: dict,
+                   expires_at: int | None = None) -> str:
+    """Keep an `/authorize` request while the learner logs in and consents. Returns the raw request id.
+
+    `expires_at` (Unix seconds, from `take_request`) carries a taken request's deadline over to its re-created
+    copy, so re-creating never extends its life; it is capped at the usual 600 s from now."""
     raw = _new()
+    deadline = _after(REQUEST_TTL_S)
+    if expires_at is not None:
+        deadline = func.least(func.to_timestamp(int(expires_at)), deadline)
     with engine.begin() as conn:
         conn.execute(insert(OAuthRequest).values(id_hash=_hash(raw), client_id=client_id, client_name=client_name,
-                                                 params=params, expires_at=_after(REQUEST_TTL_S)))
+                                                 params=params, expires_at=deadline))
     return raw
 
 
@@ -82,18 +89,19 @@ def load_request(engine: Engine, raw_id: str) -> dict | None:
 
 
 def take_request(engine: Engine, raw_id: str) -> dict | None:
-    """Single use: the row is deleted whatever its age. `{"client_id", "client_name", "params"}`, or None if it is
-    missing or expired."""
+    """Single use: the row is deleted whatever its age. `{"client_id", "client_name", "params", "expires_at"}`
+    (`expires_at` in Unix seconds, for `create_request` to carry forward), or None if it is missing or expired."""
     if not _usable(raw_id):
         return None
     stmt = (delete(OAuthRequest).where(OAuthRequest.id_hash == _hash(raw_id))
             .returning(OAuthRequest.client_id, OAuthRequest.client_name, OAuthRequest.params,
-                       (OAuthRequest.expires_at > func.now()).label("live")))
+                       OAuthRequest.expires_at, (OAuthRequest.expires_at > func.now()).label("live")))
     with engine.begin() as conn:
         row = conn.execute(stmt).one_or_none()
     if row is None or not row.live:
         return None
-    return {"client_id": row.client_id, "client_name": row.client_name, "params": row.params}
+    return {"client_id": row.client_id, "client_name": row.client_name, "params": row.params,
+            "expires_at": _epoch(row.expires_at)}
 
 
 # ---- grants and codes ----------------------------------------------------------------------------------------------

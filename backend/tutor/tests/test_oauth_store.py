@@ -1,5 +1,6 @@
 """The OAuth data layer (A3, P4-P7): scopes per tool, and the hashed request/grant/code/token store."""
 import hashlib
+import time
 import uuid
 from pathlib import Path
 
@@ -338,6 +339,28 @@ def test_list_grants_shows_active_grants(engine):
     assert not _listed(engine, stale)
 
 
+def test_recreated_request_keeps_its_deadline(engine):
+    params = {"redirect_uri": "https://client.example/cb", "scopes": ["kb:read"]}
+    raw = store.create_request(engine, "https://client.example/meta.json", None, params)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE oauth_requests SET expires_at = now() + interval '42 seconds' WHERE id_hash = :h"),
+                     {"h": _sha(raw)})
+    taken = store.take_request(engine, raw)
+    again = store.create_request(engine, taken["client_id"], taken["client_name"], taken["params"],
+                                 expires_at=taken["expires_at"])
+    assert store.take_request(engine, again)["expires_at"] == taken["expires_at"]
+    # a deadline is only ever kept or shortened, never pushed past the 600 s lifetime
+    late = store.create_request(engine, "https://client.example/meta.json", None, params,
+                                expires_at=int(time.time()) + 86400)
+    with engine.connect() as conn:
+        lifetime = conn.execute(text("SELECT extract(epoch FROM expires_at - now()) FROM oauth_requests "
+                                     "WHERE id_hash = :h"), {"h": _sha(late)}).scalar_one()
+    assert lifetime <= 601
+    past = store.create_request(engine, "https://client.example/meta.json", None, params,
+                                expires_at=int(time.time()) - 1)
+    assert store.load_request(engine, past) is None and store.take_request(engine, past) is None
+
+
 def test_grant_delete_cascades(engine):
     grant_id, out = _tokens(engine)
     with engine.begin() as conn:
@@ -362,6 +385,8 @@ def test_request_is_single_use_and_expires(engine):
                       "params": params}
     assert store.load_request(engine, raw) == peeked
     taken = store.take_request(engine, raw)
+    expires_at = taken.pop("expires_at")  # Unix seconds: a re-created request carries it forward
+    assert isinstance(expires_at, int) and abs(expires_at - time.time() - 600) <= 5
     assert taken == {"client_id": "https://client.example/meta.json", "client_name": "Test client",
                      "params": params}
     assert store.take_request(engine, raw) is None

@@ -5,7 +5,8 @@
 - Our `/.well-known/oauth-authorization-server` (RFC 8414): the SDK's document with CIMD support, our scopes and
   public clients (`none`) declared, and the issuer exactly as `PUBLIC_BASE_URL` (no trailing `/`).
 - `/oauth/consent`: GET shows the request; POST takes it (single use, whatever the outcome) and then either
-  redirects with `access_denied`, re-creates it after a wrong passcode, or creates the grant and a code. Every
+  redirects with `access_denied`, re-creates it with its original deadline after a wrong (or empty) passcode,
+  or creates the grant and a code. Any other decision is an error and the request stays used up. Every
   redirect goes to the redirect URI checked against the client's document at `/authorize`. The request id
   (single use, unguessable) together with the passcode is what stops a forged submission: there is no session.
 - Nothing here logs.
@@ -33,6 +34,7 @@ from backend.tutor.oauth.scopes import SCOPES, server_for_resource
 METADATA_PATH = "/.well-known/oauth-authorization-server"
 CONSENT_PATH = "/oauth/consent"
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+NEVER_MATCHES = "\x00"
 
 
 def _metadata(base: str, registration: ClientRegistrationOptions, revocation: RevocationOptions) -> dict:
@@ -88,9 +90,9 @@ def oauth_routes(engine: EngineSource, settings, lockout_key: Callable[[Request]
                                     params["redirect_uri"], **kw)
 
     async def _again(req: dict, error: str, status_code: int) -> Response:
-        """The request was taken; keep the learner on the page with a fresh id."""
+        """The request was taken; keep the learner on the page with a fresh id and the original deadline."""
         new_id = await run_in_threadpool(store.create_request, provider.engine, req["client_id"],
-                                         req["client_name"], req["params"])
+                                         req["client_name"], req["params"], req["expires_at"])
         return _page(new_id, req, error=error, status_code=status_code)
 
     async def consent_endpoint(request: Request) -> Response:
@@ -108,10 +110,13 @@ def oauth_routes(engine: EngineSource, settings, lockout_key: Callable[[Request]
         params, decision = req["params"], _field(form, "decision")
         if decision == "deny":
             return consent.redirect_to_client(params["redirect_uri"], error="access_denied", state=params["state"])
-        if decision != "allow":
-            return await _again(req, consent.CHOOSE, 400)
+        if decision != "allow":  # a broken form: the request stays used up
+            return consent.message_page(consent.CHOOSE, 400)
         try:
-            ok = access.check_passcode(_field(form, "passcode"), lockout_key(request))
+            # `check_passcode` returns False for an empty code before its lockout check and without counting it;
+            # an empty passcode is sent as one that can never match (no environment value holds a NUL), so it
+            # counts as a wrong attempt and a locked-out client gets 429.
+            ok = access.check_passcode(_field(form, "passcode") or NEVER_MATCHES, lockout_key(request))
         except access.TooManyAttempts as exc:
             return consent.message_page(str(exc), 429)
         if not ok:
