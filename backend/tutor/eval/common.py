@@ -16,8 +16,10 @@ from pathlib import Path
 from backend.core import config
 from backend.tutor.db import make_engine
 from backend.tutor.ingest import handlers
+from backend.tutor.ingest.net import FixtureSearch, SearchResult
 
 SPLITS = ("dev", "test")
+SCRATCH_DB_PREFIX = "tutor_eval_"  # `scratch_engine`'s databases; the test suite's are `tutor_test_`
 
 
 class CostGuardAbort(RuntimeError):
@@ -52,7 +54,7 @@ def scratch_engine(database_url: str):
 
     from backend.tutor.db import migrate
 
-    name = f"tutor_eval_{uuid.uuid4().hex[:8]}"
+    name = f"{SCRATCH_DB_PREFIX}{uuid.uuid4().hex[:8]}"
     admin_url = make_url(database_url).set(database="postgres")
     url = admin_url.set(database=name).render_as_string(hide_password=False)
     admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
@@ -73,6 +75,25 @@ def scratch_engine(database_url: str):
         admin.dispose()
 
 
+class EvalSearch(FixtureSearch):
+    """The fixture search table keyed `<category>:<query>`, matched loosely: the agent writes its own query, so the
+    entry whose key shares the most words with it is returned (ties: the first key; no shared word: nothing)."""
+
+    @staticmethod
+    def _words(text: str) -> set[str]:
+        return {w for w in "".join(c if c.isalnum() else " " for c in text.lower()).split() if len(w) > 2}
+
+    def search(self, query: str, *, category: str = "general") -> list[SearchResult]:
+        want = self._words(query)
+        best, best_n = None, 0
+        for key in sorted(self._table):
+            cat, _, q = key.partition(":")
+            n = len(want & self._words(q)) if cat == category else 0
+            if n > best_n:
+                best, best_n = key, n
+        return [SearchResult(**r) for r in self._table[best]] if best else []
+
+
 @contextlib.contextmanager
 def llm_mode(provider: str, recordings_dir: Path) -> Iterator[None]:
     """Run the block with `config.LLM_PROVIDER = provider` reading or writing `recordings_dir`; both are restored
@@ -87,14 +108,16 @@ def llm_mode(provider: str, recordings_dir: Path) -> Iterator[None]:
 
 def run_configs(configs: list[str], run: Callable[[str], dict], *, provider: str, max_projected_usd: float | None,
                 log=print) -> dict[str, dict]:
-    """`run(name)` for each config in order; each result must carry `cost_usd`. In a live (`record`) run with a
-    limit, the projected total for all configs is checked after every config (and logged after the first), and
-    `CostGuardAbort` is raised once it passes `max_projected_usd`. Other providers spend nothing and are not
-    guarded."""
+    """`run(name)` for each config in order. In a live (`record`) run each result must carry `cost_usd` (a missing
+    one raises KeyError: it would silently switch the guard off); with a limit, the projected total for all configs
+    is checked after every config (and logged after the first), and `CostGuardAbort` is raised once it passes
+    `max_projected_usd`. Other providers spend nothing and are not guarded (a missing cost counts as 0)."""
     results: dict[str, dict] = {}
     spent = 0.0
     for i, name in enumerate(configs, 1):
         results[name] = run(name)
+        if provider == "record" and "cost_usd" not in results[name]:
+            raise KeyError(f"config {name!r} returned no 'cost_usd'; a live run cannot be guarded without it")
         cost = float(results[name].get("cost_usd") or 0.0)
         spent += cost
         log(f"[{i}/{len(configs)}] {name}: cost ${cost:.4f} (total ${spent:.4f})")
@@ -115,7 +138,7 @@ def write_results(name: str, split: str, result: dict, markdown: str, out_dir: P
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     js, md = out_dir / f"{name}_{split}_{stamp}.json", out_dir / f"{name}_{split}_latest.md"
-    js.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    js.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
     md.write_text(markdown, encoding="utf-8")
     return js, md
 

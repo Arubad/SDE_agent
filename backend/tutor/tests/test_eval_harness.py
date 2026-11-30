@@ -5,10 +5,13 @@ from __future__ import annotations
 import itertools
 import json
 import re
+import subprocess
+import sys
 import uuid
+from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import create_engine, delete, select
 
 from backend.core import config, fake_llm, llm
 from backend.core.fake_llm import FakeReply
@@ -28,8 +31,8 @@ from backend.tutor.eval.tutor_stack import (
 )
 from backend.tutor.learner import store
 from backend.tutor.mcp.registry import load_registry
-from backend.tutor.models import Job, LearnerSettings, Resource, Roadmap, TutorSession
-from backend.tutor.settings import Settings
+from backend.tutor.models import Job, LearnerFact, LearnerSettings, Resource, Roadmap, TutorSession
+from backend.tutor.settings import REPO_ROOT, Settings
 
 pytestmark = pytest.mark.anyio
 
@@ -117,6 +120,14 @@ def test_cost_guard_aborts(tmp_path):
                     log=lambda m: None)
 
 
+def test_record_run_without_cost_is_an_error():
+    """A live run whose result has no `cost_usd` would never trip the guard: refuse it. Replay may omit it."""
+    with pytest.raises(KeyError, match="cost_usd"):
+        run_configs(["a", "b"], lambda c: {"accuracy": 1.0}, provider="record", max_projected_usd=0.10,
+                    log=lambda m: None)
+    assert run_configs(["a"], lambda c: {}, provider="replay", max_projected_usd=0.10, log=lambda m: None) == {"a": {}}
+
+
 def test_run_configs_runs_every_config_in_order_and_guards_only_record():
     seen = []
 
@@ -135,8 +146,14 @@ def test_run_configs_runs_every_config_in_order_and_guards_only_record():
 def test_moved_helpers_are_the_same_objects():
     from backend.tutor.eval import ingest_agent_eval as E
 
-    for name in ("scratch_engine", "CostGuardAbort", "projected_total", "deterministic_uuids"):
+    for name in ("scratch_engine", "CostGuardAbort", "projected_total", "deterministic_uuids", "EvalSearch"):
         assert getattr(E, name) is getattr(common, name)
+
+
+def test_tutor_stack_does_not_import_the_ingest_agent_eval():
+    code = ("import sys, backend.tutor.eval.tutor_stack; "
+            "sys.exit('backend.tutor.eval.ingest_agent_eval' in sys.modules)")
+    assert subprocess.run([sys.executable, "-c", code], cwd=REPO_ROOT).returncode == 0
     assert common.projected_total(0.10, 1, 7) == pytest.approx(0.70)
 
 
@@ -165,6 +182,9 @@ def test_write_results(tmp_path):
     js, md = write_results("routing", "test", {"accuracy": 1.0}, "# Routing\n", tmp_path / "out")
     assert re.fullmatch(r"routing_test_\d{8}T\d{6}Z\.json", js.name) and md.name == "routing_test_latest.md"
     assert json.loads(js.read_text()) == {"accuracy": 1.0} and md.read_text() == "# Routing\n"
+    js, _ = write_results("x", "dev", {"at": datetime(2026, 12, 1, tzinfo=timezone.utc), "dir": tmp_path}, "",
+                          tmp_path / "out")  # anything else JSON cannot hold is written as its str()
+    assert json.loads(js.read_text()) == {"at": "2026-12-01 00:00:00+00:00", "dir": str(tmp_path)}
 
 
 def test_split_filter():
@@ -256,9 +276,38 @@ async def test_end_and_curate_runs_the_sessions_curation(engine, restore_consent
             jobs = {j.payload["session_id"]: j.status for j in s.scalars(
                 select(Job).where(Job.roadmap_id == ended.roadmap_id, Job.type == "curate_session"))}
         assert jobs == {other: "done", sid: "queued"}
-        await end_and_curate(st, sid)
+        curated = {"title": "Go at work", "summary": "The learner asked about caching.", "resolved_weak_spots": [],
+                   "facts": [{"kind": "preference", "text": "Writes Go at work", "replaces": None}]}
+        with fake_llm.script([FakeReply(json=curated)]):  # the curator's one model call
+            await end_and_curate(st, sid)
         with session_scope(engine) as s:
             assert s.get(TutorSession, uuid.UUID(sid)).curated_at is not None
+            facts = [(f.id, f.text) for f in s.scalars(select(LearnerFact))]
+        assert facts == [(uuid.UUID(int=1), "Writes Go at work")]  # the pinned id of the stack's first fact
+
+
+async def test_end_and_curate_refuses_a_session_with_no_curation_job(engine):
+    async with tutor_stack(engine) as st:
+        sid = await new_session(st, "qa")
+        await st.runtime.end_session(sid)
+        with session_scope(engine) as s:
+            s.execute(delete(Job).where(Job.type == "curate_session"))
+        with pytest.raises(LookupError, match="no curate_session job"):
+            await end_and_curate(st, sid)
+
+
+async def test_stack_refuses_a_database_that_is_not_scratch(monkeypatch):
+    """Entering a stack empties learner facts and llm_memo, so a real database is refused before anything runs."""
+    purged = []
+    monkeypatch.setattr(store, "purge_facts", lambda engine: purged.append(engine))
+    real = create_engine("postgresql+psycopg://tutor:tutor@127.0.0.1:5432/tutor")  # never connected
+    try:
+        with pytest.raises(ValueError, match="scratch database"):
+            async with tutor_stack(real):
+                pass
+    finally:
+        real.dispose()
+    assert purged == []
 
 
 async def test_fact_ids_are_pinned_per_stack(engine, restore_consent):

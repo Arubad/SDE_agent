@@ -8,12 +8,16 @@ servers, wired like `api.create_app`'s lifespan minus HTTP, over a committed fix
         await end_and_curate(st, sid)
 
 Entering the stack ingests the roadmap inline (agent and summaries off, no workers); leaving it deletes the roadmap
-(its sessions, jobs, progress and facts go with it by cascade) and stops the gateway.
+(its sessions, jobs, progress and facts go with it by cascade) and stops the gateway. Entering also empties the
+learner facts and `llm_memo` of the whole database (below), so the engine must point at a scratch database: its
+name must start with one of SCRATCH_DB_PREFIXES (`common.scratch_engine`'s, or the test suite's), else ValueError
+before anything is touched.
 
 Replay determinism (a recording is keyed on the exact request): everything that reaches a model request is pinned.
 - Document ids, and the chunk ids derived from them: ingestion, session creation and turns run under
   `common.deterministic_uuids()`. (The teacher's `kb.search` results reach the model as `search_result` blocks
-  without ids; the pin covers any tool result that does carry them.)
+  without ids; the pin covers any tool result that does carry them.) Each of those calls restarts the counter at
+  1, so nothing may create a Document inside a session or a turn: its id would collide with the ingested ones.
 - Learner fact ids (the curator's prompt lists `id: text`; `learner.recall` returns ids): while the stack is open,
   `learner.store` numbers new facts 1, 2, 3, ... and the fact table is emptied on entry, so the same steps give the
   same ids every run. Only that module's `uuid4` is rebound; the global one (the SDK uses it) stays random.
@@ -21,7 +25,7 @@ Replay determinism (a recording is keyed on the exact request): everything that 
   on the steps of this stack, not on what ran before it in the same database (e.g. another `--split`).
 - The roadmap slug is fixed (`EVAL_SLUG`) and the context block has no dates.
 
-The fixture net's search table is matched loosely (`ingest_agent_eval.EvalSearch`): a model writes its own query,
+The fixture net's search table is matched loosely (`common.EvalSearch`): a model writes its own query,
 so the entry sharing the most words with it is returned."""
 from __future__ import annotations
 
@@ -42,8 +46,7 @@ from sqlalchemy.orm import Session
 
 from backend.core.trace import start_trace
 from backend.tutor.db import session_scope
-from backend.tutor.eval.common import deterministic_uuids
-from backend.tutor.eval.ingest_agent_eval import EvalSearch
+from backend.tutor.eval.common import SCRATCH_DB_PREFIX, EvalSearch, deterministic_uuids
 from backend.tutor.ingest import handlers, service
 from backend.tutor.ingest.embed import HashEmbedder
 from backend.tutor.ingest.index import PlatformIndex
@@ -66,6 +69,7 @@ HERE = Path(__file__).parent
 EVAL_SLUG = "eval-http-caching"
 TUTOR_NET = HERE / "fixtures" / "tutor_net"
 EVAL_REGISTRY = HERE / "data" / "eval_servers.json"
+SCRATCH_DB_PREFIXES = (SCRATCH_DB_PREFIX, "tutor_test_")  # `common.scratch_engine`'s and tests/conftest.py's
 
 
 @dataclass
@@ -151,6 +155,10 @@ async def tutor_stack(engine: Engine, *, net_root: Path = TUTOR_NET, slug: str =
     """The stack over `net_root` (pages.json, pages/, search.json and roadmap.json, a `RoadmapSpec`), its roadmap
     ingested as `slug`. `wrap_gateway(gateway)` returns what the tutor and the jobs call instead of the gateway
     (fault injection, recording). `settings_overrides` are `Settings` fields applied over the eval's own."""
+    database = engine.url.database or ""
+    if not database.startswith(SCRATCH_DB_PREFIXES):
+        raise ValueError(f"tutor_stack purges learner facts and llm_memo, so it runs only on a scratch database "
+                         f"(a name starting with {' or '.join(SCRATCH_DB_PREFIXES)}), not {database!r}")
     net_root = Path(net_root)
     url = engine.url.render_as_string(hide_password=False)
     settings = Settings(**{"database_url": url, "net_fixtures_dir": net_root, "qdrant_url": ":memory:",
@@ -163,9 +171,9 @@ async def tutor_stack(engine: Engine, *, net_root: Path = TUTOR_NET, slug: str =
     index = PlatformIndex(QdrantClient(":memory:"), "eval_chunks", embedder)  # ingestion, own servers and tutor
     await asyncio.to_thread(_fresh_memory, engine)
     gateway = build_gateway(engine, net, index, embedder, settings, handlers.settled_hook(engine, settings))
-    gateway.start()
     rid = None
     try:
+        gateway.start()  # inside the try: a start that fails part-way is still stopped
         with _pinned_fact_ids():
             called = wrap_gateway(gateway) if wrap_gateway is not None else gateway
             job_ctx = JobContext(engine=engine, net=net, settings=settings, index=index, gateway=called,
@@ -208,7 +216,8 @@ def turn_result(events: list[dict]) -> TurnResult:
 
 
 async def run_turn(stack: Stack, session_id: str, turn: dict) -> TurnResult:
-    """One turn (`{"text"}`, `{"action"}` or `{"resume"}`), all its events collected."""
+    """One turn (`{"text"}`, `{"action"}` or `{"resume"}`), all its events collected. It runs under a fresh
+    `deterministic_uuids()` (counter back at 1), so the turn must not create a Document (see the module docstring)."""
     with deterministic_uuids():
         events = [e async for e in stack.runtime.run_turn(session_id, turn)]
     return turn_result(events)
@@ -237,9 +246,14 @@ def _curate(ctx: JobContext, session_id: str) -> None:
     with session_scope(ctx.engine) as s:
         roadmap_id = s.get(TutorSession, sid).roadmap_id
     worker_id = f"eval-{process_tag()}"
-    job = _claim(ctx.engine, queue.job_key("curate_session", roadmap_id, str(sid)), worker_id)
-    if job is None:  # nothing queued: the session was ended and curated before
-        return
+    key = queue.job_key("curate_session", roadmap_id, str(sid))
+    job = _claim(ctx.engine, key, worker_id)
+    if job is None:
+        with Session(ctx.engine) as s:
+            status = s.execute(select(Job.status).where(Job.key == key)).scalar_one_or_none()
+        if status is None:  # ending a session always queues its curation: something is wrong
+            raise LookupError(f"no curate_session job for session {session_id}")
+        return  # not queued any more (curated before, or running elsewhere)
     trace = start_trace("job:curate_session")
     try:
         with trace.span("job:curate_session", kind="step", job_id=job.id, attempt=job.attempts):

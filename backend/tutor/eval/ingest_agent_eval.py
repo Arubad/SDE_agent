@@ -55,6 +55,7 @@ from backend.core import config, llm_replay
 from backend.tutor.db import session_scope
 from backend.tutor.eval.common import (
     CostGuardAbort,
+    EvalSearch,
     deterministic_uuids,
     projected_total,
     scratch_engine,
@@ -62,7 +63,7 @@ from backend.tutor.eval.common import (
 from backend.tutor.ingest import agent_tools, handlers, service
 from backend.tutor.ingest.embed import HashEmbedder
 from backend.tutor.ingest.index import PlatformIndex
-from backend.tutor.ingest.net import FixtureSearch, SearchResult, fixture_net
+from backend.tutor.ingest.net import fixture_net
 from backend.tutor.jobs import queue
 from backend.tutor.jobs.worker import JobContext
 from backend.tutor.models import AgentAction, Document, Resource, Roadmap
@@ -136,25 +137,6 @@ def prepare_net(scenario: dict, tmp: Path, name: str | None = None) -> Path:
     else:
         shutil.copytree(FIXTURES_DIR / net, root)
     return root
-
-
-class EvalSearch(FixtureSearch):
-    """The fixture search table keyed `<category>:<query>`, matched loosely: the agent writes its own query, so the
-    entry whose key shares the most words with it is returned (ties: the first key; no shared word: nothing)."""
-
-    @staticmethod
-    def _words(text: str) -> set[str]:
-        return {w for w in "".join(c if c.isalnum() else " " for c in text.lower()).split() if len(w) > 2}
-
-    def search(self, query: str, *, category: str = "general") -> list[SearchResult]:
-        want = self._words(query)
-        best, best_n = None, 0
-        for key in sorted(self._table):
-            cat, _, q = key.partition(":")
-            n = len(want & self._words(q)) if cat == category else 0
-            if n > best_n:
-                best, best_n = key, n
-        return [SearchResult(**r) for r in self._table[best]] if best else []
 
 
 # -- one run -----------------------------------------------------------------------------------------

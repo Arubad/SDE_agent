@@ -953,3 +953,24 @@ async def test_release_sync_from_worker_thread(gw_browser):
     await gw_browser.call("browser.navigate", {"url": "https://ok.example/"}, ctx_with_policy(lease="A"))
     await asyncio.to_thread(gw_browser.release_sync, "A")
     assert "data" in await gw_browser.call("browser.snapshot", {}, ctx_with_policy(lease="B"))
+
+
+def test_stop_after_a_start_that_failed_part_way(monkeypatch):
+    """A start whose loop thread never ran (here: Thread.start fails) still stops cleanly, at once, and can start
+    again afterwards."""
+    gw = Gateway(Registry(servers=(), agents={}), engine=None)
+
+    def no_thread(self):
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as m:
+        m.setattr(threading.Thread, "start", no_thread)
+        with pytest.raises(RuntimeError):
+            gw.start()
+    t0 = time.monotonic()
+    gw.stop()
+    assert time.monotonic() - t0 < 1.0 and gw._loop is None and gw._thread is None
+    gw.stop()  # idempotent
+    gw.start()
+    gw.stop()
+    assert not [t for t in threading.enumerate() if t.name == "mcp-gateway"]

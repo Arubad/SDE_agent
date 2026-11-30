@@ -232,6 +232,12 @@ class Gateway:
     def stop(self) -> None:
         if self._loop is None:
             return
+        if self._thread is None or not self._thread.is_alive():  # start() failed part-way: no loop thread runs
+            self._loop.close()
+            self._loop = self._thread = None
+            self._conns.clear()
+            self._connecting.clear()
+            return
         with suppress(Exception):
             asyncio.run_coroutine_threadsafe(self._close_all(), self._loop).result(15)
         self._loop.call_soon_threadsafe(self._loop.stop)
