@@ -1,0 +1,88 @@
+"""GET /api/approvals: the list, its filters and order, the pending count and the public-mode passcode."""
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import text
+
+from backend.agent import access
+from backend.core import config
+from backend.tutor.api import create_app
+from backend.tutor.db import session_scope
+from backend.tutor.models import Approval, TutorSession
+from backend.tutor.settings import Settings
+from backend.tutor.tests.clients import local_client
+from backend.tutor.tests.tutor_helpers import new_session
+
+KEYS = {"id", "session_id", "roadmap", "roadmap_title", "source", "agent", "action", "tool", "summary", "payload",
+        "payload_sha256", "status", "created_at", "decided_at", "expires_at", "outcome"}
+
+
+@pytest.fixture(autouse=True)
+def _clean(engine):
+    access._failures.clear()
+    with session_scope(engine) as s:
+        s.execute(text("DELETE FROM roadmaps"))
+    yield
+    access._failures.clear()
+
+
+def _app(engine, tmp_path, **kw):
+    return create_app(Settings(web_dist=tmp_path / "no-dist", notes_dir=tmp_path / "notes", **kw), engine=engine)
+
+
+@pytest.fixture
+def client(engine, tmp_path):
+    with local_client(_app(engine, tmp_path)) as c:
+        yield c
+
+
+def _add(engine, sid, *, status="pending", age_s=0, expires_in_s=900, summary="Replace the plan"):
+    now = datetime.now(timezone.utc)
+    with session_scope(engine) as s:
+        rm_id = s.get(TutorSession, uuid.UUID(sid)).roadmap_id
+        card = uuid.uuid4().hex
+        s.add(Approval(id=card, session_id=uuid.UUID(sid), roadmap_id=rm_id, source="replan", agent="planner",
+                       action="replace_plan", summary=summary, payload={"a": 1}, payload_sha256="0" * 64,
+                       status=status, created_at=now - timedelta(seconds=age_s),
+                       expires_at=now + timedelta(seconds=expires_in_s)))
+        return card
+
+
+def test_list_filters_and_orders(client, engine):
+    a, b = new_session(engine), new_session(engine)
+    old = _add(engine, a, status="approved", age_s=300, summary="old")
+    mid = _add(engine, a, status="pending", age_s=200, summary="mid")
+    new = _add(engine, b, status="declined", age_s=100, summary="new")
+    body = client.get("/api/approvals").json()
+    assert [i["id"] for i in body["approvals"]] == [new, mid, old]
+    item = body["approvals"][0]
+    assert set(item) == KEYS and item["roadmap_title"] == "Caching" and item["roadmap"].startswith("rm-")
+    assert item["created_at"].endswith("+00:00") and item["decided_at"] is None
+    assert [i["id"] for i in client.get("/api/approvals?status=pending").json()["approvals"]] == [mid]
+    slug_b = item["roadmap"]
+    assert [i["id"] for i in client.get(f"/api/approvals?roadmap={slug_b}").json()["approvals"]] == [new]
+    assert [i["id"] for i in client.get("/api/approvals?limit=2").json()["approvals"]] == [new, mid]
+    assert body["pending_count"] == 1
+    unknown = client.get("/api/approvals?roadmap=nope").json()
+    assert unknown == {"approvals": [], "pending_count": 1}
+
+
+def test_pending_count_ignores_overdue(client, engine):
+    sid = new_session(engine)
+    _add(engine, sid, status="pending", expires_in_s=900)
+    _add(engine, sid, status="pending", expires_in_s=-5)
+    _add(engine, sid, status="approved")
+    assert client.get("/api/approvals").json()["pending_count"] == 1
+
+
+@pytest.mark.parametrize("query", ["status=bogus", "limit=0", "limit=201", "limit=x"])
+def test_bad_status_422(client, query):
+    assert client.get(f"/api/approvals?{query}").status_code == 422
+
+
+def test_public_mode_requires_passcode(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
+    with local_client(_app(engine, tmp_path, public_mode=True)) as c:
+        assert c.get("/api/approvals").status_code == 401
+        assert c.get("/api/approvals", headers={"X-Access-Code": "pw123456"}).status_code == 200

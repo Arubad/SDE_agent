@@ -271,7 +271,7 @@ export function Tutor({
       {pending && !ended && <p className="muted small">Sending something else skips this card.</p>}
       {pending?.kind === "session_start" && <SessionStartCard value={pending as SessionStartInterrupt} busy={busy} onChoose={resume} />}
       {pending?.kind === "quiz" && <QuizCard key={`${(pending as QuizInterrupt).skill_id}:${(pending as QuizInterrupt).questions.map((q) => q.id).join(",")}`} value={pending as QuizInterrupt} busy={busy} onSubmit={resume} />}
-      {pending?.kind === "approval" && <ApprovalCard key={(pending as ApprovalInterrupt).id} value={pending as ApprovalInterrupt} busy={busy} onRule={resume} />}
+      {pending?.kind === "approval" && <ApprovalCard key={(pending as ApprovalInterrupt).id} value={pending as ApprovalInterrupt} expiresAt={(pending as ApprovalInterrupt).expiresAt} busy={busy} onRule={resume} />}
 
       {ended ? (
         <button

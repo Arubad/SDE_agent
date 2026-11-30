@@ -60,6 +60,14 @@ describe("reduce", () => {
     expect(s.timeline).toHaveLength(1);
   });
 
+  it("an approval card gets its expiry from the event and from a reloaded session", () => {
+    const value = { kind: "approval", id: "c", action: "replace_plan", summary: "s", payload: {} };
+    const live = reduce(initial, { type: "interrupt", value, expires_at: "2026-11-30T10:00:00+00:00" });
+    expect(live.pending).toEqual({ ...value, expiresAt: "2026-11-30T10:00:00+00:00" });
+    const session = { messages: [], today: null, pending: value, approval: { status: "pending", expires_at: "2026-12-01T00:00:00+00:00" } };
+    expect(reduce(initial, { type: "loaded", session }).pending).toEqual({ ...value, expiresAt: "2026-12-01T00:00:00+00:00" });
+  });
+
   it("done clears a pending card when the turn raised no interrupt", () => {
     const value = { kind: "approval", id: "a", action: "x", summary: "s", payload: {} };
     let s: ChatState = { ...reduce(initial, { type: "interrupt", value }), };

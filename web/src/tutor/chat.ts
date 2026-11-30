@@ -78,6 +78,8 @@ export interface ApprovalInterrupt {
   action: string;
   summary: string;
   payload: unknown;
+  /** ISO time after which the card can no longer be answered. */
+  expiresAt?: string;
 }
 export type Interrupt = SessionStartInterrupt | QuizInterrupt | ApprovalInterrupt | { kind: string; [k: string]: unknown };
 
@@ -146,6 +148,13 @@ export interface ServerState {
   messages: unknown;
   today: Today | null;
   pending: Interrupt | null;
+  approval?: { status: string; expires_at: string } | null;
+}
+
+/** An approval card carries its expiry: from the `interrupt` event's `expires_at`, or the session's `approval`. */
+function withExpiry(value: Interrupt | null, expiresAt: unknown): Interrupt | null {
+  if (value?.kind !== "approval" || typeof expiresAt !== "string") return value;
+  return { ...(value as ApprovalInterrupt), expiresAt };
 }
 
 export function reduce(state: ChatState, ev: ChatEvent): ChatState {
@@ -171,7 +180,7 @@ export function reduce(state: ChatState, ev: ChatEvent): ChatState {
         ],
       };
     case "interrupt":
-      return { ...state, pending: ev.value as Interrupt, interrupted: true };
+      return { ...state, pending: withExpiry(ev.value as Interrupt, ev.expires_at), interrupted: true };
     case "plan":
       return { ...state, today: ev.today as Today };
     case "quiz_result": {
@@ -198,7 +207,7 @@ export function reduce(state: ChatState, ev: ChatEvent): ChatState {
         ...state,
         messages: messagesFromServer(s.messages),
         streaming: "",
-        pending: s.pending ?? null,
+        pending: withExpiry(s.pending ?? null, s.approval?.expires_at),
         today: s.today ?? state.today,
         interrupted: false,
       };

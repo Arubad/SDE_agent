@@ -3,6 +3,8 @@ import { ApiError, createRoadmap, getHealth, type Health, isAuthError, listRoadm
 import { statusText } from "./format";
 import { ConsentDialog } from "./ConsentDialog";
 import { getLearnerSettings } from "./memoryApi";
+import { Approvals } from "./Approvals";
+import { listApprovals } from "./approvalsApi";
 import { Memory } from "./Memory";
 import { RoadmapDetail } from "./RoadmapDetail";
 import { Settings } from "./Settings";
@@ -153,6 +155,7 @@ function CreateRoadmapForm({
 // The open roadmap lives in the URL hash (#/roadmaps/<slug>), so reloads and the back button work without a router.
 const SETTINGS_HASH = "#/settings";
 const MEMORY_HASH = "#/memory";
+const APPROVALS_HASH = "#/approvals";
 const isMemoryHash = (h: string) => h === MEMORY_HASH || h === "#memory";
 const ROUTE = /^#\/roadmaps\/([^/]+)$/;
 
@@ -212,16 +215,24 @@ export function App() {
   const [selected, select] = useSelectedSlug();
   const [onSettings, setOnSettings] = useState(() => window.location.hash === SETTINGS_HASH);
   const [onMemory, setOnMemory] = useState(() => isMemoryHash(window.location.hash));
+  const [onApprovals, setOnApprovals] = useState(() => window.location.hash === APPROVALS_HASH);
+  const [pendingCount, setPendingCount] = useState(0);
   const [askConsent, setAskConsent] = useState(false);
   const unlocked = roadmaps !== null && lock === null;
+  // The nav's pending count: once on load, again on every hash change. A failure leaves the old count.
+  const refreshCount = useCallback(() => {
+    listApprovals({ limit: 1 }).then((p) => setPendingCount(p.pending_count), () => undefined);
+  }, []);
   useEffect(() => {
     const onHash = () => {
       setOnSettings(window.location.hash === SETTINGS_HASH);
       setOnMemory(isMemoryHash(window.location.hash));
+      setOnApprovals(window.location.hash === APPROVALS_HASH);
+      refreshCount();
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [refreshCount]);
 
   const showPasscode = useCallback((err: ApiError) => {
     setLock({ error: err.status === 429 ? err.message : null });
@@ -249,6 +260,10 @@ export function App() {
   }, [unlocked]);
 
   useEffect(() => {
+    if (unlocked) refreshCount();
+  }, [unlocked, refreshCount]);
+
+  useEffect(() => {
     getHealth().then(setHealth, () => setHealth("down"));
     void load();
   }, [load]);
@@ -262,6 +277,7 @@ export function App() {
         </div>
         <nav className="topnav" aria-label="Main">
           <a href="#">Roadmaps</a>
+          <a href={APPROVALS_HASH}>Approvals{pendingCount > 0 ? ` (${pendingCount})` : ""}</a>
           <a href={MEMORY_HASH}>Memory &amp; privacy</a>
           <a href={SETTINGS_HASH}>Settings</a>
           <HealthBadge health={health} />
@@ -275,6 +291,15 @@ export function App() {
               setRoadmaps(list);
               setLoadError(null);
               setLock(null);
+            }}
+          />
+        ) : onApprovals ? (
+          <Approvals
+            roadmaps={roadmaps ?? []}
+            onUnauthorized={showPasscode}
+            onCount={setPendingCount}
+            onBack={() => {
+              window.location.hash = "";
             }}
           />
         ) : onMemory ? (

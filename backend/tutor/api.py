@@ -34,7 +34,7 @@ from backend.tutor.mcp.registry import set_enabled
 from backend.tutor.repo import DuplicateRoadmap, create_roadmap, get_roadmap_by_slug, list_roadmaps
 from backend.tutor.roadmap.parse import normalize_spec
 from backend.tutor.settings import Settings
-from backend.tutor import memory_api, tutor_api
+from backend.tutor import approvals_api, memory_api, tutor_api
 from backend.tutor.tutor import retention
 from backend.tutor.tutor.checkpoint import open_saver
 from backend.tutor.tutor.graph import TutorDeps, build_tutor_graph
@@ -414,6 +414,7 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
     app.add_exception_handler(tutor_api.TutorUnavailable, tutor_api.unavailable_handler)
     app.include_router(tutor_api.router)  # before the SPA catch-all
     app.include_router(memory_api.router)
+    app.include_router(approvals_api.router)
 
     dist = Path(settings.web_dist).resolve()
     index = dist / "index.html"

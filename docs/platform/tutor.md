@@ -265,6 +265,24 @@ FastAPI's loop.
 The session-start card offers `recap_last`, `recap_earlier` (the 5 sessions before the last), `warm_up` (a quiz on
 the skill with the most weak spots) and `skip`; it is answered from stored summaries.
 
+## Approvals
+
+Every approval card is also a durable `approvals` row (pending, approved, declined or expired). The Approvals page
+(`#/approvals`, linked in the nav with the number still waiting, e.g. `Approvals (2)`) lists them newest first, with
+a status filter and a roadmap filter. Each entry shows the summary, when it was asked and decided, and the raw
+payload; a pending one links to `Open in the tutor`.
+
+`GET /api/approvals?status=<pending|approved|declined|expired>&roadmap=<slug>&limit=<1..200, default 50>` returns
+`{"approvals": [...], "pending_count": n}`. Each item has `id, session_id, roadmap, roadmap_title, source, agent,
+action, tool, summary, payload, payload_sha256, status, created_at, decided_at, expires_at, outcome`, with times in
+ISO 8601 UTC. An unknown `status` or a `limit` outside 1..200 is 422; an unknown roadmap gives an empty list.
+`pending_count` counts pending rows not yet past `expires_at`, across all roadmaps. In public mode the route needs
+the `X-Access-Code` passcode like the rest of `/api/*`.
+
+The card in the chat shows its raw payload open and `Expires <time>`. Past its expiry it says `This approval expired`
+and both buttons are disabled. The expiry comes from the `interrupt` event's `expires_at`, or from the session's
+`approval.expires_at` after a reload.
+
 ## Sources
 
 - **Roadmap** sources are the citations `run_tool_loop` renders from `kb` passages.

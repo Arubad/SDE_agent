@@ -25,6 +25,7 @@ export interface SessionDetail {
   summary: string;
   today: Today | null;
   pending: Interrupt | null;
+  approval?: { status: string; expires_at: string } | null;
 }
 
 export interface SkillMapSkill {
