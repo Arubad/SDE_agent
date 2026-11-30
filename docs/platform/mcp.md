@@ -300,6 +300,11 @@ it has to sign in again. A client can also revoke its own tokens at `/revoke`.
 - **Refresh tokens rotate.** Every refresh returns a new refresh token and retires the old one. Presenting a retired
   refresh token again, including two refreshes racing with the same token, revokes the client's grant, so it has to
   sign in again. A replayed authorization code also revokes its grant.
+- **A redirect URI that is not a loopback address.** A client whose redirect URI is a loopback address (CLI and
+  native clients, such as Claude Code, which receive the sign-in on a local port) cannot connect in public mode for
+  now: redirect URIs must match the metadata document exactly, and loopback redirects are not supported. On the
+  machine running the API, use the local (non-public) mode instead, where `/mcp/*` needs no token from a loopback
+  client ([above](#over-http-the-api-is-running)).
 
 **`PUBLIC_BASE_URL` must match the tunnel.** The issuer, the server URLs that tokens are bound to and the metadata
 URLs are all built from `PUBLIC_BASE_URL` ([Running locally](running-locally.md#sharing-it-publicly-with-a-cloudflare-tunnel)).
