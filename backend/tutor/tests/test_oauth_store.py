@@ -584,3 +584,54 @@ def test_purge_oauth_is_a_retention_step(engine, monkeypatch, caplog):
         asyncio.run(one_pass())
     assert calls == [engine]
     assert "retention purge-oauth failed: RuntimeError" in caplog.text
+
+
+# --- concurrency: real threads, outcomes that hold under any interleaving -----------------------------------
+
+def _race(fn, n=2):
+    import threading
+
+    barrier, out = threading.Barrier(n), [None] * n
+
+    def work(i):
+        barrier.wait()
+        try:
+            out[i] = ("ok", fn())
+        except store.InvalidGrant:
+            out[i] = ("invalid", None)
+
+    threads = [threading.Thread(target=work, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(30)
+    assert all(o is not None for o in out)
+    return out
+
+
+def test_concurrent_code_exchange_one_wins(engine):
+    grant_id = _grant(engine)
+    raw = _code(engine, grant_id)
+    out = _race(lambda: store.exchange_code(engine, raw))
+    assert sorted(kind for kind, _ in out) == ["invalid", "ok"]
+    # the loser is a replay of the winner's code: it revokes the grant (or ran first and the winner then failed
+    # on the revoked grant, which also leaves it revoked)
+    assert not _listed(engine, grant_id)
+    with pytest.raises(store.InvalidGrant):
+        store.exchange_code(engine, raw)
+    (kind, pair), = [o for o in out if o[0] == "ok"]
+    assert store.verify_access(engine, pair["access_token"]) is None
+
+
+def test_concurrent_refresh_revokes_grant(engine):
+    grant_id, pair = _tokens(engine)
+    out = _race(lambda: store.rotate_refresh(engine, pair["refresh_token"]))
+    assert all(kind == "ok" for kind, _ in out)
+    pairs = [v for _, v in out if v is not None]
+    assert len(pairs) <= 1
+    # P7: a second rotation of the used token is reuse; whatever the interleaving, the grant ends revoked
+    store.rotate_refresh(engine, pair["refresh_token"])
+    assert not _listed(engine, grant_id)
+    for p in pairs:
+        assert store.verify_access(engine, p["access_token"]) is None
+        assert store.rotate_refresh(engine, p["refresh_token"]) is None

@@ -214,6 +214,33 @@ async def test_replan_card_is_recorded(engine, clear_memo):  # noqa: F811
     assert row.status == "approved" and row.outcome == {"status": "completed"}
 
 
+@pytest.mark.anyio
+async def test_claim_backfills_rowless_card(engine, clear_memo):  # noqa: F811
+    """A card pending across the upgrade that added the table has no row: the answer writes it, then decides it."""
+    rt, sid = _rt(engine, _gateway(engine)), new_session(engine)
+    (card,) = interrupts(await _to_first_card(rt, sid))
+    with engine.begin() as c:
+        c.execute(text("DELETE FROM approvals WHERE id = :i"), {"i": card["id"]})
+    assert _row(engine, card["id"]) is None
+    await _answer(rt, sid, True)
+    row = _row(engine, card["id"])
+    assert row.status == "approved" and row.decided_at is not None
+    assert row.payload_sha256 == approvals.payload_sha256(card["payload"])
+    assert row.outcome == {"status": "interrupted"}  # recorded: the run went on to the second card
+
+
+@pytest.mark.anyio
+async def test_disconnect_mid_resumed_turn_records_error_outcome(engine, clear_memo):  # noqa: F811
+    rt, sid = _rt(engine, _gateway(engine)), new_session(engine)
+    (card,) = interrupts(await _to_first_card(rt, sid))
+    stream = rt.run_turn(sid, {"resume": {"approved": True, "card": card["id"]}})
+    await stream.__anext__()  # the first event of the resumed turn
+    await stream.aclose()  # the consumer leaves
+    row = _row(engine, card["id"])
+    assert row.status == "approved"
+    assert row.outcome == {"status": "error", "message": "The turn did not finish."}
+
+
 def test_non_approval_interrupts_are_not_recorded(engine):
     assert approvals.is_approval({"kind": "quiz", "id": "x"}) is False
     assert approvals.is_approval({"kind": "session_start"}) is False
@@ -365,6 +392,19 @@ def test_expired_card_refuses_resume(api, engine, clear_memo):  # noqa: F811
     after = c.get(f"/api/sessions/{sid}").json()
     assert after["pending"] == before["pending"] == card
     assert after["approval"]["status"] == "expired"
+    assert [name for name, _, _ in gw.calls if name.startswith("ingest")] == []
+
+
+def test_resume_with_changed_payload_hash_is_bad_resume(api, engine, clear_memo):  # noqa: F811
+    c, gw = api
+    sid = new_session(engine)
+    card = _research_over_http(c, sid)["value"]
+    with engine.begin() as conn:  # the stored hash is no longer the shown card's
+        conn.execute(update(Approval).where(Approval.id == card["id"]).values(payload_sha256="0" * 64))
+    r = c.post(f"/api/sessions/{sid}/turn", json={"resume": {"approved": True, "card": card["id"]}})
+    assert r.status_code == 422, r.text  # BadResume is 422 (docs/platform/tutor.md)
+    row = _row(engine, card["id"])
+    assert row.status == "pending" and row.decided_at is None and row.outcome is None
     assert [name for name, _, _ in gw.calls if name.startswith("ingest")] == []
 
 

@@ -148,3 +148,15 @@ def test_overdue_pending_reads_and_filters_as_expired(client, engine):
     assert body["pending_count"] == 1
     assert [i["id"] for i in client.get("/api/approvals?status=pending").json()["approvals"]] == [live]
     assert [i["id"] for i in client.get("/api/approvals?status=expired").json()["approvals"]] == [swept, overdue]
+
+
+def test_approvals_api_returns_redacted_payload(client, engine):
+    from backend.tutor.tutor import approvals
+
+    sid = new_session(engine)
+    card = {"kind": "approval", "id": uuid.uuid4().hex, "action": "create_roadmap", "summary": "Mail a@b.example",
+            "payload": {"tool": "ingest.create_roadmap", "args": {"source_text": "Contact a@b.example now"}}}
+    approvals.record_pending(engine, uuid.UUID(sid), card)
+    (item,) = client.get("/api/approvals").json()["approvals"]
+    assert item["payload"]["args"]["source_text"] == "Contact [email] now"
+    assert "a@b.example" not in str(item)

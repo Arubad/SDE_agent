@@ -369,3 +369,15 @@ def test_migration_0013_head_and_oauth(fresh_db_url):
             inspect(eng).get_table_names())
     finally:
         eng.dispose()
+
+
+def test_migration_0013_creates_code_grant_index(fresh_db_url):
+    from sqlalchemy import create_engine
+
+    eng = create_engine(fresh_db_url)
+    try:
+        migrate(fresh_db_url)
+        indexes = {i["name"]: i["column_names"] for i in inspect(eng).get_indexes("oauth_codes")}
+        assert indexes.get("ix_oauth_codes_grant_id") == ["grant_id"]
+    finally:
+        eng.dispose()
