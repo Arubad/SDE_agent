@@ -781,8 +781,9 @@ already planned there.
     - On refresh, the token response reports the grant's scopes.
   - **Known limits:**
     - Expired OAuth rows are purged by a retention step (`purge-oauth`, final review): requests past expiry, codes
-      expired or used over a day ago, tokens expired or revoked over a day ago, grants revoked over 30 days ago or
-      with nothing live, created or used in 30 days. Refresh-token reuse is detected only for a day after rotation.
+      expired or used over a day ago, tokens past their own expiry (revoked or not), grants revoked over 30 days ago
+      or with nothing live, created or used in 30 days. Rotated refresh tokens are kept until their own expiry, so
+      reuse is detected for their whole lifetime.
     - No loopback or wildcard redirect URIs.
     - The passcode lockout key (`_lockout_key`) trusts `CF-Connecting-IP` outside tunnel mode too. This predates
       6a and is left for a Phase 6b/6c follow-up.

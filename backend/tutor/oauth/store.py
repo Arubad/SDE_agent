@@ -12,8 +12,9 @@
 - Likewise an authorization code presented again after its exchange revokes its grant (`load_code`,
   `exchange_code`).
 - `expires_at` values handed back are Unix seconds (int), the shape the `mcp` SDK's token models take.
-- `purge_expired` (a retention step) deletes what can no longer be used, keeping used codes and rotated-out tokens a
-  day for replay and reuse detection, and dead grants 30 days.
+- `purge_expired` (a retention step) deletes what can no longer be used. Used codes are kept a day for replay
+  detection, rotated-out tokens until their own expiry (so refresh-token reuse is detected for a token's whole
+  lifetime), and dead grants 30 days.
 - Nothing here logs.
 """
 from __future__ import annotations
@@ -33,7 +34,7 @@ CODE_TTL_S = 300
 ACCESS_TTL_S = 3600
 REFRESH_TTL_S = 30 * 86400
 LAST_USED_EVERY_S = 60
-PURGE_KEEP_USED = timedelta(days=1)  # used codes and revoked tokens: replay and reuse detection
+PURGE_KEEP_USED = timedelta(days=1)  # used codes: replay detection
 PURGE_KEEP_GRANT = timedelta(days=30)  # revoked or long-dead grants
 
 
@@ -306,7 +307,8 @@ def purge_expired(engine: Engine) -> dict[str, int]:
       neither created nor used in the last 30 days (their codes and tokens go with them);
     - consent requests past `expires_at`;
     - codes expired or used over a day ago;
-    - tokens past `expires_at`, or revoked over a day ago.
+    - tokens past their own `expires_at`, revoked or not: a rotated-out refresh token is kept until then, so
+      presenting it still revokes its grant (reuse detection).
     A live grant, token, code or request is never touched. Returns how many rows of each were deleted."""
     grant_cutoff, used_cutoff = func.now() - PURGE_KEEP_GRANT, func.now() - PURGE_KEEP_USED
     token_live_lately = exists().where(
@@ -324,8 +326,7 @@ def purge_expired(engine: Engine) -> dict[str, int]:
         counts["requests"] = conn.execute(delete(OAuthRequest).where(OAuthRequest.expires_at <= func.now())).rowcount
         counts["codes"] = conn.execute(delete(OAuthCode).where(
             or_(OAuthCode.expires_at < used_cutoff, OAuthCode.used_at < used_cutoff))).rowcount
-        counts["tokens"] = conn.execute(delete(OAuthToken).where(
-            or_(OAuthToken.expires_at <= func.now(), OAuthToken.revoked_at < used_cutoff))).rowcount
+        counts["tokens"] = conn.execute(delete(OAuthToken).where(OAuthToken.expires_at <= func.now())).rowcount
     return counts
 
 

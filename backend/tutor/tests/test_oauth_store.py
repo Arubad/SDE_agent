@@ -443,14 +443,16 @@ def test_purge_expired_requests_codes_and_tokens(engine):
     expired_access, kept_refresh = _token_hashes(expired_out)
     _sql(engine, "UPDATE oauth_tokens SET expires_at = now() - interval '1 second' WHERE token_hash = :h",
          h=expired_access)
-    _, old_out = _tokens(engine)  # a refresh token rotated out over a day ago, and one under a day ago
+    # a refresh token rotated out 2 days ago: kept until its own expiry, so its reuse is still detected
+    old_grant, old_out = _tokens(engine)
+    rotated = store.rotate_refresh(engine, old_out["refresh_token"])
     old_rotated = _token_hashes(old_out)[1]
-    _sql(engine, "UPDATE oauth_tokens SET revoked_at = now() - interval '1 day 1 minute' WHERE token_hash = :h",
+    _sql(engine, "UPDATE oauth_tokens SET revoked_at = now() - interval '2 days' WHERE token_hash = :h",
          h=old_rotated)
-    _, new_out = _tokens(engine)
-    new_rotated = _token_hashes(new_out)[1]
-    _sql(engine, "UPDATE oauth_tokens SET revoked_at = now() - interval '23 hours' WHERE token_hash = :h",
-         h=new_rotated)
+    _, dead_out = _tokens(engine)  # a rotated-out refresh token past its own expiry
+    dead_rotated = _token_hashes(dead_out)[1]
+    _sql(engine, "UPDATE oauth_tokens SET revoked_at = now() - interval '2 days', "
+                 "expires_at = now() - interval '1 second' WHERE token_hash = :h", h=dead_rotated)
 
     counts = store.purge_expired(engine)
     assert set(counts) == {"requests", "codes", "tokens", "grants"}
@@ -463,9 +465,15 @@ def test_purge_expired_requests_codes_and_tokens(engine):
     for kept in (used_code, _sha(live_code), _sha(recent_code)):
         assert _exists(engine, "oauth_codes", "code_hash", kept)
     assert not _exists(engine, "oauth_tokens", "token_hash", expired_access)
-    assert not _exists(engine, "oauth_tokens", "token_hash", old_rotated)
-    for kept in (access, refresh, kept_refresh, new_rotated):
+    assert not _exists(engine, "oauth_tokens", "token_hash", dead_rotated)
+    for kept in (access, refresh, kept_refresh, old_rotated):
         assert _exists(engine, "oauth_tokens", "token_hash", kept)
+    # presenting the rotated-out token after the purge still revokes its grant (reuse detection)
+    assert store.verify_access(engine, rotated["access_token"])["grant_id"] == old_grant
+    assert store.load_refresh(engine, old_out["refresh_token"]) is None
+    assert store.verify_access(engine, rotated["access_token"]) is None
+    assert store.load_refresh(engine, rotated["refresh_token"]) is None
+    assert not _listed(engine, old_grant)
     # the live grant and its tokens still work
     assert store.verify_access(engine, out["access_token"])["grant_id"] == grant_id
     assert store.load_refresh(engine, out["refresh_token"]) is not None

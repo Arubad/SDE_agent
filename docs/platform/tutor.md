@@ -194,7 +194,7 @@ Memory & privacy page.
    revoke's steps is finished by the next sweep (within 6 h) instead of leaking data.
 5. Expire approval cards still pending past their 24 h expiry (`{"reason": "timeout"}`).
 6. Purge OAuth rows that can no longer be used (`purge-oauth`, every mode): consent requests past their expiry,
-   codes expired or used over a day ago, tokens expired or revoked over a day ago, and grants revoked over 30 days
+   codes expired or used over a day ago, tokens past their own expiry (revoked or not), and grants revoked over 30 days
    ago or with nothing live, created or used in the last 30 days (their codes and tokens go with them).
 
 **Other privacy controls.** `DELETE /api/sessions/{id}` (ended sessions only) removes the thread and the row;

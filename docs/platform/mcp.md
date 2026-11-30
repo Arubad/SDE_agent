@@ -363,8 +363,9 @@ claude mcp add roadmap-knowledge -e PYTHONPATH=<repo> -- <repo>/backend/venv/bin
   expose it any other way.
 - OAuth (public mode): loopback and wildcard redirect URIs are not supported. Expired consent requests, codes and
   tokens are never accepted, and the retention sweep deletes them every 6 h (`purge-oauth`,
-  [tutor.md](tutor.md#consent-and-retention)): used codes and revoked tokens are kept a day, so a replay or a reused
-  refresh token in that day still revokes its grant, and dead grants 30 days.
+  [tutor.md](tutor.md#consent-and-retention)): used codes are kept a day, so a replay in that day still revokes its
+  grant; rotated-out refresh tokens are kept until their own expiry, so reusing one revokes its grant for its whole
+  lifetime; dead grants are kept 30 days.
 
 ### Done in Phase 4
 
