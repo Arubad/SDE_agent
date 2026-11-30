@@ -31,11 +31,17 @@ One turn:
 - `allowed_urls` grows by this turn's search-result URLs and the learner's URLs (deduplicated, newest kept,
   at most MAX_ALLOWED_URLS).
 - The browser lease is released when the turn ends, however it ends.
+- The answer cache (D12, `answer_cache.py`), with `settings.answer_cache` on: a qa-mode first turn of free text with
+  no URL (`cacheable_turn`) is looked up before the tool loop. A hit streams the cached answer as the usual `reply`
+  event (its roadmap sources, no web sources, no notice) and returns the usual state update, with no model call
+  and no tool call. On a miss, an answer that is `storable` is stored after the loop. A failed lookup or store
+  only loses the cache for that turn.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -55,6 +61,7 @@ from backend.tutor.mcp.gateway import CallContext
 from backend.tutor.mcp.policy import text_urls
 from backend.tutor.models import Resource
 from backend.tutor.repo import get_roadmap_by_slug
+from backend.tutor.tutor import answer_cache
 from backend.tutor.tutor.budget import Budget, BudgetExceeded, with_llm_retry
 from backend.tutor.tutor.compaction import compact
 from backend.tutor.tutor.graph import Group, node
@@ -71,6 +78,8 @@ from backend.tutor.untrusted import unwrap, wrap
 
 if TYPE_CHECKING:
     from backend.tutor.tutor.graph import TutorDeps
+
+log = logging.getLogger(__name__)
 
 CONTINUE_TEXT = "Continue the lesson on today's skill."
 SESSION_OPENING = "(The session starts.)"  # sent first when the stored history opens with the tutor
@@ -295,6 +304,11 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     snapshot, resource_urls = await asyncio.to_thread(_load, deps.engine, slug)
     facts = await asyncio.to_thread(_facts, deps.engine, deps.embedder, slug, text)
     turn = context_block(state.get("today"), snapshot, mode, roadmap=slug, facts=facts) + "\n\n" + text
+    settings = deps.settings
+    cacheable = settings.answer_cache and answer_cache.cacheable_turn(state, inp, history)
+    if cacheable and (hit := await _cache_lookup(deps, slug, mode, text)) is not None:
+        writer(reply_event(hit["answer"], roadmap_sources=hit["sources"]))
+        return _update(state, history, turn, hit["answer"], [], text, None)
     user_urls = _user_urls([*history, {"role": "user", "content": text}])
 
     seed = list(dict.fromkeys([*(state.get("allowed_urls") or []), *user_urls, *resource_urls]))
@@ -304,7 +318,6 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     trace = current_trace()
     ctx = CallContext(agent="teacher", policy=policy, trace=trace, lease=session_id)
     seen = Seen(url_source_names(deps.gateway))
-    settings = deps.settings
     budget = Budget(settings.tutor_max_steps, settings.tutor_max_tokens, settings.tutor_max_usd)
 
     async def emit(event: dict) -> None:
@@ -345,10 +358,35 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     contradiction = await _contradiction(result.sources, seen, web, budget, trace) if result.sources and web else None
     notice = stop_notice(result.stop, contradiction)
     writer(reply_event(answer, roadmap_sources=result.sources, web_sources=web, notice=notice))
+    if cacheable and answer_cache.storable(result, web, notice):
+        await _cache_store(deps, slug, mode, text, answer, result.sources)
+    return _update(state, history, turn, answer, seen.search, text, notice)
+
+
+def _update(state: TutorState, history: list[dict], turn: str, answer: str, searched: list[str], text: str,
+            notice: str | None) -> dict:
+    """The turn's state update: the turn as sent and the answer appended, `allowed_urls` grown, the notice."""
     return {"messages": [*history, {"role": "user", "content": turn}, {"role": "assistant", "content": answer}],
-            "allowed_urls": _dedupe_newest([*(state.get("allowed_urls") or []), *seen.search,
+            "allowed_urls": _dedupe_newest([*(state.get("allowed_urls") or []), *searched,
                                             *text_urls(text)], MAX_ALLOWED_URLS),
             "notice": notice}
+
+
+async def _cache_lookup(deps: TutorDeps, slug: str, mode: str, text: str) -> dict | None:
+    try:
+        return await asyncio.to_thread(answer_cache.lookup, deps.engine, deps.embedder, roadmap=slug, mode=mode,
+                                       question=text, ttl_days=deps.settings.answer_cache_ttl_days)
+    except Exception as exc:  # the cache is an optimisation: the model answers instead
+        log.warning("answer cache lookup failed: %s", type(exc).__name__)
+        return None
+
+
+async def _cache_store(deps: TutorDeps, slug: str, mode: str, text: str, answer: str, sources: list) -> None:
+    try:
+        await asyncio.to_thread(answer_cache.store, deps.engine, deps.embedder, roadmap=slug, mode=mode,
+                                question=text, answer=answer, sources=sources)
+    except Exception as exc:  # the answer was already sent; only its reuse is lost
+        log.warning("answer cache store failed: %s", type(exc).__name__)
 
 
 def add_teacher(builder: StateGraph, deps: TutorDeps) -> Group:

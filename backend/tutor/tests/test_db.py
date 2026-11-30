@@ -336,13 +336,13 @@ def test_migration_0012_approvals(fresh_db_url):
         eng.dispose()
 
 
-def test_migration_0013_head_and_oauth(fresh_db_url):
+def test_migration_0013_oauth(fresh_db_url):
     from alembic.script import ScriptDirectory
     from sqlalchemy import create_engine
 
     from backend.tutor.db import _config
 
-    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0013"
+    assert "0013" in {r.revision for r in ScriptDirectory.from_config(_config(fresh_db_url)).walk_revisions()}
     eng = create_engine(fresh_db_url)
     try:
         migrate(fresh_db_url)
@@ -379,5 +379,32 @@ def test_migration_0013_creates_code_grant_index(fresh_db_url):
         migrate(fresh_db_url)
         indexes = {i["name"]: i["column_names"] for i in inspect(eng).get_indexes("oauth_codes")}
         assert indexes.get("ix_oauth_codes_grant_id") == ["grant_id"]
+    finally:
+        eng.dispose()
+
+
+def test_migration_0014_round_trip(fresh_db_url):
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine
+
+    from backend.tutor.db import _config
+
+    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0014"
+    eng = create_engine(fresh_db_url)
+    try:
+        migrate(fresh_db_url)
+        insp = inspect(eng)
+        assert {c["name"] for c in insp.get_columns("answer_cache")} == {
+            "id", "roadmap_id", "mode", "question", "embedding", "embedder", "answer", "sources", "created_at"}
+        assert {i["name"]: i["column_names"] for i in insp.get_indexes("answer_cache")} == {
+            "ix_answer_cache_scope": ["roadmap_id", "mode", "embedder"]}
+        fks = {fk["referred_table"]: fk["options"].get("ondelete") for fk in insp.get_foreign_keys("answer_cache")}
+        assert fks == {"roadmaps": "CASCADE"}
+        [created] = [c for c in insp.get_columns("answer_cache") if c["name"] == "created_at"]
+        assert created["type"].timezone and created["default"] is not None
+        downgrade(fresh_db_url, "0013")
+        assert not inspect(eng).has_table("answer_cache")
+        migrate(fresh_db_url)
+        assert inspect(eng).has_table("answer_cache")
     finally:
         eng.dispose()

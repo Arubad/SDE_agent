@@ -1,5 +1,5 @@
-"""Retention: the raw-message threads of old sessions, idle sessions, and the startup/periodic maintenance task
-(D3, D6, R19)."""
+"""Retention: the raw-message threads of old sessions, idle sessions, expired cached answers (D12), and the
+startup/periodic maintenance task (D3, D6, R19)."""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +16,8 @@ from backend.tutor.jobs import queue
 from backend.tutor.learner import store
 from backend.tutor.models import LearnerFact, TutorSession
 from backend.tutor.oauth import store as oauth_store
-from backend.tutor.tutor import approvals, checkpoint
+from backend.tutor.settings import Settings
+from backend.tutor.tutor import answer_cache, approvals, checkpoint
 
 log = logging.getLogger(__name__)
 
@@ -153,10 +154,12 @@ async def sweep_revoked(engine: Engine, saver: Any) -> int:
 
 
 async def run_forever(engine: Engine, saver: Any, enqueue: Callable[..., Any],
-                      every_s: float = RETENTION_EVERY_S, runtime: Any = None) -> None:
-    """End idle sessions (only with a `runtime`), re-enqueue, sweep, expire approval cards past their expiry, then
-    purge OAuth rows that can no longer be used (in every mode: the tables exist regardless), now and every
-    `every_s`. Failures are logged; cancel the task to stop it."""
+                      every_s: float = RETENTION_EVERY_S, runtime: Any = None,
+                      answer_cache_ttl_days: int = Settings.answer_cache_ttl_days) -> None:
+    """End idle sessions (only with a `runtime`), re-enqueue, sweep, expire approval cards past their expiry,
+    purge OAuth rows that can no longer be used (in every mode: the tables exist regardless), then expire cached
+    answers older than `answer_cache_ttl_days` (whether or not the cache is on), now and every `every_s`. Failures
+    are logged; cancel the task to stop it."""
     while True:
         steps = [("end-idle", lambda: end_idle_sessions(engine, runtime))] if runtime is not None else []
         for name, step in (*steps,
@@ -165,7 +168,9 @@ async def run_forever(engine: Engine, saver: Any, enqueue: Callable[..., Any],
                            ("sweep", lambda: sweep(engine, saver)),
                            ("revoked", lambda: sweep_revoked(engine, saver)),
                            ("expire-approvals", lambda: asyncio.to_thread(approvals.expire_due, engine)),
-                           ("purge-oauth", lambda: asyncio.to_thread(oauth_store.purge_expired, engine))):
+                           ("purge-oauth", lambda: asyncio.to_thread(oauth_store.purge_expired, engine)),
+                           ("expire-answer-cache",
+                            lambda: asyncio.to_thread(answer_cache.expire, engine, answer_cache_ttl_days))):
             try:
                 await step()
             except Exception as exc:

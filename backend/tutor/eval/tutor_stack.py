@@ -173,7 +173,9 @@ async def tutor_stack(engine: Engine, *, net_root: Path = TUTOR_NET, slug: str =
                       settings_overrides: dict | None = None) -> AsyncIterator[Stack]:
     """The stack over `net_root` (pages.json, pages/, search.json and roadmap.json, a `RoadmapSpec`), its roadmap
     ingested as `slug`. `wrap_gateway(gateway)` returns what the tutor and the jobs call instead of the gateway
-    (fault injection, recording). `settings_overrides` are `Settings` fields applied over the eval's own."""
+    (fault injection, recording). `settings_overrides` are `Settings` fields applied over the eval's own. The answer
+    cache is off unless an override turns it on (only the cost eval does): a cached answer would skip the model
+    requests the other suites' recordings expect."""
     database = engine.url.database or ""
     if not database.startswith(SCRATCH_DB_PREFIXES):
         raise ValueError(f"tutor_stack purges learner facts and llm_memo, so it runs only on a scratch database "
@@ -182,7 +184,8 @@ async def tutor_stack(engine: Engine, *, net_root: Path = TUTOR_NET, slug: str =
     url = engine.url.render_as_string(hide_password=False)
     settings = Settings(**{"database_url": url, "net_fixtures_dir": net_root, "qdrant_url": ":memory:",
                            "embedder": "hash", "ingest_agent": False, "ingest_summaries": False, "ingest_workers": 0,
-                           "mcp_registry": EVAL_REGISTRY, "notes_export": False, **(settings_overrides or {})})
+                           "mcp_registry": EVAL_REGISTRY, "notes_export": False, "answer_cache": False,
+                           **(settings_overrides or {})})
     net = fixture_net(net_root)
     if (net_root / "search.json").is_file():
         net.search = EvalSearch(json.loads((net_root / "search.json").read_text(encoding="utf-8")))

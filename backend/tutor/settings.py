@@ -69,6 +69,8 @@ class Settings:
     whisper_model: str = "base"  # WHISPER_MODEL: faster-whisper model for the opt-in "whisper" transcript route
     whisper_max_duration_s: int = 3600  # WHISPER_MAX_DURATION_S: longer videos are not downloaded or transcribed
     notes_export: bool = True  # NOTES_EXPORT: false stops every write to notes_dir (the zip download still works)
+    answer_cache: bool = True  # ANSWER_CACHE: qa-mode first-turn answers reused for repeat questions (D12)
+    answer_cache_ttl_days: int = 7  # ANSWER_CACHE_TTL_DAYS: cached answers older than this are expired
 
     def validate(self) -> None:
         if self.public_mode and not config.PREMIUM_PASSCODE:
@@ -228,4 +230,9 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         notes_dir=_notes_dir(env["NOTES_DIR"]) if (env.get("NOTES_DIR") or "").strip() else d.notes_dir,
         notes_export=(_parse_bool("NOTES_EXPORT", env.get("NOTES_EXPORT"))
                       if (env.get("NOTES_EXPORT") or "").strip() else d.notes_export),
+        answer_cache=(_parse_bool("ANSWER_CACHE", env.get("ANSWER_CACHE"))
+                      if (env.get("ANSWER_CACHE") or "").strip() else d.answer_cache),
+        answer_cache_ttl_days=_parse_int(
+            "ANSWER_CACHE_TTL_DAYS", env.get("ANSWER_CACHE_TTL_DAYS"), d.answer_cache_ttl_days, 1
+        ),
     )

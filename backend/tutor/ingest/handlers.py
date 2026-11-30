@@ -38,6 +38,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from backend.tutor.db import session_scope
+from backend.tutor.tutor import answer_cache
 from backend.tutor.tutor.curator import curate_session
 from backend.tutor.ingest.discover import _repo as parse_repo
 from backend.tutor.ingest.discover import discover, parse_youtube
@@ -641,7 +642,9 @@ def _start_recovery(engine: Engine, settings, roadmap_id) -> bool:
 
 def settled_hook(engine: Engine, settings=None):
     """The `on_settled` callback for workers: start a recovery round when `_start_recovery` says so, else
-    finalize the roadmap. Without settings (or with the agent off) it only finalizes, as before."""
+    finalize the roadmap. Without settings (or with the agent off) it only finalizes, as before. Finalizing settles
+    the roadmap (`ready`, `ready_with_gaps` or `failed`), so its cached answers are dropped: the index they were
+    drawn from may have changed (D12)."""
     def on_settled(roadmap_id) -> None:
         if settings is not None and settings.ingest_agent:
             try:
@@ -650,6 +653,10 @@ def settled_hook(engine: Engine, settings=None):
             except Exception:  # the pipeline never depends on the agent: finalize instead
                 log.exception("could not start a recovery round for roadmap %s", roadmap_id)
         finalize_roadmap(engine, roadmap_id)
+        try:
+            answer_cache.invalidate(engine, roadmap_id)
+        except Exception:  # never fails the settle; the rows still expire with the TTL
+            log.exception("could not invalidate the answer cache of roadmap %s", roadmap_id)
     return on_settled
 
 

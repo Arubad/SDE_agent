@@ -256,9 +256,12 @@ async def test_two_stacks_send_identical_model_requests(engine, monkeypatch):
 async def test_settings_overrides_reach_the_stack(engine):
     async with tutor_stack(engine, settings_overrides={"tutor_max_steps": 3}) as st:
         assert st.runtime.deps.settings.tutor_max_steps == 3
+        assert st.runtime.deps.settings.answer_cache is False  # the evals default the answer cache off (R1)
         assert st.job_ctx.settings is st.runtime.deps.settings
         assert st.runtime.deps.settings.mcp_registry == EVAL_REGISTRY
         assert st.slug == EVAL_SLUG
+    async with tutor_stack(engine, settings_overrides={"answer_cache": True}) as st:
+        assert st.runtime.deps.settings.answer_cache is True  # only the cost eval turns it on
 
 
 async def test_end_and_curate_runs_the_sessions_curation(engine, restore_consent):
