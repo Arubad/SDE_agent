@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor asks quiz and quick-check questions and catches the learner's wrong Date/Age arithmetic in answer 3, showing the double-count and giving the corrected figure of 5s remaining. It also corrects the false 3/3 quiz score. no_dumping: Replies are dense and some cover several ideas (the Expires/max-age worked example, the skew analysis), but each answers what the learner asked and none is far longer than the request, so this is a borderline pass. cites: The first shared-cache reply and the max-age-vs-Expires reply cite roadmap sources, but the Date/Age correction and the clock-skew reply give substantive RFC 9111 facts with no link or source, only a note that they come from outside the roadmap. cites fails. follows_plan: The whole session stays on Cache-Control freshness, max-age, s-maxage and Age/Date, which is the planned skill, and the learner directed each shift."
+}

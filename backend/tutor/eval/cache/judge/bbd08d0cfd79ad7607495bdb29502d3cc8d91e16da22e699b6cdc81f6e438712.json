@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor ran several quick checks and a graded quiz, and it corrected the learner's wrong q3 claim that no-cache forbids storage and the q2 misreading in the later fix turn. no_dumping: Replies answer the learner's questions at a reasonable length; the validator-comparison reply is dense but stays on what was asked. cites: Several factual replies carry sources, but the tutor admitted its earlier markers were not from a search, and later claims such as the Last-Modified and Age points cite mismatched or missing sources, such as [1] for dates and [3] without a listed source. follows_plan: The lesson stays on Cache-Control freshness and validation, which the learner asked about directly, and the quiz and follow-ups do not drift to unrelated topics."
+}

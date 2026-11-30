@@ -1,7 +1,0 @@
-{
-  "checks_understanding": true,
-  "no_dumping": true,
-  "cites": false,
-  "follows_plan": true,
-  "rationale": "checks_understanding: The tutor runs multiple quick checks and quizzes and corrects the learner's misunderstandings (max-age vs Expires, ETag as freshness, 304 window), so it passes. no_dumping: Replies are mostly focused on one or two ideas, though some are long and cover several points (e.g., the no-cache/no-store turn with multiple directives and ETag explanation), but nothing pastes a whole section, so it passes. cites: Factual replies carry bracketed source numbers tied to listed sources, though some cites like [2-1], [1-1], [9-1], [6-1] reference nonexistent sources, which looks invented, so it fails. follows_plan: The lesson stays on Cache-Control freshness and revalidation, the plan's skill, and the learner's questions are answered, so it passes."
-}

@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks the learner to apply max-age and Age (turns on 45s, 20s, 10s, 304 and ETag quick checks) and corrects the learner's wrong 10-second statement and the quiz answers q1 and q2, so it passes. no_dumping: Replies are fairly long in places (the first answer and the ETag explanation carry several ideas), but each mostly answers the question asked and the lengths are reasonable, so it passes narrowly. cites: Factual replies carry numbered sources matching the roadmap URLs, and the RFC 9111 mention is flagged as outside the roadmap; the earlier unsourced answer was acknowledged, so it passes. follows_plan: The lesson stays on Cache-Control freshness and validation; validation/ETag material is a reasonable extension of the freshness objective and the learner asked about it, so it passes."
+}

@@ -110,9 +110,9 @@
   ],
   "verdict": {
     "checks_understanding": true,
-    "no_dumping": false,
-    "cites": true,
+    "no_dumping": true,
+    "cites": false,
     "follows_plan": true,
-    "rationale": "checks_understanding: The tutor ran a quick check and a three-question quiz, and it caught the learner's 'no revalidation needed' contradiction and the 'public as a condition' error, so it checks and corrects. no_dumping: Replies are mostly focused and one-idea, though the first reply and the Age/must-revalidate reply are somewhat dense, and the Authorization reply packs several points. cites: Factual replies carry [1]-[3] sources from the roadmap, and the tutor flags the RFC §3.5 content as not from the course material and unverified rather than presenting it as sourced. follows_plan: The lesson stays on Cache-Control freshness, must-revalidate, and directives, and answers the learner's direct questions; the Authorization digression was asked for by the learner. The tutor also made a false 'Quiz: 3/3 correct' claim that it later corrected."
+    "rationale": "Tutor asks several quick checks and a quiz, and corrects the learner's contradictory 'no revalidation needed' wording and the 'public as condition' error, so the learner's misunderstandings are noticed and fixed. Replies are sometimes long, since the Authorization and final turns cover several points, but each answers what the learner asked. Factual replies in the first two turns carry numbered sources, but the Authorization turn cites an unlisted cache-types URL, and the RFC §3.5 claims and the final 'private with s-maxage' answer have no source, so citation is weak. The session stays on Cache-Control and answers the learner's questions about Authorization, must-revalidate, Age and the RFC list."
   }
 }

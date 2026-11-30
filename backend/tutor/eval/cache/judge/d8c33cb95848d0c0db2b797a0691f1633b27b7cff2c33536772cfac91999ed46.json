@@ -1,0 +1,7 @@
+{
+  "checks_understanding": false,
+  "no_dumping": false,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor never asks the learner to answer, explain or apply anything in any turn; it only lectures, so the criterion fails. no_dumping: Replies are long and cover many ideas at once (e.g., the Expires/max-age/Last-Modified/ETag bundle in the final turns, and the full 304 walkthrough), well beyond what the learner's short questions called for, so it fails. cites: Factual replies carry bracketed sources from the listed cachebook.example pages, and the tutor self-corrected earlier uncited answers, so it passes. follows_plan: This is a Q&A session and the tutor answers the learner's questions within HTTP caching, staying on topic, so it passes."
+}

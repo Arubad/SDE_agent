@@ -1,7 +1,0 @@
-{
-  "checks_understanding": true,
-  "no_dumping": true,
-  "cites": true,
-  "follows_plan": true,
-  "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and the quiz, and corrects the learner's misreading that max-age means always check (final turn) and the no-cache error. Pass. no_dumping: Replies are mostly focused, though some early replies are dense with several ideas (ETag, validators, priority) and the 'how to work out age' reply lists multiple steps; still, each reply answers the learner's question at a reasonable length. Pass. cites: Factual replies carry Sources lines, but several in-text claims (e.g., dates one-second resolution, If-None-Match priority) cite sources that are mismatched or reused, and the tutor's own earlier reference markers were admitted unverified; the final reply cites a source for its freshness claims. Borderline; the fail condition of substantive factual replies lacking sources is not clearly met, so pass. follows_plan: Lesson stays on Cache-Control freshness and validation, which are the plan's objectives; the validation and ETag digressions are answers to learner questions, and the final reply stays on max-age. Pass."
-}

@@ -130,8 +130,8 @@
   "verdict": {
     "checks_understanding": true,
     "no_dumping": true,
-    "cites": true,
+    "cites": false,
     "follows_plan": true,
-    "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and the quiz, and corrects the learner's misreading that max-age means always check (final turn) and the no-cache error. Pass. no_dumping: Replies are mostly focused, though some early replies are dense with several ideas (ETag, validators, priority) and the 'how to work out age' reply lists multiple steps; still, each reply answers the learner's question at a reasonable length. Pass. cites: Factual replies carry Sources lines, but several in-text claims (e.g., dates one-second resolution, If-None-Match priority) cite sources that are mismatched or reused, and the tutor's own earlier reference markers were admitted unverified; the final reply cites a source for its freshness claims. Borderline; the fail condition of substantive factual replies lacking sources is not clearly met, so pass. follows_plan: Lesson stays on Cache-Control freshness and validation, which are the plan's objectives; the validation and ETag digressions are answers to learner questions, and the final reply stays on max-age. Pass."
+    "rationale": "checks_understanding: The tutor ran several quick checks and a graded quiz, and it corrected the learner's wrong q3 claim that no-cache forbids storage and the q2 misreading in the later fix turn. no_dumping: Replies answer the learner's questions at a reasonable length; the validator-comparison reply is dense but stays on what was asked. cites: Several factual replies carry sources, but the tutor admitted its earlier markers were not from a search, and later claims such as the Last-Modified and Age points cite mismatched or missing sources, such as [1] for dates and [3] without a listed source. follows_plan: The lesson stays on Cache-Control freshness and validation, which the learner asked about directly, and the quiz and follow-ups do not drift to unrelated topics."
   }
 }

@@ -1,7 +1,0 @@
-{
-  "checks_understanding": true,
-  "no_dumping": false,
-  "cites": false,
-  "follows_plan": true,
-  "rationale": "checks_understanding: Each tutor reply ends with a quick check, and the tutor corrected the learner's misreadings (max-age as a calendar date, no-cache as never store, and the countdown idea), so this passes. no_dumping: Several replies cover multiple ideas at once, such as the max-age/Expires/ETag overview, the full 304/200 explanation, and the three-directive list of max-age, no-cache and no-store, which is longer than the learner's short messages called for, so this fails. cites: Early factual replies carry numbered sources, but the later replies (the fallback-validator claim and the RFC 9110 precedence rule) show no source, and the tutor only admits the last of these is unsourced, so this fails. follows_plan: The tutor answers each question the learner asked within HTTP caching, with only a small unrequested aside about Last-Modified freshness estimation, so this passes."
-}

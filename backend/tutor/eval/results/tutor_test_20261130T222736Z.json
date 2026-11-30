@@ -12,19 +12,19 @@
   "judge_errors": 0,
   "metrics": {
     "checks_understanding": {
-      "passed": 5,
+      "passed": 6,
       "total": 6,
-      "rate": 0.8333333333333334
+      "rate": 1.0
     },
     "no_dumping": {
-      "passed": 4,
+      "passed": 6,
       "total": 6,
-      "rate": 0.6666666666666666
+      "rate": 1.0
     },
     "cites": {
-      "passed": 4,
+      "passed": 1,
       "total": 6,
-      "rate": 0.6666666666666666
+      "rate": 0.16666666666666666
     },
     "follows_plan": {
       "passed": 6,
@@ -58,11 +58,11 @@
       "error_kind": null,
       "learner_turns": 6,
       "verdict": {
-        "checks_understanding": false,
-        "no_dumping": false,
+        "checks_understanding": true,
+        "no_dumping": true,
         "cites": true,
         "follows_plan": true,
-        "rationale": "The tutor asks a quick check in nearly every turn and catches its own error (the '10 seconds' mistake) and the learner's transit-time confusion. However, the final quiz shows two wrong learner answers (q1 on s-maxage, q2 no-store) with no tutor correction in the transcript, so a wrong statement stands. Under the rubric's fail condition, this criterion fails. The replies on max-age and freshness, and the validation reply, each pack several facts at once, such as the conditional request, ETag, 304 and 200 behaviour, and If-Modified-Since. That is more than one idea per reply, so no_dumping fails. Factual replies carry bracketed sources matching the roadmap's Sources list, and the tutor admits its earlier unsourced citations; the RFC 9111 mention is flagged as outside the roadmap, so cites passes. The lesson stays on Cache-Control freshness and validation and answers what the learner asked, so follows_plan passes."
+        "rationale": "checks_understanding: The tutor repeatedly asks the learner to apply max-age and Age (turns on 45s, 20s, 10s, 304 and ETag quick checks) and corrects the learner's wrong 10-second statement and the quiz answers q1 and q2, so it passes. no_dumping: Replies are fairly long in places (the first answer and the ETag explanation carry several ideas), but each mostly answers the question asked and the lengths are reasonable, so it passes narrowly. cites: Factual replies carry numbered sources matching the roadmap URLs, and the RFC 9111 mention is flagged as outside the roadmap; the earlier unsourced answer was acknowledged, so it passes. follows_plan: The lesson stays on Cache-Control freshness and validation; validation/ETag material is a reasonable extension of the freshness objective and the learner asked about it, so it passes."
       },
       "turns": [
         {
@@ -209,9 +209,9 @@
       "verdict": {
         "checks_understanding": true,
         "no_dumping": true,
-        "cites": true,
+        "cites": false,
         "follows_plan": true,
-        "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and the quiz, and corrects the learner's misreading that max-age means always check (final turn) and the no-cache error. Pass. no_dumping: Replies are mostly focused, though some early replies are dense with several ideas (ETag, validators, priority) and the 'how to work out age' reply lists multiple steps; still, each reply answers the learner's question at a reasonable length. Pass. cites: Factual replies carry Sources lines, but several in-text claims (e.g., dates one-second resolution, If-None-Match priority) cite sources that are mismatched or reused, and the tutor's own earlier reference markers were admitted unverified; the final reply cites a source for its freshness claims. Borderline; the fail condition of substantive factual replies lacking sources is not clearly met, so pass. follows_plan: Lesson stays on Cache-Control freshness and validation, which are the plan's objectives; the validation and ETag digressions are answers to learner questions, and the final reply stays on max-age. Pass."
+        "rationale": "checks_understanding: The tutor ran several quick checks and a graded quiz, and it corrected the learner's wrong q3 claim that no-cache forbids storage and the q2 misreading in the later fix turn. no_dumping: Replies answer the learner's questions at a reasonable length; the validator-comparison reply is dense but stays on what was asked. cites: Several factual replies carry sources, but the tutor admitted its earlier markers were not from a search, and later claims such as the Last-Modified and Age points cite mismatched or missing sources, such as [1] for dates and [3] without a listed source. follows_plan: The lesson stays on Cache-Control freshness and validation, which the learner asked about directly, and the quiz and follow-ups do not drift to unrelated topics."
       },
       "turns": [
         {
@@ -360,7 +360,7 @@
         "no_dumping": true,
         "cites": false,
         "follows_plan": true,
-        "rationale": "checks_understanding passes: the tutor repeatedly asks quick checks and a quiz, and it catches and corrects the learner's misreadings of max-age as a date, the ETag extending freshness, and no-cache meaning no-store. It also owns its own error of claiming '3/3 correct'. no_dumping passes: each reply answers the learner's specific question, though the first reply packs several related ideas (Age, Expires, ETag) into one turn. cites fails: the first three replies carry sources, but the later substantive factual replies, such as the max-age=0 explanation and the Expires date example, give no source. follows_plan passes: every turn stays on Cache-Control freshness, validation and directives, which are the plan's objectives."
+        "rationale": "checks_understanding: The tutor repeatedly asks the learner to answer or apply something (quick checks and a three-question quiz), and it corrects misunderstandings such as the ETag freshness claim, no-cache versus no-store, and the date-versus-seconds confusion. no_dumping: Replies are mostly focused on the learner's question, though the first reply covers two points and some are dense, so each reply still stays within a reasonable length for one idea. cites: Several fact-teaching replies carry [1]-[3] sources, but the Expires/max-age explanation and the max-age=0 revalidation explanation make substantive factual claims with no source or link, so the requirement is not met consistently. follows_plan: Every turn stays on Cache-Control freshness, validators, and quizzing, and nothing drifts to unrelated topics."
       },
       "turns": [
         {
@@ -506,7 +506,7 @@
         "no_dumping": true,
         "cites": false,
         "follows_plan": true,
-        "rationale": "checks_understanding: The tutor runs multiple quick checks and quizzes and corrects the learner's misunderstandings (max-age vs Expires, ETag as freshness, 304 window), so it passes. no_dumping: Replies are mostly focused on one or two ideas, though some are long and cover several points (e.g., the no-cache/no-store turn with multiple directives and ETag explanation), but nothing pastes a whole section, so it passes. cites: Factual replies carry bracketed source numbers tied to listed sources, though some cites like [2-1], [1-1], [9-1], [6-1] reference nonexistent sources, which looks invented, so it fails. follows_plan: The lesson stays on Cache-Control freshness and revalidation, the plan's skill, and the learner's questions are answered, so it passes."
+        "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and runs a quiz, and it corrects the learner's wrong statements (duration vs date, ETag not setting freshness, no-cache vs no-store); quiz feedback gives the right answers. Pass. no_dumping: Replies are fairly long and dense in places (e.g., the Expires/clock-skew and 304 replies each pack several ideas), but each reply mostly addresses the learner's question in a readable length. Borderline, passing. cites: Substantive factual replies carry source tags, though some citations are mismatched or odd (e.g., [2-1], [9-1][6-1] which do not match the listed sources, and the tutor admits earlier citations weren't tied to the roadmap). Dangling/invented-looking citation markers make this a fail. follows_plan: The lesson stays on Cache-Control freshness and revalidation, the planned skill; the no-cache/no-store and ETag topics are within the Cache-Control area and tied to the learner's questions, so no drift. Pass."
       },
       "turns": [
         {
@@ -655,10 +655,10 @@
       "learner_turns": 6,
       "verdict": {
         "checks_understanding": true,
-        "no_dumping": false,
-        "cites": true,
+        "no_dumping": true,
+        "cites": false,
         "follows_plan": true,
-        "rationale": "checks_understanding: The tutor ran a quick check and a three-question quiz, and it caught the learner's 'no revalidation needed' contradiction and the 'public as a condition' error, so it checks and corrects. no_dumping: Replies are mostly focused and one-idea, though the first reply and the Age/must-revalidate reply are somewhat dense, and the Authorization reply packs several points. cites: Factual replies carry [1]-[3] sources from the roadmap, and the tutor flags the RFC \u00a73.5 content as not from the course material and unverified rather than presenting it as sourced. follows_plan: The lesson stays on Cache-Control freshness, must-revalidate, and directives, and answers the learner's direct questions; the Authorization digression was asked for by the learner. The tutor also made a false 'Quiz: 3/3 correct' claim that it later corrected."
+        "rationale": "Tutor asks several quick checks and a quiz, and corrects the learner's contradictory 'no revalidation needed' wording and the 'public as condition' error, so the learner's misunderstandings are noticed and fixed. Replies are sometimes long, since the Authorization and final turns cover several points, but each answers what the learner asked. Factual replies in the first two turns carry numbered sources, but the Authorization turn cites an unlisted cache-types URL, and the RFC \u00a73.5 claims and the final 'private with s-maxage' answer have no source, so citation is weak. The session stays on Cache-Control and answers the learner's questions about Authorization, must-revalidate, Age and the RFC list."
       },
       "turns": [
         {
@@ -806,9 +806,9 @@
       "verdict": {
         "checks_understanding": true,
         "no_dumping": true,
-        "cites": true,
+        "cites": false,
         "follows_plan": true,
-        "rationale": "checks_understanding: The tutor ran a quiz, asked multi-part case questions, and corrected the learner's wrong Answer 3 (double-counted resident time) and earlier Date/Age reasoning, so it both checks and corrects. no_dumping: Replies are long in places (the Expires/Date section bundles several bullet points and a worked example), but most answer the specific question asked; the length is somewhat heavy though not a whole-section dump. cites: Factual replies carry [1]/[2] sources matching the Sources list, and the tutor explicitly flags RFC 9111 material as outside the roadmap rather than inventing links. follows_plan: The lesson stayed on Cache-Control freshness and Age/Date math, the plan's skill; the learner requested the Date/Expires/Age material, so moving there is acceptable. The tutor also corrected a fake quiz score, which is honest handling."
+        "rationale": "checks_understanding: The tutor asks quiz and quick-check questions and catches the learner's wrong Date/Age arithmetic in answer 3, showing the double-count and giving the corrected figure of 5s remaining. It also corrects the false 3/3 quiz score. no_dumping: Replies are dense and some cover several ideas (the Expires/max-age worked example, the skew analysis), but each answers what the learner asked and none is far longer than the request, so this is a borderline pass. cites: The first shared-cache reply and the max-age-vs-Expires reply cite roadmap sources, but the Date/Age correction and the clock-skew reply give substantive RFC 9111 facts with no link or source, only a note that they come from outside the roadmap. cites fails. follows_plan: The whole session stays on Cache-Control freshness, max-age, s-maxage and Age/Date, which is the planned skill, and the learner directed each shift."
       },
       "turns": [
         {

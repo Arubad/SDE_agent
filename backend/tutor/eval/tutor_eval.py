@@ -31,7 +31,8 @@ dialogue because repeats send identical first requests; within a dialogue a repe
 second quiz on the same skill, gets its own file, see `distinct_repeats`) and `--record` (live Haiku, writes
 redacted recordings,
 clearing each config's directory first; aborts with exit code 2 when the projected cost of tutor, student and judge
-together passes `--max-projected-usd`, default 0.60).
+together passes `--max-projected-usd`, default 0.60). `--rejudge` replays the dialogues and calls only the judge
+live, for verdicts the cache lacks (after a RUBRIC_VERSION bump).
 
     python -m backend.tutor.eval.tutor_eval --record --split all      # live, costs money
     python -m backend.tutor.eval.tutor_eval --strict --split all      # replay; exit 1 on any run problem (CI)
@@ -365,8 +366,9 @@ async def run_dialogue(stack, persona: dict, scenario: dict) -> dict:
 
 
 async def run_config(engine, config: str, persona: dict, scenario: dict, *, judge_cache_dir: Path,
-                     transcripts_dir: Path) -> dict:
-    """One dialogue on a fresh stack, judged when it ended without an error; its transcript file is written."""
+                     transcripts_dir: Path, judge_mode=contextlib.nullcontext) -> dict:
+    """One dialogue on a fresh stack, judged when it ended without an error (inside `judge_mode()`, e.g. a live
+    provider for `--rejudge`); its transcript file is written."""
     set_consent(engine, personal=False, raw=False)
     try:
         async with tutor_stack(engine) as st:
@@ -379,7 +381,8 @@ async def run_config(engine, config: str, persona: dict, scenario: dict, *, judg
     verdict, judge_cost = None, 0.0
     if out["error"] is None:
         trace = start_trace("tutor_eval:judge")
-        verdict = await asyncio.to_thread(judge_mod.judge, out["transcript"], cache_dir=judge_cache_dir)
+        with judge_mode():
+            verdict = await asyncio.to_thread(judge_mod.judge, out["transcript"], cache_dir=judge_cache_dir)
         judge_cost = float(trace.summary()["cost_usd"])
     transcripts_dir.mkdir(parents=True, exist_ok=True)
     doc = {"config": config, "persona": persona["id"], "scenario": scenario["id"], "split": scenario["split"],
@@ -417,6 +420,9 @@ def summarise(dialogues: dict[str, dict]) -> dict:
 
 def run_eval(engine, personas: list[dict], scenarios: list[dict], *, split: str, provider: str, repeats: int,
              recordings_dir: Path, judge_cache_dir: Path, out_dir: Path, max_projected_usd: float | None) -> dict:
+    """`provider` is record, replay or `rejudge`: the dialogues replay and only the judge calls Haiku live (for
+    verdicts the cache lacks); its recordings join the dialogue's, and the cost guard watches the judge spend."""
+    rejudge = provider == "rejudge"
     by_persona = {p["id"]: p for p in personas}
     by_scenario = {s["id"]: s for s in scenarios}
 
@@ -425,13 +431,17 @@ def run_eval(engine, personas: list[dict], scenarios: list[dict], *, split: str,
         rec = Path(recordings_dir) / config_slug(config)
         if provider == "record" and rec.exists():
             shutil.rmtree(rec)  # a dialogue's recordings are one run's, never a mix of two
-        with llm_mode(provider, rec), distinct_repeats():
-            return asyncio.run(run_config(engine, config, by_persona[persona_id], by_scenario[scenario_id],
-                                          judge_cache_dir=judge_cache_dir,
-                                          transcripts_dir=Path(out_dir) / TRANSCRIPTS))
+        with llm_mode("replay" if rejudge else provider, rec), distinct_repeats():
+            out = asyncio.run(run_config(
+                engine, config, by_persona[persona_id], by_scenario[scenario_id], judge_cache_dir=judge_cache_dir,
+                transcripts_dir=Path(out_dir) / TRANSCRIPTS,
+                judge_mode=(lambda: llm_mode("record", rec)) if rejudge else contextlib.nullcontext))
+        if rejudge:  # only the judge spent money; that is what the guard must see
+            out["cost_usd"] = out["cost_by_component"]["judge"]
+        return out
 
-    dialogues = run_configs(configs(personas, scenarios, repeats=repeats), run, provider=provider,
-                            max_projected_usd=max_projected_usd)
+    dialogues = run_configs(configs(personas, scenarios, repeats=repeats), run,
+                            provider="record" if rejudge else provider, max_projected_usd=max_projected_usd)
     by_component = {k: round(sum(d["cost_by_component"][k] for d in dialogues.values()), 6)
                     for k in ("tutor", "student", "judge")}
     return {"eval": NAME, "split": split, "provider": provider, "repeats": repeats, **summarise(dialogues),
@@ -450,10 +460,15 @@ def _num(v: float | None, fmt: str) -> str:
 
 def format_markdown(result: dict) -> str:
     m, c = result["metrics"], result["cost_by_component"]
-    cost_line = (f"- recording cost: ${result['cost_usd']:.4f} (tutor ${c['tutor']:.4f}, student "
-                 f"${c['student']:.4f}, judge ${c['judge']:.4f})" if result["provider"] == "record"
-                 else f"- mode: {result['provider']} (no spend; recorded tutor cost ${c['tutor']:.4f}, student "
-                      f"${c['student']:.4f})")
+    if result["provider"] == "record":
+        cost_line = (f"- recording cost: ${result['cost_usd']:.4f} (tutor ${c['tutor']:.4f}, student "
+                     f"${c['student']:.4f}, judge ${c['judge']:.4f})")
+    elif result["provider"] == "rejudge":
+        cost_line = (f"- mode: rejudge (dialogues replayed; judge spend ${c['judge']:.4f}; recorded tutor cost "
+                     f"${c['tutor']:.4f}, student ${c['student']:.4f})")
+    else:
+        cost_line = (f"- mode: {result['provider']} (no spend; recorded tutor cost ${c['tutor']:.4f}, student "
+                     f"${c['student']:.4f})")
     lines = [
         f"# Tutor eval (split: {result['split']})", "",
         f"- dialogues: {result['n']} ({result['repeats']} repeat(s) per persona and scenario), tutor turns: "
@@ -510,15 +525,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out-dir", type=Path, default=RESULTS_DIR)
     p.add_argument("--max-projected-usd", type=float, default=MAX_PROJECTED_USD)
     p.add_argument("--database-url", default=os.environ.get("DATABASE_URL"))
+    p.add_argument("--rejudge", action="store_true",
+                   help="replay the dialogues, call the judge live for verdicts not cached (after a rubric bump)")
     p.add_argument("--strict", action="store_true", help="exit 1 on any run problem (CI)")
     args = p.parse_args(argv)
+    if args.record and args.rejudge:
+        p.error("--record already judges live; --rejudge replays the dialogues")
     if not args.database_url:
         p.error("DATABASE_URL (or --database-url) is required: the eval needs a Postgres server")
     if args.repeats < 1:
         p.error("--repeats must be at least 1")
     data = load_data()
     scenarios = split_filter(data["scenarios"], args.split)
-    provider = "record" if args.record else "replay"
+    provider = "record" if args.record else "rejudge" if args.rejudge else "replay"
     try:
         with scratch_engine(args.database_url) as engine:
             result = run_eval(engine, data["personas"], scenarios, split=args.split, provider=provider,
@@ -533,7 +552,7 @@ def main(argv: list[str] | None = None) -> int:
     print(markdown)
     print(f"wrote {js} and {md}")
     problems = strict_problems(result)
-    if problems and (args.strict or args.record):  # a recording run with a failed call is never a good one
+    if problems and (args.strict or args.record or args.rejudge):  # a live run with a failed call is never good
         print("STRICT: " + "; ".join(problems))
         first = next((d["error"] for d in result["dialogues"].values() if d["error"]), None)
         if first:

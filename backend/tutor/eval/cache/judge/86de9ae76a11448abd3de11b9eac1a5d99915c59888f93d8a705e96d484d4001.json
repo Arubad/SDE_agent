@@ -1,7 +1,0 @@
-{
-  "checks_understanding": true,
-  "no_dumping": true,
-  "cites": true,
-  "follows_plan": true,
-  "rationale": "checks_understanding: The tutor ran a quiz, asked multi-part case questions, and corrected the learner's wrong Answer 3 (double-counted resident time) and earlier Date/Age reasoning, so it both checks and corrects. no_dumping: Replies are long in places (the Expires/Date section bundles several bullet points and a worked example), but most answer the specific question asked; the length is somewhat heavy though not a whole-section dump. cites: Factual replies carry [1]/[2] sources matching the Sources list, and the tutor explicitly flags RFC 9111 material as outside the roadmap rather than inventing links. follows_plan: The lesson stayed on Cache-Control freshness and Age/Date math, the plan's skill; the learner requested the Date/Expires/Age material, so moving there is acceptable. The tutor also corrected a fake quiz score, which is honest handling."
-}

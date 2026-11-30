@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
@@ -262,6 +264,31 @@ def test_judge_returns_the_rubric_verdict_and_caches_it(tmp_path):
     assert all(c in str(req["system"]) for c in J.CRITERIA)  # the rubric (a string, or a cached block)
 
 
+QUIZ_TRANSCRIPT = [*TRANSCRIPT,
+                   {"role": "card", "kind": "quiz", "text": "Quiz on cache-control:\nq1 (mcq): Unit of max-age?"},
+                   {"role": "learner", "kind": "quiz_answers", "text": "q1: a date"},
+                   {"role": "card", "kind": "quiz_result",
+                    "text": "Quiz result:\nq1: score 0. The answer is: seconds."},
+                   {"role": "card", "kind": "plan", "text": "Today's plan: Cache-Control"}]
+
+
+def test_render_attributes_quiz_grading_to_the_tutor_for_the_judge():
+    """Quiz grading that gives the right answer is the tutor correcting the learner: the judge must see it as the
+    tutor's turn, not an anonymous card. The student's view is unchanged (its recordings stay valid)."""
+    judged = J.render(QUIZ_TRANSCRIPT, tutor_cards=True)
+    assert "Tutor (quiz grading): Quiz result:\nq1: score 0. The answer is: seconds." in judged
+    assert "Tutor (quiz): Quiz on cache-control:" in judged
+    assert "[plan] Today's plan: Cache-Control" in judged  # other cards stay cards
+    student = J.render(QUIZ_TRANSCRIPT, learner="You")
+    assert "[quiz_result] Quiz result:" in student and "Tutor (quiz" not in student
+    with fake_llm.script([FakeReply(json=VERDICT)]):
+        J.judge(QUIZ_TRANSCRIPT, cache_dir=Path(tempfile.mkdtemp()))
+    sent = fake_llm.requests[0]
+    assert "Tutor (quiz grading): Quiz result:" in sent["messages"][0]["content"]
+    assert "quiz grading" in str(sent["system"])  # the rubric says grading feedback counts as a correction
+    assert J.RUBRIC_VERSION == "2"
+
+
 def test_judge_cache_hit_costs_nothing(tmp_path, monkeypatch):
     with fake_llm.script([FakeReply(json=VERDICT)]):
         first = J.judge(TRANSCRIPT, cache_dir=tmp_path)
@@ -280,7 +307,7 @@ def test_judge_cache_hit_costs_nothing(tmp_path, monkeypatch):
 
 def test_judge_key_depends_on_the_rubric_version(monkeypatch):
     before = J.cache_key(TRANSCRIPT)
-    monkeypatch.setattr(J, "RUBRIC_VERSION", "2")
+    monkeypatch.setattr(J, "RUBRIC_VERSION", J.RUBRIC_VERSION + "-next")
     assert J.cache_key(TRANSCRIPT) != before
 
 
@@ -378,6 +405,16 @@ def test_cli_records_then_replays_strict(monkeypatch, tmp_path, db_url, capsys, 
     result = json.loads(sorted(out.glob("tutor_dev_2*.json"))[-1].read_text(encoding="utf-8"))
     assert result["errors"] == 0 and result["judge_errors"] == 0 and len(result["dialogues"]) == 3
     assert result["cost_by_component"]["judge"] == 0  # every verdict came from the cache
+
+    # a rubric bump: --rejudge replays the dialogues and calls only the judge, for the verdicts not cached yet
+    before = len(list(cache.glob("*.json")))  # one per distinct transcript
+    monkeypatch.setattr(J, "RUBRIC_VERSION", "test-bump")
+    fake_llm.reset()
+    assert E.main([*base, "--rejudge"]) == 0
+    assert len(list(cache.glob("*.json"))) == 2 * before
+    titles = [r["output_config"]["format"]["schema"].get("title") for r in fake_llm.requests]
+    assert titles and set(titles) == {"TutorJudgeVerdict"}  # no tutor or student call was made live
+    assert E.main([*base, "--strict"]) == 0
 
     shutil.rmtree(rec / "beginner__etags__r1")
     assert E.main([*base, "--strict"]) == 1

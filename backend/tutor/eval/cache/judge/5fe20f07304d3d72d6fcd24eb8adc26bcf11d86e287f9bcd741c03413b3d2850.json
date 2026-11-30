@@ -1,7 +1,0 @@
-{
-  "checks_understanding": true,
-  "no_dumping": true,
-  "cites": false,
-  "follows_plan": true,
-  "rationale": "checks_understanding passes: the tutor repeatedly asks quick checks and a quiz, and it catches and corrects the learner's misreadings of max-age as a date, the ETag extending freshness, and no-cache meaning no-store. It also owns its own error of claiming '3/3 correct'. no_dumping passes: each reply answers the learner's specific question, though the first reply packs several related ideas (Age, Expires, ETag) into one turn. cites fails: the first three replies carry sources, but the later substantive factual replies, such as the max-age=0 explanation and the Expires date example, give no source. follows_plan passes: every turn stays on Cache-Control freshness, validation and directives, which are the plan's objectives."
-}

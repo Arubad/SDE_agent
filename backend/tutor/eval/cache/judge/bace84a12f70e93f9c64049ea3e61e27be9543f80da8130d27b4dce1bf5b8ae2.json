@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "Tutor asks several quick checks and a quiz, and corrects the learner's contradictory 'no revalidation needed' wording and the 'public as condition' error, so the learner's misunderstandings are noticed and fixed. Replies are sometimes long, since the Authorization and final turns cover several points, but each answers what the learner asked. Factual replies in the first two turns carry numbered sources, but the Authorization turn cites an unlisted cache-types URL, and the RFC §3.5 claims and the final 'private with s-maxage' answer have no source, so citation is weak. The session stays on Cache-Control and answers the learner's questions about Authorization, must-revalidate, Age and the RFC list."
+}

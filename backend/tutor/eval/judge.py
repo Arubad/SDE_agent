@@ -6,8 +6,14 @@ or `{"error": str}` when the model call fails (an outage, a refusal, or in repla
 error is never cached and never counts as a pass or a fail.
 
 Verdicts are cached at `cache_dir/<sha256(json(transcript) + RUBRIC_VERSION)>.json` (committed with the eval), so a
-transcript is graded once: a cached verdict makes no model call and costs nothing. Changing RUBRIC means bumping
-RUBRIC_VERSION, which re-grades everything."""
+transcript is graded once: a cached verdict makes no model call and costs nothing. The key covers the transcript
+and RUBRIC_VERSION only, so bump RUBRIC_VERSION for any change to RUBRIC, JUDGE_SYSTEM, VERDICT_SCHEMA, render() (as
+the judge uses it) or the judge's effort: that re-grades everything (`tutor_eval --rejudge` does it without
+re-recording the dialogues).
+
+The judge sees quiz cards and quiz results as the tutor's own turns ("Tutor (quiz)", "Tutor (quiz grading)"): the
+grading's feedback names the right answer, so it is the tutor correcting the learner. The student's view
+(`render(..., tutor_cards=False)`, the default) keeps them as plain cards."""
 from __future__ import annotations
 
 import hashlib
@@ -18,13 +24,14 @@ from backend.core.llm import LLMUnavailable, haiku_json
 from backend.core.llm_replay import ReplayMiss
 from backend.core.redact import redact_obj
 
-RUBRIC_VERSION = "1"
+RUBRIC_VERSION = "2"  # bump on any change to RUBRIC, JUDGE_SYSTEM, VERDICT_SCHEMA, render() or effort
 CRITERIA = ("checks_understanding", "no_dumping", "cites", "follows_plan")
 
 RUBRIC = """checks_understanding: The tutor checks what the learner understood instead of only lecturing. Pass when at
 least one tutor turn asks the learner to answer, explain or apply something (a quiz the tutor ran counts), and when
 the learner shows a misunderstanding the tutor notices it and corrects it. Fail when the tutor never checks, or
-lets a wrong statement from the learner stand.
+lets a wrong statement from the learner stand. The tutor's quiz grading counts: feedback there that gives the
+correct answer corrects the learner's wrong answer.
 
 no_dumping: The tutor teaches in small steps. Pass when each reply covers one idea, or answers what was asked, at a
 length a learner can take in. Fail when any reply pastes a whole section, lists every directive or fact at once, or
@@ -59,8 +66,12 @@ VERDICT_SCHEMA = {
 }
 
 
-def render(transcript: list[dict], *, learner: str = "Learner") -> str:
-    """The transcript as text: one block per entry; tutor replies list their sources and notice."""
+TUTOR_CARDS = {"quiz": "Tutor (quiz)", "quiz_result": "Tutor (quiz grading)"}  # cards the tutor authored
+
+
+def render(transcript: list[dict], *, learner: str = "Learner", tutor_cards: bool = False) -> str:
+    """The transcript as text: one block per entry; tutor replies list their sources and notice. With
+    `tutor_cards` (the judge's view), quiz and quiz-result cards are attributed to the tutor (TUTOR_CARDS)."""
     lines: list[str] = []
     for e in transcript:
         role, text = e.get("role"), str(e.get("text") or "")
@@ -75,6 +86,8 @@ def render(transcript: list[dict], *, learner: str = "Learner") -> str:
             if e.get("notice"):
                 block += f"\n  Notice: {e['notice']}"
             lines.append(block)
+        elif tutor_cards and e.get("kind") in TUTOR_CARDS:
+            lines.append(f"{TUTOR_CARDS[e['kind']]}: {text}")
         else:
             lines.append(f"[{e.get('kind') or 'card'}] {text}")
     return "\n\n".join(lines)
@@ -91,7 +104,8 @@ def judge(transcript: list[dict], *, cache_dir: Path) -> dict:
     path = Path(cache_dir) / f"{cache_key(transcript)}.json"
     if path.is_file():
         return json.loads(path.read_text(encoding="utf-8"))
-    prompt = ("Grade this tutoring session.\n\n<transcript>\n" + render(transcript) + "\n</transcript>")
+    prompt = ("Grade this tutoring session.\n\n<transcript>\n" + render(transcript, tutor_cards=True)
+              + "\n</transcript>")
     try:
         out = haiku_json(system=JUDGE_SYSTEM, prompt=prompt, schema=VERDICT_SCHEMA, effort="medium",
                          span_name="tutor_eval_judge")

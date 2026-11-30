@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor ends most replies with a quick check and corrects the learner's misunderstandings, e.g. confirming the date-collision reasoning and explaining the weak-tag/footer issue in the final turn. Pass. no_dumping: Replies are moderately long, sometimes covering several ideas (strong/weak tags plus counters vs hashes in the last turn), but they answer the learner's questions and stay digestible. Borderline; the final reply is dense but answers what was asked, so pass. cites: Factual replies carry numbered sources, but the tutor's own admission shows the earlier citations were not backed by a search, and the first Last-Modified reply cites [2] and [3] to the same page for a claim the learner did not check. Sources are listed and URLs look consistent with the roadmap, but the citation provenance is weak, so fail. follows_plan: This is a free Q&A session and the tutor stays on HTTP caching validators, answering the learner's questions about ETag, If-None-Match, Last-Modified, and weak tags. Pass."
+}

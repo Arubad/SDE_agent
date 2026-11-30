@@ -1,7 +1,0 @@
-{
-  "checks_understanding": false,
-  "no_dumping": false,
-  "cites": true,
-  "follows_plan": true,
-  "rationale": "The tutor asks a quick check in nearly every turn and catches its own error (the '10 seconds' mistake) and the learner's transit-time confusion. However, the final quiz shows two wrong learner answers (q1 on s-maxage, q2 no-store) with no tutor correction in the transcript, so a wrong statement stands. Under the rubric's fail condition, this criterion fails. The replies on max-age and freshness, and the validation reply, each pack several facts at once, such as the conditional request, ETag, 304 and 200 behaviour, and If-Modified-Since. That is more than one idea per reply, so no_dumping fails. Factual replies carry bracketed sources matching the roadmap's Sources list, and the tutor admits its earlier unsourced citations; the RFC 9111 mention is flagged as outside the roadmap, so cites passes. The lesson stays on Cache-Control freshness and validation and answers what the learner asked, so follows_plan passes."
-}

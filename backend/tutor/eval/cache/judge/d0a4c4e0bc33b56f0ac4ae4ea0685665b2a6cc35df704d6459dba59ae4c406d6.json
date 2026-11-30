@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks the learner to answer or apply something (quick checks and a three-question quiz), and it corrects misunderstandings such as the ETag freshness claim, no-cache versus no-store, and the date-versus-seconds confusion. no_dumping: Replies are mostly focused on the learner's question, though the first reply covers two points and some are dense, so each reply still stays within a reasonable length for one idea. cites: Several fact-teaching replies carry [1]-[3] sources, but the Expires/max-age explanation and the max-age=0 revalidation explanation make substantive factual claims with no source or link, so the requirement is not met consistently. follows_plan: Every turn stays on Cache-Control freshness, validators, and quizzing, and nothing drifts to unrelated topics."
+}

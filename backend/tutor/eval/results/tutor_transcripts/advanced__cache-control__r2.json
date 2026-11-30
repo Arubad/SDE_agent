@@ -117,8 +117,8 @@
   "verdict": {
     "checks_understanding": true,
     "no_dumping": true,
-    "cites": true,
+    "cites": false,
     "follows_plan": true,
-    "rationale": "checks_understanding: The tutor ran a quiz, asked multi-part case questions, and corrected the learner's wrong Answer 3 (double-counted resident time) and earlier Date/Age reasoning, so it both checks and corrects. no_dumping: Replies are long in places (the Expires/Date section bundles several bullet points and a worked example), but most answer the specific question asked; the length is somewhat heavy though not a whole-section dump. cites: Factual replies carry [1]/[2] sources matching the Sources list, and the tutor explicitly flags RFC 9111 material as outside the roadmap rather than inventing links. follows_plan: The lesson stayed on Cache-Control freshness and Age/Date math, the plan's skill; the learner requested the Date/Expires/Age material, so moving there is acceptable. The tutor also corrected a fake quiz score, which is honest handling."
+    "rationale": "checks_understanding: The tutor asks quiz and quick-check questions and catches the learner's wrong Date/Age arithmetic in answer 3, showing the double-count and giving the corrected figure of 5s remaining. It also corrects the false 3/3 quiz score. no_dumping: Replies are dense and some cover several ideas (the Expires/max-age worked example, the skew analysis), but each answers what the learner asked and none is far longer than the request, so this is a borderline pass. cites: The first shared-cache reply and the max-age-vs-Expires reply cite roadmap sources, but the Date/Age correction and the clock-skew reply give substantive RFC 9111 facts with no link or source, only a note that they come from outside the roadmap. cites fails. follows_plan: The whole session stays on Cache-Control freshness, max-age, s-maxage and Age/Date, which is the planned skill, and the learner directed each shift."
   }
 }

@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and runs a quiz, and it corrects the learner's wrong statements (duration vs date, ETag not setting freshness, no-cache vs no-store); quiz feedback gives the right answers. Pass. no_dumping: Replies are fairly long and dense in places (e.g., the Expires/clock-skew and 304 replies each pack several ideas), but each reply mostly addresses the learner's question in a readable length. Borderline, passing. cites: Substantive factual replies carry source tags, though some citations are mismatched or odd (e.g., [2-1], [9-1][6-1] which do not match the listed sources, and the tutor admits earlier citations weren't tied to the roadmap). Dangling/invented-looking citation markers make this a fail. follows_plan: The lesson stays on Cache-Control freshness and revalidation, the planned skill; the no-cache/no-store and ETag topics are within the Cache-Control area and tied to the learner's questions, so no drift. Pass."
+}
