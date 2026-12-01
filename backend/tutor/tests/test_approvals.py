@@ -308,8 +308,8 @@ def test_expire_due_and_retention_step(engine, monkeypatch, caplog):
 
     async def one_pass():
         task = asyncio.create_task(retention.run_forever(engine, None, None, every_s=3600))
-        for _ in range(200):
-            if calls:
+        for _ in range(500):  # wait for the warning: the step runs in a thread, so `calls` fills before it fails
+            if "expire-approvals failed" in caplog.text:
                 break
             await asyncio.sleep(0.01)
         task.cancel()

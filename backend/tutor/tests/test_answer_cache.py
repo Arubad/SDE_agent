@@ -552,8 +552,10 @@ def test_retention_runs_expire_answer_cache(engine, monkeypatch, caplog):
 
     async def one_pass():
         task = asyncio.create_task(retention.run_forever(engine, None, None, every_s=3600, answer_cache_ttl_days=3))
-        for _ in range(200):
-            if calls:
+        # Wait for the warning, not for `calls`: `expire` runs in a worker thread, so `calls` fills before the step
+        # fails, and cancelling then (a slow CI runner) cancels the step before its failure is logged.
+        for _ in range(500):
+            if "expire-answer-cache failed" in caplog.text:
                 break
             await asyncio.sleep(0.01)
         task.cancel()
