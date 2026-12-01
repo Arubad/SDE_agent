@@ -47,31 +47,36 @@ def projected_total(spent: float, configs_done: int, configs_total: int) -> floa
 
 
 @contextlib.contextmanager
-def scratch_engine(database_url: str):
-    """A migrated scratch database on the server `database_url` points at, dropped afterwards."""
+def scratch_engine(database_url: str, *, name: str | None = None):
+    """A migrated scratch database on the server `database_url` points at, dropped afterwards. With `name`, that
+    database is used: created (and dropped afterwards) when it does not exist yet, else migrated and kept. The caller
+    checks that `name` is a scratch database's."""
     from sqlalchemy import create_engine, text
     from sqlalchemy.engine import make_url
 
     from backend.tutor.db import migrate
 
-    name = f"{SCRATCH_DB_PREFIX}{uuid.uuid4().hex[:8]}"
+    name = name or f"{SCRATCH_DB_PREFIX}{uuid.uuid4().hex[:8]}"
     admin_url = make_url(database_url).set(database="postgres")
     url = admin_url.set(database=name).render_as_string(hide_password=False)
     admin = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    engine = None
+    engine, created = None, False
     try:
         with admin.connect() as conn:
-            conn.execute(text(f'CREATE DATABASE "{name}"'))
+            if conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}).first() is None:
+                conn.execute(text(f'CREATE DATABASE "{name}"'))
+                created = True
         migrate(url)
         engine = make_engine(url)
         yield engine
     finally:
         if engine is not None:
             engine.dispose()
-        with admin.connect() as conn:
-            conn.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :n "
-                              "AND pid <> pg_backend_pid()"), {"n": name})
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
+        if created:
+            with admin.connect() as conn:
+                conn.execute(text("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = :n "
+                                  "AND pid <> pg_backend_pid()"), {"n": name})
+                conn.execute(text(f'DROP DATABASE IF EXISTS "{name}"'))
         admin.dispose()
 
 

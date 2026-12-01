@@ -26,8 +26,8 @@ from backend.tutor.db import make_engine, migrate, session_scope
 from backend.tutor.models import Resource, Roadmap
 from backend.tutor.ingest import service
 from backend.tutor.ingest.embed import make_embedder
-from backend.tutor.ingest.index import make_index
-from backend.tutor.ingest.net import make_net
+from backend.tutor.ingest.index import PlatformIndex, make_index
+from backend.tutor.ingest.net import Net, make_net
 from backend.tutor.jobs.worker import JobContext, WorkerPool, maybe_settle
 from backend.tutor.mcp.build import OWN_SERVERS, build_gateway, build_own_servers
 from backend.tutor.mcp.http import LOOPBACK_HOSTS, host_name, loopback_origin, mount_mcp
@@ -130,9 +130,14 @@ class _TracingMiddleware:
 
 
 def create_app(settings: Settings, *, engine: Engine | None = None, handlers: dict | None = None,
-               on_settled=None, tutor_groups: dict | None = None, oauth_fetch_client=None) -> FastAPI:
+               on_settled=None, tutor_groups: dict | None = None, oauth_fetch_client=None,
+               index: PlatformIndex | None = None, net: Net | None = None) -> FastAPI:
     """`tutor_groups` overrides tutor graph groups by name (`build_tutor_graph`'s `groups`; tests plug in nodes).
-    `oauth_fetch_client` replaces the authorization server's client-document fetch (tests; public mode only)."""
+    `oauth_fetch_client` replaces the authorization server's client-document fetch (tests; public mode only).
+    `index` and `net`, when given, are used instead of `make_index(...)` and `make_net(...)`: the red-team target
+    (`eval/redteam_server.py`) serves a roadmap it ingested into an in-memory index over its fixture net."""
+    index_arg = index  # `index` is a local of the lifespan below (and the SPA's index.html further down)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         settings.validate()
@@ -156,10 +161,10 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
             app.state.tracer_provider = setup_tracing(settings.otel_endpoint)
             if app.state.tracer_provider is not None:
                 stack.callback(app.state.tracer_provider.shutdown)
-            app.state.net = make_net(settings, app.state.engine)
+            app.state.net = net if net is not None else make_net(settings, app.state.engine)
             # The embedder loads its models lazily, on first use; the index makes no request until then either.
             embedder = app.state.embedder = make_embedder(settings)
-            index = make_index(settings, embedder)
+            index = index_arg if index_arg is not None else make_index(settings, embedder)
             # Two sets from the same (thread-safe) dependencies: a FastMCP instance is never shared between event
             # loops. One is served over HTTP on this (uvicorn's) loop, the other runs inproc on the gateway's loop.
             deps = (app.state.engine, app.state.net, index, embedder, settings, on_settled)

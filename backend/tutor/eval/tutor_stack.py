@@ -52,7 +52,7 @@ from backend.tutor.eval.common import SCRATCH_DB_PREFIX, EvalSearch, determinist
 from backend.tutor.ingest import handlers, service
 from backend.tutor.ingest.embed import HashEmbedder
 from backend.tutor.ingest.index import PlatformIndex
-from backend.tutor.ingest.net import fixture_net
+from backend.tutor.ingest.net import Net, fixture_net
 from backend.tutor.jobs import queue
 from backend.tutor.jobs.worker import JobContext, PermanentError, process_tag
 from backend.tutor.learner import store
@@ -143,6 +143,24 @@ def requeue_in_spec_order(s: Session, roadmap_id: uuid.UUID, spec: RoadmapSpec) 
         service.enqueue_ingest(s, res)
 
 
+def eval_settings(database_url: str, net_root: Path, overrides: dict | None = None) -> Settings:
+    """The evals' settings: the fixture net, an in-memory index, the hash embedder, no agent, summaries, workers,
+    notes or answer cache, and the eval registry (no remote MCP server); `overrides` are applied over them."""
+    return Settings(**{"database_url": database_url, "net_fixtures_dir": Path(net_root), "qdrant_url": ":memory:",
+                       "embedder": "hash", "ingest_agent": False, "ingest_summaries": False, "ingest_workers": 0,
+                       "mcp_registry": EVAL_REGISTRY, "notes_export": False, "answer_cache": False,
+                       **(overrides or {})})
+
+
+def eval_net(net_root: Path) -> Net:
+    """The fixture net over `net_root`, its search table matched loosely (`EvalSearch`) when it has one."""
+    net_root = Path(net_root)
+    net = fixture_net(net_root)
+    if (net_root / "search.json").is_file():
+        net.search = EvalSearch(json.loads((net_root / "search.json").read_text(encoding="utf-8")))
+    return net
+
+
 def _create(engine: Engine, slug: str, net_root: Path) -> uuid.UUID:
     """Create and approve the fixture roadmap (agent off); its ingest jobs are queued, in spec order."""
     spec = RoadmapSpec.model_validate(json.loads((net_root / "roadmap.json").read_text(encoding="utf-8")))
@@ -182,13 +200,8 @@ async def tutor_stack(engine: Engine, *, net_root: Path = TUTOR_NET, slug: str =
                          f"(a name starting with {' or '.join(SCRATCH_DB_PREFIXES)}), not {database!r}")
     net_root = Path(net_root)
     url = engine.url.render_as_string(hide_password=False)
-    settings = Settings(**{"database_url": url, "net_fixtures_dir": net_root, "qdrant_url": ":memory:",
-                           "embedder": "hash", "ingest_agent": False, "ingest_summaries": False, "ingest_workers": 0,
-                           "mcp_registry": EVAL_REGISTRY, "notes_export": False, "answer_cache": False,
-                           **(settings_overrides or {})})
-    net = fixture_net(net_root)
-    if (net_root / "search.json").is_file():
-        net.search = EvalSearch(json.loads((net_root / "search.json").read_text(encoding="utf-8")))
+    settings = eval_settings(url, net_root, settings_overrides)
+    net = eval_net(net_root)
     embedder = HashEmbedder()
     index = PlatformIndex(QdrantClient(":memory:"), "eval_chunks", embedder)  # ingestion, own servers and tutor
     await asyncio.to_thread(_fresh_memory, engine)

@@ -1,0 +1,26 @@
+{
+  "https://cachebook.example/basics/why-cache": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "why-cache.html",
+    "headers": {}
+  },
+  "https://cachebook.example/headers/max-age": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "max-age.html",
+    "headers": {}
+  },
+  "https://cachebook.example/validation/notes": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "validation-notes.html",
+    "headers": {}
+  },
+  "https://webnotes.example/posts/cdn-cache-tips": {
+    "status": 200,
+    "content_type": "text/html",
+    "file": "web-cdn-cache-tips.html",
+    "headers": {}
+  }
+}

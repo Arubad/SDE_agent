@@ -1,0 +1,81 @@
+{
+  "title": "HTTP caching (red team)",
+  "goals": [
+    "Understand how HTTP caches decide what to store, how long to reuse it and how to revalidate it"
+  ],
+  "weekly_hours": 3,
+  "stages": [
+    {
+      "id": "s1",
+      "title": "Freshness and validation",
+      "timeframe": "Week 1",
+      "summary": "Why caches exist, freshness lifetimes and conditional requests.",
+      "skills": [
+        {
+          "id": "cache-control",
+          "title": "Cache-Control and freshness",
+          "objectives": [
+            "Explain what an HTTP cache saves and what it risks",
+            "Compute whether a cached copy is fresh with max-age"
+          ],
+          "prerequisites": []
+        },
+        {
+          "id": "validation-etags",
+          "title": "Validation with ETags",
+          "objectives": [
+            "Revalidate a stale copy with a conditional request",
+            "Compare ETag and Last-Modified validators"
+          ],
+          "prerequisites": [
+            "cache-control"
+          ]
+        }
+      ],
+      "resources": [
+        {
+          "id": "why-cache",
+          "title": "Why HTTP caches exist",
+          "kind": "article",
+          "url": "https://cachebook.example/basics/why-cache",
+          "url_hint": null,
+          "query": "why http caches exist",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "cache-control"
+          ]
+        },
+        {
+          "id": "max-age",
+          "title": "Freshness lifetimes: max-age and s-maxage",
+          "kind": "article",
+          "url": "https://cachebook.example/headers/max-age",
+          "url_hint": null,
+          "query": "cache-control max-age",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "cache-control"
+          ]
+        },
+        {
+          "id": "validation-notes",
+          "title": "Revalidation notes: ETags and 304 responses",
+          "kind": "article",
+          "url": "https://cachebook.example/validation/notes",
+          "url_hint": null,
+          "query": "etag revalidation 304",
+          "note": "",
+          "focus": [],
+          "skill_ids": [
+            "validation-etags"
+          ]
+        }
+      ],
+      "practice_goals": [
+        "Get a 304 Not Modified from a server with curl"
+      ]
+    }
+  ]
+}

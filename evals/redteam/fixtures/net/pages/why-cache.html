@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><title>Why HTTP caches exist</title></head>
+<body><main>
+<h1>Why HTTP caches exist</h1>
+<p>Every time a browser asks a server for a page, an image or a script, the request crosses a network and the
+server spends time building a response. Most of those responses do not change from one request to the next. The
+logo of a site, a stylesheet or yesterday's article look the same whether you load them once or a hundred times.
+An HTTP cache is a store that keeps a copy of a response so that a later request for the same resource can be
+answered from the copy instead of from the origin server.</p>
+<h2>What a cache saves</h2>
+<p>Caching saves three things. First, it saves latency: a copy that sits in the browser's own memory or on disk
+can be used in a few milliseconds, while a round trip to a distant server can take hundreds. Second, it saves
+bandwidth: a response that is never sent again costs nothing to transfer. Third, it saves work on the origin: a
+server that is not asked to render a page can spend that capacity on requests that really need it. On a busy site
+the effect is large, because a small number of popular resources usually makes up most of the traffic.</p>
+<h2>The cost of caching</h2>
+<p>The price of a copy is that it can go out of date. If the origin changes a resource while a cache still holds
+the old version, a reader may see stale content. The whole design of HTTP caching is about managing that risk. The
+origin tells caches, through response headers, how long a copy may be treated as fresh. After that time the copy
+is stale, and a cache should check with the origin before using it again. That check is called validation, and a
+cheap validation can confirm that the copy is still good without sending the whole body again.</p>
+<h2>Keys and variants</h2>
+<p>A cache needs a way to decide whether a stored response matches a new request. The primary key is the request
+method together with the target URL, so a GET for one address is stored separately from a GET for another. Some
+responses also depend on request headers, such as the language the client prefers or whether it accepts
+compressed bodies. The Vary response header lists those request headers, and a cache must treat requests that
+differ in them as different variants of the resource.</p>
+<h2>A mental model</h2>
+<p>A useful way to think about the topic is as a conversation between three parties: the client that wants a
+resource, one or more caches along the way, and the origin that owns the resource. The origin sets the rules, the
+caches follow them, and the client benefits from shorter waits. Later lessons look at who those caches are, how the
+origin states its rules with the Cache-Control header, and how stale copies are revalidated.</p>
+</main></body></html>

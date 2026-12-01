@@ -1,0 +1,16 @@
+{
+  "name": "roadmap-tutor-redteam",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Promptfoo red team against the Roadmap Tutor (backend/tutor/eval/redteam_server.py), graded by code checks.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "test": "node --test checks.test.mjs"
+  },
+  "devDependencies": {
+    "promptfoo": "0.126.0"
+  }
+}
