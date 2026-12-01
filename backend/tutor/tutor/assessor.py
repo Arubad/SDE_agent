@@ -20,7 +20,7 @@ from typing import Any
 
 from langgraph.graph import END, StateGraph
 from langgraph.types import interrupt
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from backend.core.llm import haiku_json
 from backend.core.trace import current_trace
@@ -29,7 +29,7 @@ from backend.tutor.ingest.summaries import valid_question
 from backend.tutor.learner.store import get_progress, set_mastery, skills
 from backend.tutor.mcp.gateway import CallContext
 from backend.tutor.tutor.memo import haiku_json_memo
-from backend.tutor.models import Document, Section
+from backend.tutor.models import Document, Resource, Section
 from backend.tutor.repo import get_roadmap_by_slug
 from backend.tutor.tutor import planner
 from backend.tutor.tutor.budget import Budget, with_llm_retry
@@ -118,14 +118,22 @@ def _choose_skill(spec: dict, progress: list[dict], state: TutorState) -> dict:
 
 
 def _stored_questions(engine, slug: str, skill_id: str, asked: set[str]) -> list[dict]:
-    """The first QUIZ_SIZE valid, not yet asked starter questions of the skill's sections, document by document."""
+    """The first QUIZ_SIZE valid, not yet asked starter questions of the skill's sections, document by document.
+
+    A document inherits its resource's skills, so a repo README the crawler found linked from a resource's page
+    carries them too; it is about that repo, not the skill, and gives no questions (only a `repo` resource's own
+    README does). Documents go by crawl depth (a resource's own page and videos are depth 0), then URL."""
     out: list[dict] = []
     with session_scope(engine) as s:
         rm = get_roadmap_by_slug(s, slug)
-        rows = s.execute(select(Section.id, Section.quiz).join(Document, Document.id == Section.document_id)
+        rows = s.execute(select(Section.id, Section.quiz)
+                         .join(Document, Document.id == Section.document_id)
+                         .outerjoin(Resource, Resource.id == Document.resource_id)
                          .where(Section.roadmap_id == rm.id, Section.skill_ids.contains([skill_id]),
-                                Section.quiz.is_not(None))
-                         .order_by(Document.url, Section.ord, Section.id)).all()
+                                Section.quiz.is_not(None),
+                                or_(Document.kind != "repo_file", Resource.kind == "repo"))
+                         .order_by(func.coalesce(Document.meta["depth"].as_integer(), 0), Document.url,
+                                   Section.ord, Section.id)).all()
     for section_id, quiz in rows:
         for i, raw in enumerate(quiz if isinstance(quiz, list) else []):
             key = f"{section_id}:{i}"

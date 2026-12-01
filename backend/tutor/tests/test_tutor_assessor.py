@@ -7,7 +7,7 @@ from backend.core import fake_llm
 from backend.core.fake_llm import FakeReply
 from backend.tutor.db import session_scope
 from backend.tutor.learner import store
-from backend.tutor.models import Document, Roadmap, Section, TutorSession
+from backend.tutor.models import Document, Resource, Roadmap, Section, TutorSession
 from backend.tutor.tests.tutor_helpers import (
     FakeGateway,
     add_ended_session,
@@ -79,6 +79,28 @@ def add_quizzed(engine, sid, quizzes, *, skill="cache-basics", url="https://docs
         return [f"{doc.id}:{i}" for i in range(len(quizzes))]
 
 
+def add_resource_doc(engine, sid, quizzes, *, url, doc_kind="page", res_kind="doc", depth=None, key="res-a",
+                     skill="cache-basics"):
+    """Like `add_quizzed`, but the document belongs to a resource of kind `res_kind` (created once per `key`), and a
+    `depth` is stored in its meta as the crawler does."""
+    with session_scope(engine) as s:
+        rm_id = s.get(TutorSession, uuid.UUID(sid)).roadmap_id
+        res = s.query(Resource).filter_by(roadmap_id=rm_id, key=key).one_or_none()
+        if res is None:
+            res = Resource(roadmap_id=rm_id, key=key, stage_id="s1", skill_ids=[skill], title="R", kind=res_kind,
+                           url="https://docs.example/", status="done")
+            s.add(res)
+            s.flush()
+        doc = Document(roadmap_id=rm_id, resource_id=res.id, url=url, kind=doc_kind, title="Doc",
+                       meta={} if depth is None else {"depth": depth})
+        s.add(doc)
+        s.flush()
+        for i, quiz in enumerate(quizzes):
+            s.add(Section(id=f"{doc.id}:{i}", roadmap_id=rm_id, document_id=doc.id, skill_ids=[skill],
+                          text="t", ord=i, quiz=quiz))
+        return [f"{doc.id}:{i}" for i in range(len(quizzes))]
+
+
 @pytest.fixture
 def gw():
     return FakeGateway(results={"kb.search": {"passages": [
@@ -122,6 +144,33 @@ async def test_stored_questions_used_without_model(rt, sid, engine, gw):
     quiz = (await _values(rt, sid))["quiz"]
     assert [q["key"] for q in quiz["questions"]] == [f"{secs[0]}:0", f"{secs[0]}:1", f"{secs[1]}:0"]
     assert quiz["questions"][0]["answer"] == "b1"
+
+
+async def test_readme_found_on_a_crawled_page_gives_no_questions(rt, sid, engine):
+    # Live check 2026-12-01: a kubernetes.io page linked containers/crun; its README inherited the Pods skill and,
+    # sorting first by URL (github.com < kubernetes.io), supplied the whole first quiz.
+    add_resource_doc(engine, sid, [[_mcq(1), _mcq(2), _mcq(3)]], url="https://github.com/x/y/blob/HEAD/README.md",
+                     doc_kind="repo_file", depth=None)
+    page = add_resource_doc(engine, sid, [[_mcq(4), _mcq(5), _mcq(6)]], url="https://kubernetes.example/pods/",
+                            depth=0)
+    await run(rt, sid, {"action": "quiz"})
+    quiz = (await _values(rt, sid))["quiz"]
+    assert [q["key"] for q in quiz["questions"]] == [f"{page[0]}:0", f"{page[0]}:1", f"{page[0]}:2"]
+
+
+async def test_readme_of_a_repo_resource_still_gives_questions(rt, sid, engine):
+    secs = add_resource_doc(engine, sid, [[_mcq(1), _mcq(2), _mcq(3)]], url="https://github.com/x/y/blob/HEAD/README.md",
+                            doc_kind="repo_file", res_kind="repo")
+    await run(rt, sid, {"action": "quiz"})
+    assert [q["key"] for q in (await _values(rt, sid))["quiz"]["questions"]] == [f"{secs[0]}:{i}" for i in range(3)]
+
+
+async def test_a_resources_own_page_comes_before_pages_crawled_from_it(rt, sid, engine):
+    sub = add_resource_doc(engine, sid, [[_mcq(1), _mcq(2)]], url="https://docs.example/a-advanced/", depth=1)
+    own = add_resource_doc(engine, sid, [[_mcq(3), _mcq(4)]], url="https://docs.example/z-pods/", depth=0)
+    await run(rt, sid, {"action": "quiz"})
+    keys = [q["key"] for q in (await _values(rt, sid))["quiz"]["questions"]]
+    assert keys == [f"{own[0]}:0", f"{own[0]}:1", f"{sub[0]}:0"]
 
 
 async def test_skips_questions_asked_and_invalid_ones(rt, sid, engine):
