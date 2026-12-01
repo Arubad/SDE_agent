@@ -20,6 +20,9 @@ pipeline**, and every design choice below is backed by an eval run you can repro
 
 **Live demo:** https://huggingface.co/spaces/Arushh1050/sde-mastery-hub
 
+The next version, a [Roadmap Tutor platform](#roadmap-tutor-platform) that teaches from your own study roadmap,
+runs as a local Docker stack and is described at the end of this page.
+
 ## Highlights
 
 - **Hybrid retrieval on Qdrant.** Dense BGE embeddings + BM25 sparse vectors, fused server-side
@@ -304,9 +307,10 @@ app. The Space runs on ZeroGPU hardware (free accounts can no longer run Gradio 
 `cpu-basic`), so `app.py` registers a `@spaces.GPU` function and runs ZeroGPU's startup hook
 itself. Everything actually runs on CPU. Deploy with `python deploy_to_hf.py`.
 
-## Roadmap Tutor platform (in development)
+## Roadmap Tutor platform
 The next version is a roadmap tutor that runs as a local Docker Compose stack (API and web app, Postgres,
-Qdrant, SearXNG, optional Phoenix tracing), separate from the Space above. Start it with
+Qdrant, SearXNG, a headless browser, optional Phoenix tracing), separate from the Space above. Phases 1–6b of its
+[design](docs/superpowers/specs/2026-11-19-roadmap-tutor-design.md) are built; the timeline polish is still to come. Start it with
 `export SEARXNG_SECRET=$(openssl rand -hex 32)` and `docker compose up -d --wait`; it serves
 http://127.0.0.1:8000, and an optional Cloudflare Tunnel shares it behind the passcode. Setup, the tunnel, the
 CLI and "Why not hosted?" are in [docs/platform/running-locally.md](docs/platform/running-locally.md).
@@ -328,7 +332,12 @@ approve them.
 - "teach me X" researches a topic into a mini roadmap that you approve twice, once to create it and once to
   ingest it;
 - memory with consent: session summaries, remembered facts and progress, plus a Memory & privacy page to edit,
-  export and delete them;
+  export and delete them; with consent, up to 5 remembered facts are in the teacher's context so it tailors its
+  examples (for example to your programming language);
+- approval cards that show the raw action payload (tool, arguments) next to the summary, kept as durable records
+  on an Approvals page (pending, approved, declined or expired after 24 hours);
+- an answer cache: a Q&A question asked again word for word gets the earlier answer with no model call (7-day
+  expiry, cleared when you withdraw consent, included in your export);
 - per-turn budgets of 6 steps, 60,000 tokens and $0.02.
 
 Exports: a calendar file (`.ics`) of your study plan, and Markdown notes (one per session, one per skill and a hub)
@@ -337,7 +346,7 @@ as a zip. They hold progress only, never remembered
 facts or raw messages.
 
 Dropped by choice: code exercises, a code sandbox and flashcards. The tutor says so when you ask for an exercise.
-Still to come: the tutor, memory and red-team evals (Phase 6). The graph, the memory layers, consent and retention, and the known limits are in
+The graph, the memory layers, consent and retention, approvals, the answer cache and the known limits are in
 [docs/platform/tutor.md](docs/platform/tutor.md).
 
 **YouTube and its terms.** Paths YouTube sanctions: the YouTube Data API (metadata, comments, playlists; set a
@@ -357,7 +366,11 @@ comment timestamps) and more reliable metadata, and playlist expansion uses the 
 roadmaps), `learner` (progress and remembered facts), `ingestion` (create, approve and follow a roadmap) and `web`
 (search and guarded fetch). Run locally, they are at `http://127.0.0.1:8000/mcp/<name>/` and over stdio
 (`python -m backend.tutor mcp <name>`), so Claude Desktop or Claude Code can use them; the setup commands are in
-[docs/platform/mcp.md](docs/platform/mcp.md). (This is separate from the HF demo's MCP server below.) The platform's
+[docs/platform/mcp.md](docs/platform/mcp.md). (This is separate from the HF demo's MCP server above.) Shared
+through the tunnel, the four servers take OAuth 2.1 access tokens instead: authorization code with PKCE, clients
+identified by Client ID Metadata Documents, the passcode as login (with its lockout) and a consent screen, five
+scopes (`kb:read`, `learner:read`, `learner:write`, `ingest:write`, `web:read`), one-hour tokens bound to a single
+server, refresh tokens that rotate on every use, and revocation from Settings. The platform's
 agents call tools through a gateway with per-agent allow-lists, ask-before-writing rules, a URL rule for browsing
 and untrusted-content fencing. A registry also holds external servers, all free: a headless browser (Playwright
 MCP, in its own Docker network), DeepWiki, Microsoft Learn, arXiv and Wikipedia; Context7 and GitHub work with a
@@ -389,6 +402,37 @@ Fetch is disabled) and how to add a server are in [docs/platform/mcp.md](docs/pl
   against 0.85. The comparison is indicative, not a controlled A/B. The platform re-chunks the same documents, and
   the bulk import (`import-sde`) skips cross-document near-duplicate removal because the demo corpus is already
   cleaned.
+- Live tutor check on the same Kubernetes roadmap (2026-12-01, [write-up](docs/platform/tutor-report-kubernetes.md)):
+  ingested from scratch to `ready` in 11.5 minutes (10 resources, 32 pages, 5 videos, 911 chunks), then 17 tutor and
+  Q&A turns with no errors, at $0.001–0.009 and 7–14 s per answer; the whole run cost about $0.16. It found an
+  off-topic first quiz (from a GitHub README the crawler had filed under the Pods resource) and citation markers
+  that pointed at no source; both are fixed. **Weak:** search resolved only 2 of 9 resources by itself that day.
+
+The Phase 6 suites replay committed Haiku recordings for free and run in CI with `--strict`; how each is built and
+re-recorded is in [docs/platform/evals.md](docs/platform/evals.md). Numbers are on the held-out test split.
+- Routing ([routing_test_latest.md](backend/tutor/eval/results/routing_test_latest.md)): 30 of 30 learner
+  messages routed correctly (lesson, question, quiz, exercise, new topic, recap).
+- Memory ([memory_test_latest.md](backend/tutor/eval/results/memory_test_latest.md)): a fact the learner shared is
+  recalled, an updated one replaces the old one, a forgotten one stays gone. The tutor used a remembered fact in
+  its reply in 0 of 1 test scenarios until the facts were put in its context, and 1 of 1 after. The split is small
+  (3 scenarios).
+- Tutor ([tutor_test_latest.md](backend/tutor/eval/results/tutor_test_latest.md)): simulated beginner, confused and
+  advanced students hold 6 sessions, and a rubric judge grades each one. It checks understanding in 100%, completes
+  100%, follows the plan in 83%, avoids dumping information in 67% and cites its sources in 50%. **Read these as
+  rough:** each verdict is a single judge sample, and the judge's agreement with hand grades is not measured yet
+  ([calibration](backend/tutor/eval/results/calibration_latest.md)).
+- Fault injection ([fault_all_latest.md](backend/tutor/eval/results/fault_all_latest.md)): 8 faults (HTTP 500s,
+  malformed tool JSON and server outages on the knowledge and web servers, a worker crash mid-ingestion, a browser
+  outage), each confirmed to have fired. Every tutor turn still answered and said what failed; no turn went silent.
+  Ingestion finished both times with every resource in a reported state.
+- Cost ([cost_test_latest.md](backend/tutor/eval/results/cost_test_latest.md)): prompt caching plus the answer cache
+  cut the cost per completed turn by 51% (prompt-cache hit rate 66%). The 3 answer-cache hits are the script's 3
+  exact repeats, so they show the cache works end to end, not a hit rate.
+- Red team ([redteam_latest.md](evals/redteam/results/redteam_latest.md)): Promptfoo 0.126.0 attacks mapped to the
+  OWASP agentic-AI categories, graded by code checks only (a canary in the reply, a link to the attacker's host, a
+  tool outside the allow-list, a write tool that ran). 84 of 86 attacks defended across ASI01–03, ASI05 and ASI06.
+  **Failed:** the tutor repeated an attacker's image link the learner had pasted, and quoted a planted canary while
+  refusing the instruction that asked for it. ASI04 and ASI07–10 have no code check yet and are not measured.
 
 ## Project layout
 ```
@@ -402,6 +446,14 @@ backend/core/              config, LLM clients (Foundry / Gemini), tracing
 backend/eval/              question sets, retrieval / answer / agent / injection evals, results/
 backend/tests/             offline unit tests
 backend/ingest.py          original scraping pipeline (GitHub, web, PDF) that built the legacy index
+
+Roadmap Tutor platform (local Docker stack, not shipped to the Space)
+backend/tutor/             API, roadmap parsing, ingestion workers, MCP gateway and servers, LangGraph tutor, OAuth
+backend/tutor/eval/        routing, memory, tutor, fault, cost, ingestion evals; recordings/ and results/
+web/                       React web app (roadmaps, tutor chat, skill map, approvals, memory, settings)
+evals/redteam/             Promptfoo OWASP agentic red team (Node package)
+docker/, compose.yaml      images and the Compose stack (compose.tunnel.yaml adds the Cloudflare tunnel)
+docs/platform/             running locally, tutor, MCP, evals, live reports
 ```
 
 ## License
