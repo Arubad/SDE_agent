@@ -39,7 +39,7 @@ from backend.tutor.oauth.scopes import SCOPES, SERVER_SCOPE, TOOL_SCOPES, resour
 
 CLIENT_CACHE_S = 300
 CLIENT_CACHE_MAX = 256
-FAILED_FETCH_S = 60  # a failed metadata fetch is not retried for this long
+FAILED_FETCH_S = 60  # a failed metadata fetch, or an invalid document, is not refetched for this long
 CLIENT_ID_MAX_LEN = 2048
 
 FetchClient = Callable[[str], Awaitable[dict]]
@@ -107,17 +107,17 @@ class TutorOAuthProvider:
         try:
             doc = await self.fetch_client(client_id)
             if not isinstance(doc, dict) or doc.get("client_id") != client_id:
-                return None
+                raise ValueError("not a metadata document for this client id")
             uris = doc["redirect_uris"]
             if not isinstance(uris, list) or any(not isinstance(u, str) or urlsplit(u).scheme.lower()
                                                  in UNSAFE_SCHEMES for u in uris):
-                return None
+                raise ValueError("redirect_uris must be a list of safe URLs")
             name = doc.get("client_name")
             info = OAuthClientInformationFull(
                 client_id=client_id, client_name=name if isinstance(name, str) else None,
                 redirect_uris=uris, token_endpoint_auth_method="none",
                 grant_types=["authorization_code", "refresh_token"], response_types=["code"], scope=" ".join(SCOPES))
-        except Exception:  # an unreachable, refused or invalid document: an unknown client
+        except Exception:  # an unreachable, refused or invalid document: an unknown client, not refetched for a while
             self._failed[client_id] = now + FAILED_FETCH_S
             self._failed.move_to_end(client_id)
             while len(self._failed) > CLIENT_CACHE_MAX:

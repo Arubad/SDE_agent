@@ -338,6 +338,35 @@ async def test_cimd_fetch_failure_is_cached_for_60s(engine, monkeypatch):
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("doc", [
+    ["not", "a", "dict"],
+    {"client_id": "https://bad.example/other.json", "redirect_uris": ["https://bad.example/cb"]},
+    {"client_id": "https://bad.example/meta.json", "redirect_uris": ["javascript:alert(1)"]},
+    {"client_id": "https://bad.example/meta.json", "redirect_uris": "https://bad.example/cb"},
+    {"client_id": "https://bad.example/meta.json"},
+])
+async def test_cimd_invalid_document_is_cached_as_a_failure(engine, monkeypatch, doc):
+    """An invalid metadata document (not an object, another client_id, an unsafe or malformed redirect_uris) is
+    remembered like a failed fetch: no refetch for 60 s."""
+    calls = []
+
+    async def fetch(url):
+        calls.append(url)
+        return doc
+
+    clock = [1000.0]
+    monkeypatch.setattr(provider_mod.time, "monotonic", lambda: clock[0])
+    provider = TutorOAuthProvider(engine, BASE, fetch_client=fetch)
+    url = "https://bad.example/meta.json"
+    assert await provider.get_client(url) is None
+    assert await provider.get_client(url) is None
+    assert calls == [url] and url in provider._failed
+    clock[0] += 61
+    assert await provider.get_client(url) is None
+    assert calls == [url, url]
+
+
+@pytest.mark.anyio
 async def test_cimd_failure_cache_is_bounded(engine):
     async def fetch(url):
         raise RuntimeError("unreachable")
