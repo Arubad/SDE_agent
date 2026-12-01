@@ -317,8 +317,9 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     cacheable = (settings.answer_cache and facts_known and not facts
                  and answer_cache.cacheable_turn(state, inp, history))
     if cacheable and (hit := await _cache_lookup(deps, slug, mode, text)) is not None:
-        writer(reply_event(hit["answer"], roadmap_sources=hit["sources"]))
-        return _update(state, history, turn, hit["answer"], [], text, None)
+        event = reply_event(hit["answer"], roadmap_sources=hit["sources"])
+        writer(event)
+        return _update(state, history, turn, hit["answer"], [], text, None, event["sources"])
     user_urls = _user_urls([*history, {"role": "user", "content": text}])
 
     seed = list(dict.fromkeys([*(state.get("allowed_urls") or []), *user_urls, *resource_urls]))
@@ -370,19 +371,25 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     answer = sanitize_links(result.text, allowed)
     contradiction = await _contradiction(result.sources, seen, web, budget, trace) if result.sources and web else None
     notice = stop_notice(result.stop, contradiction)
-    writer(reply_event(answer, roadmap_sources=result.sources, web_sources=web, notice=notice))
+    event = reply_event(answer, roadmap_sources=result.sources, web_sources=web, notice=notice)
+    writer(event)
     if cacheable and answer_cache.storable(result, web, notice, called):
         await _cache_store(deps, slug, mode, text, answer, result.sources)
-    return _update(state, history, turn, answer, seen.search, text, notice)
+    return _update(state, history, turn, answer, seen.search, text, notice, event["sources"])
 
 
 def _update(state: TutorState, history: list[dict], turn: str, answer: str, searched: list[str], text: str,
-            notice: str | None) -> dict:
-    """The turn's state update: the turn as sent and the answer appended, `allowed_urls` grown, the notice."""
-    return {"messages": [*history, {"role": "user", "content": turn}, {"role": "assistant", "content": answer}],
+            notice: str | None, sources: dict) -> dict:
+    """The turn's state update: the turn as sent and the answer appended, `allowed_urls` grown, the notice, and
+    the reply's sources (when it has any) under the answer's index in `messages`."""
+    messages = [*history, {"role": "user", "content": turn}, {"role": "assistant", "content": answer}]
+    kept = dict(state.get("reply_sources") or {})
+    if sources["roadmap"] or sources["web"]:
+        kept[str(len(messages) - 1)] = sources
+    return {"messages": messages,
             "allowed_urls": _dedupe_newest([*(state.get("allowed_urls") or []), *searched,
                                             *text_urls(text)], MAX_ALLOWED_URLS),
-            "notice": notice}
+            "notice": notice, "reply_sources": kept}
 
 
 async def _cache_lookup(deps: TutorDeps, slug: str, mode: str, text: str) -> dict | None:

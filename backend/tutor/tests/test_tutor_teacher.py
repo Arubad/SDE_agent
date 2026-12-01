@@ -176,6 +176,17 @@ async def test_real_citation_markers_survive(rt, sid):
     assert [s["n"] for s in reply["sources"]["roadmap"]] == [1]
 
 
+async def test_reply_sources_are_kept_for_a_reload(rt, sid):
+    # A reopened session shows each reply's sources again: they are stored by the reply's index in `messages`.
+    with fake_llm.script([_route(), FakeReply(tool_uses=[("kb__search", {"roadmap": "rm", "query": "pods"})]),
+                          FakeReply(text="A pod is the smallest unit.", citations=[0])]):
+        reply = _reply(await run(rt, sid, {"text": "what is a pod"}))
+    st = await rt.state(sid)
+    [index] = [i for i, m in enumerate(st["messages"]) if m["role"] == "assistant"]
+    assert st["reply_sources"] == {str(index): reply["sources"]}
+    assert all(set(m) == {"role", "content"} for m in st["messages"])  # what the model is sent is unchanged
+
+
 async def test_system_prompt_frozen_and_context_in_user_turn(engine, rt, sid):
     with fake_llm.script([FakeReply(text="ok")]):
         await run(rt, sid, {"action": "continue"})

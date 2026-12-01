@@ -140,6 +140,30 @@ describe("messagesFromServer", () => {
     ]);
     expect(out.map((m) => [m.role, m.text])).toEqual([["user", "Hello"], ["assistant", "Hi there"]]);
   });
+
+  it("gives a reply back its stored sources, by the reply's index in the raw messages", () => {
+    const sources = { roadmap: [{ n: 1, url: "https://r.example/pods", title: "Pods" }], web: [] };
+    const out = messagesFromServer(
+      [
+        { role: "user", content: "q1" },
+        { role: "assistant", content: "a1 [1]" },
+        { role: "user", content: "q2" },
+        { role: "assistant", content: "a2" },
+      ],
+      { "1": sources, "7": noSources },
+    );
+    expect(out[1].sources).toEqual(sources);
+    expect(out[3].sources).toBeUndefined();
+  });
+
+  it("restores sources through the loaded event", () => {
+    const sources = { roadmap: [{ n: 1, url: "https://r.example/pods" }], web: [] };
+    const state = reduce(initial, {
+      type: "loaded",
+      session: { messages: [{ role: "assistant", content: "a [1]" }], reply_sources: { "0": sources }, today: null, pending: null },
+    });
+    expect(state.messages[0].sources).toEqual(sources);
+  });
 });
 
 describe("cacheHitRate and errors", () => {
