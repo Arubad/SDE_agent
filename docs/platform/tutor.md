@@ -330,7 +330,12 @@ and both buttons are disabled. The expiry comes from the `interrupt` event's `ex
 - **The web UI links only those (R16).** A reply's text links only URLs in that reply's `sources` (roadmap and web)
   or in the learner's own messages, compared after dropping a trailing `/`; any other URL stays plain text. Code
   spans (the sanitiser's neutralised URLs among them) render as `<code>` and are never links, and the reply that is
-  still streaming (raw, unsanitised model text) renders as plain text with no links at all.
+  still streaming (raw, unsanitised model text) has no links at all. Replies render `**bold**`, `*italic*`, bullet
+  and numbered lists and headings as React elements, never HTML; code spans are never formatted.
+- **Sources survive a reload.** Each reply's sources are kept in the state's `reply_sources`, keyed by the reply's
+  index in `messages` (compaction drops the folded replies' entries and shifts the rest), apart from the messages the
+  model is sent. `GET /api/sessions/{id}` returns them and the web attaches them again, so a reopened session's
+  `[n]` markers and source links still work.
 - With both kinds present and a web excerpt to compare, one `WebContradiction` call may add a one-sentence notice to
   the reply.
 - Roadmap passages and every tool result are untrusted data; the teacher prompt says so, and passages are fenced
@@ -463,8 +468,7 @@ Safety rests on these controls:
 - **Web sources are matched by URL text.** An answer that names a seen URL in text counts as citing it.
 - **Compaction costs one cache miss** each time it folds the history.
 - **The researcher's effort follows `AGENT_EFFORT`** (R11), not a separate setting.
-- **After a reload the chat shows reply text only**, without the sources or notices: the checkpoint stores messages,
-  not the reply events.
+- **After a reload a reply has its sources but not its notice**: notices are not kept.
 - **Query scrubbing drops dotted words.** A query word such as `node.js` looks like a host and is dropped (R18);
   the rest of the query still searches.
 - **The gateway's hand-over reset is not retried.** When a new browser lease's `about:blank` reset fails, the call

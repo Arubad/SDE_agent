@@ -696,3 +696,15 @@ async def test_compaction_keeps_the_last_two_pairs(engine):
         update = await compact(deps, state)
     assert update == {"messages": [*history[-4:], {"role": "user", "content": "now"}], "summary": "s"}
     assert await compact(deps, {"messages": history[-4:], "summary": "s"}) == {}  # nothing left to fold
+
+
+async def test_compaction_moves_reply_sources_with_their_replies(engine):
+    # `reply_sources` is keyed by index in `messages`; folding drops the folded replies' sources and shifts the rest.
+    deps = type("D", (), {"settings": dataclasses.replace(Settings(), working_memory_tokens=100), "engine": engine})
+    history = _pairs(4, 1000)
+    src = {str(i): {"roadmap": [{"n": 1, "url": f"https://r.example/{i}"}], "web": []} for i in (1, 3, 5, 7)}
+    state = {"messages": [*history, {"role": "user", "content": "now"}], "summary": "", "reply_sources": src}
+    with fake_llm.script([FakeReply(json={"summary": "s"})]):
+        update = await compact(deps, state)
+    assert update["messages"][1] == history[5] and update["messages"][3] == history[7]
+    assert update["reply_sources"] == {"1": src["5"], "3": src["7"]}

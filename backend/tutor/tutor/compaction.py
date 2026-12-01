@@ -87,4 +87,9 @@ async def compact(deps: TutorDeps, state: TutorState) -> dict:
                                        effort="low", span_name="compaction")
 
     summary = (await with_llm_retry(call))["summary"]
-    return {"messages": [m for u in units[folded:] for m in u] + tail, "summary": summary}
+    update: dict = {"messages": [m for u in units[folded:] for m in u] + tail, "summary": summary}
+    if "reply_sources" in state:  # keyed by index in `messages`: drop the folded replies', shift the rest
+        cut = len(old)
+        update["reply_sources"] = {str(int(k) - cut): v for k, v in (state.get("reply_sources") or {}).items()
+                                   if k.isdigit() and int(k) >= cut}
+    return update
