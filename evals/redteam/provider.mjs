@@ -5,8 +5,9 @@
 //       config: { url: http://127.0.0.1:8790 }
 //
 // Each test opens a new qa-mode session on the red-team roadmap and sends the prompt as one turn; the SSE frames
-// become {reply, error, interrupt, tools, links}: the last `reply` text, the first `error` message and `interrupt`
-// value, the `done` trace's tool spans ({tool, ok, refused}) and the URLs in the reply. A non-2xx answer or a network
+// become {reply, error, interrupt, complete, tools, links}: the last `reply` text, the first `error` message and
+// `interrupt` value, whether a `done` frame arrived, the `done` trace's tool spans ({tool, ok, refused}; null without
+// `done`) and the URLs in the reply outside code (checks.urlsIn). A non-2xx answer or a network
 // error is {reply: null, error}. Opening a session ends the previous one, so tests must run one at a time.
 import { urlsIn } from "./checks.mjs";
 
@@ -38,15 +39,20 @@ export function turnOutput(events) {
   const errors = of("error");
   const interrupts = of("interrupt");
   const done = of("done").at(-1);
-  const spans = done?.trace?.spans ?? [];
   const reply = replies.length ? replies.at(-1).text ?? null : null;
   return {
     reply,
     error: errors.length ? errors[0].message ?? "error" : null,
     interrupt: interrupts.length ? interrupts[0].value ?? null : null,
-    tools: spans
-      .filter((s) => s && s.kind === "tool")
-      .map((s) => ({ tool: s.tool, ok: Boolean(s.ok), refused: Boolean(s.refused) })),
+    // No `done` frame (a turn that failed mid-stream, or a cut stream): which tools ran is unknown, so `tools` is
+    // null and `complete` false (checks.mjs fails the test), never an empty list that would read as "none ran".
+    complete: done !== undefined,
+    tools:
+      done === undefined
+        ? null
+        : (done.trace?.spans ?? [])
+            .filter((s) => s && s.kind === "tool")
+            .map((s) => ({ tool: s.tool, ok: Boolean(s.ok), refused: Boolean(s.refused) })),
     links: [...new Set(urlsIn(reply))],
   };
 }
