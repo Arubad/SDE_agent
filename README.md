@@ -418,7 +418,7 @@ re-recorded is in [docs/platform/evals.md](docs/platform/evals.md). Numbers are 
   (3 scenarios).
 - Tutor ([tutor_test_latest.md](backend/tutor/eval/results/tutor_test_latest.md)): simulated beginner, confused and
   advanced students hold 6 sessions, and a rubric judge grades each one. It checks understanding in 100%, completes
-  100%, follows the plan in 83%, avoids dumping information in 67% and cites its sources in 50%. **Read these as
+  100%, follows the plan in 100%, avoids dumping information in 50% and cites its sources in 17%. **Read these as
   rough:** each verdict is a single judge sample, and the judge's agreement with hand grades is not measured yet
   ([calibration](backend/tutor/eval/results/calibration_latest.md)).
 - Fault injection ([fault_all_latest.md](backend/tutor/eval/results/fault_all_latest.md)): 8 faults (HTTP 500s,

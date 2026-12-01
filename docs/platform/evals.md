@@ -84,7 +84,7 @@ The Phase 3 suites (ingestion, ingestion agent, SDE retrieval) are described in
   transcript and the rubric version, so a replay never calls the judge. Bump `RUBRIC_VERSION` for any change to
   the judge prompt, schema, rendering or effort; `--rejudge` then replays the dialogues and calls only the judge.
 - **Record:** `python -m backend.tutor.eval.tutor_eval --record --split all` (cap $0.60 for tutor, student and
-  judge together; the recording cost $0.122 on 2026-12-01). One config per dialogue.
+  judge together; the last recording cost $0.117 on 2026-12-01). One config per dialogue.
 - **Results:** `results/tutor_<split>_latest.md` and the transcripts in `results/tutor_transcripts/`.
 
 ## Fault injection
@@ -98,8 +98,8 @@ The Phase 3 suites (ingestion, ingestion agent, SDE retrieval) are described in
     terminal status with a reason (`unreported` must be 0).
   - Every scenario records whether its fault actually fired; `--strict` fails one that never did.
 - **Data:** `data/fault_scenarios.json`, eight scenarios (seven `test`, one `dev`).
-- **Record:** `python -m backend.tutor.eval.fault_eval --record --split all` (cap $0.20; the recording cost
-  $0.011). The ingestion scenarios make no model call.
+- **Record:** `python -m backend.tutor.eval.fault_eval --record --split all` (cap $0.20; the last recording cost
+  $0.007). The ingestion scenarios make no model call.
 - **Results:** `results/fault_<split>_latest.md`. `handled_failure_rate` is 0% because the teacher absorbs every
   tool fault into a reply that says what failed; no turn was silent.
 
@@ -252,6 +252,12 @@ Until the owner grades the transcripts, the report says "no grades yet".
   those recordings no longer replayed and both suites were recorded again. New dialogues mean new judge samples:
   `cites` went 25% → 33%, `no_dumping` 67% → 50% and `follows_plan` 100% → 92%. That is within the judge's noise
   above; the change is not credited to the fix.
+- **Tutor and fault re-recorded again on 2026-12-01, for CI.** Embedded Qdrant broke ties between equal search
+  scores in a different order on Linux x86 than on the Mac the recordings were made on, so CI sent a different
+  quiz passage and 9 tutor dialogues and 1 fault scenario missed their recordings. Ties are now broken the same
+  way on every machine (`ingest/index.py`), and both suites were recorded under that order and replayed on macOS
+  arm64 and Linux x86. On the test split `cites` went 50% → 17%, `no_dumping` 67% → 50% and `follows_plan`
+  83% → 100%: judge noise again, with no tutor code changed.
 - **Calibration covers 12 transcripts,** not the spec's ~20, and has no grades until the owner grades them.
 - **Answer-cache hits are exact repeats,** with every embedder (see Cost, and "Answer cache" in
   [tutor.md](tutor.md#answer-cache) for why a semantic match is deferred).
