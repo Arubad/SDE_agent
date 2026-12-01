@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor's opening quick check (max-age=600 question) was answered by the learner and confirmed, and the tutor corrected the learner's wrong idea by explaining that a 304 is not an error and that the ETag only checks whether two tags match. no_dumping: The first reply packs where the ETag lives, its contents, why caching helps, freshness, and Cache-Control into one long answer, and the precompute and Last-Modified replies each list several separate points, which is more than the short questions called for. cites: The early factual replies carry numbered sources, but the 'opaque' and precompute replies state facts with no source, so substantive factual replies go uncited. follows_plan: Every answer stays on ETags, validators, and caching, and each reply addresses the learner's actual question without drifting to other topics."
+}

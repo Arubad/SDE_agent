@@ -16,16 +16,16 @@
     },
     {
       "role": "learner",
-      "text": "Hi! So I know a browser asks a web server for stuff, but I've never really looked at HTTP headers. What is Cache-Control, and what does it actually do?"
+      "text": "Hi! I'm pretty new to web dev. I know what a browser and a web server are, but I've never really looked at HTTP headers. What is Cache-Control, and why would I even care about it?"
     },
     {
       "role": "tutor",
-      "text": "**Cache-Control** is an HTTP response header. The server attaches it to a response to tell caches, including your browser, whether they may keep a copy and for how long. Think of it as instructions the server leaves for anyone who might store the response.\n\nThe most important directive is **max-age**, and it's a duration, not a date. The header `max-age=600` means the copy stays usable for ten minutes after the server generated it. The page doesn't vanish or change at that moment. The cache is simply allowed to reuse its copy without asking the server again. The copy is fresh while its age is below max-age.[1] Age is counted from when the response was generated, plus any time it has spent in transit or in storage.\n\nTwo more ideas to keep in mind:\n\n- **Fresh vs. stale:** While it is fresh, a cache may hand it out without contacting the origin. Once it is stale, the cache should validate it first.[2]\n- **no-cache is a common trap:** It does not forbid storage. It means that a cache may keep the response but must check with the origin before every reuse.[3]\n\nHere's a quick check. If a response has `max-age=60` and the cache copy is 45 seconds old, is it fresh or stale, and why?",
+      "text": "**Cache-Control** is an HTTP response header. It is how a server tells caches (your browser, plus any shared caches between you and the server) what they may do with a response. It is a single header whose value is a comma separated list of directives. Some directives take a number of seconds, others are plain flags.[1]\n\n**Why it matters:** caching makes sites faster and cheaper to run. If the browser already has a copy of a file and is allowed to trust it, it skips the network trip entirely. Cache-Control is the setting that decides how long that trust lasts.\n\n**The key directive for today: `max-age`.** Here is the idea in plain terms. A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[2] While the copy is fresh, the browser uses it without asking the server. Once it is older than the limit, the browser must check again.\n\nNote that `max-age` describes how long a cache may trust its copy, not when the content actually changes. It does not mean the content will change after ten minutes; it only says how long a cache may trust its copy without asking.[2]\n\n**Why you should set it explicitly:** if a response has no Cache-Control, caches are allowed to guess a freshness lifetime from other information, a practice called heuristic freshness.[3] Guessing makes behaviour hard to predict, so it is better to state your intent yourself.\n\nQuick check: if a response says `max-age=60`, and the copy was generated 45 seconds ago, is the browser allowed to use the cached copy without asking the server? Why or why not?",
       "sources": [
         {
           "n": 1,
-          "title": "Freshness lifetimes: max-age and s-maxage",
-          "url": "https://cachebook.example/headers/max-age"
+          "title": "The Cache-Control header",
+          "url": "https://cachebook.example/headers/cache-control"
         },
         {
           "n": 2,
@@ -41,11 +41,19 @@
     },
     {
       "role": "learner",
-      "text": "Ok so 45 seconds old with max-age=60 means it's still fresh, right? Like it's under the 60 second limit? Wait, is max-age counted from when I downloaded it or when the server made it? The tutor said something about transit time and I got a bit lost there."
+      "text": "Ok so if max-age=60 and it was made 45 seconds ago, the browser can use its copy without asking? Because 45 is less than 60, so it's still fresh? Wait, what does 'heuristic freshness' mean, is that like the browser just guessing?"
     },
     {
       "role": "tutor",
-      "text": "Yes, 45 seconds is under 60, so the copy is fresh.\n\nThe clock starts when the **server generated** the response, not when you downloaded it. A cache estimates the copy's age by adding up the time it spent in transit and the time it has been stored.A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[1] Transit and storage time are the parts that make the age grow beyond what the server originally counted.\n\nWhere the `Age` header fits: if the response already passed through another cache, that cache reports how long the copy had been sitting there, and its Age header contributes to that sum.[1]\n\nSo for your example, the cache's estimate of age is about 45 seconds, and freshness holds while that estimate stays under 60. Note that my earlier answer cited sources I hadn't actually looked up. The passages above are the roadmap's own wording, and they match what I said.\n\nNext question: with `max-age=60`, the copy is 45 seconds old, but a second cache says the response already sat in its storage for 20 seconds. Is the copy still fresh?",
+      "text": "Yes, you've got it. A copy is fresh while its age is below max-age. Here, 45 seconds is below 60, so the browser can use its copy without asking. One detail: the age is not just the time since the server generated the response. A cache also counts transit time and time spent stored, so the age can grow even when the origin's clock hasn't moved much.\n\n**Heuristic freshness** is indeed the browser guessing. When a response has no Cache-Control and no Expires header, the cache may invent its own freshness lifetime. A common method takes a fraction of the time since the file was last modified, so an old file might be trusted for a long while. That's why the guess can be hard to predict, and why you should set Cache-Control yourself.\n\nQuick check: suppose a response has no Cache-Control header. What could a browser do with it, and what would you add to make the behaviour predictable?\n\n\n"
+    },
+    {
+      "role": "learner",
+      "text": "Ok so for the no Cache-Control case, the browser might guess how long to keep it, based on how old the file is? I'd add max-age so it's predictable. Is that right? Also, what's the difference between max-age and s-maxage, the tutor mentioned that one earlier?"
+    },
+    {
+      "role": "tutor",
+      "text": "Yes, your reasoning is right. Without Cache-Control, a browser may guess a lifetime from the file's age, and setting `max-age` removes the guess.\n\nI didn't mention `s-maxage` earlier, but it's a close relative of `max-age`. Both give a number of seconds of freshness. The difference is who reads them. The roadmap describes `s-maxage` as honoured only by shared caches[1], such as a CDN, while `max-age` covers private caches like your browser.\n\nIf a response includes both, each cache picks one: a shared cache uses s-maxage and a private cache uses max-age.[1] That lets you do something useful. For example, a CDN could keep a page for an hour while browsers re-check after a minute. The roadmap notes that this works well when the origin can purge the network's copy on demand but cannot reach every browser.[1]\n\nQuick check: suppose a response says `max-age=60, s-maxage=3600`. How long may a CDN treat its copy as fresh, and how long may a browser?",
       "sources": [
         {
           "n": 1,
@@ -56,14 +64,19 @@
     },
     {
       "role": "learner",
-      "text": "Hmm, so is the 20 seconds in the second cache added on top of the 45? That would make 65 total, which is over 60, so it's stale? Also what does the Age header actually look like, is it just a number?"
+      "text": "Ok so with max-age=60 and s-maxage=3600, the CDN can keep its copy for an hour and the browser only for a minute? I think that's right, but I'm not totally sure why the CDN gets the bigger number. Could you explain that a bit more?"
     },
     {
       "role": "tutor",
-      "text": "Yes, the 20 seconds is added to the 45, so the copy's age is about 65 seconds. That is over the 60-second limit, so it is **stale**. The cache would need to revalidate it with the origin before reusing it. The roadmap's passage says a cache estimates age by summing the time a response has spent in transit and in storage, and that an Age value from an earlier cache feeds into that sum.To find out how old a copy is, a cache adds up the time the response spent in transit and the time it has been stored.[1]\n\nOn the Age header: it is a number of seconds, not a date. The roadmap doesn't describe its format, but in the HTTP standard (RFC 9111) it is a non-negative integer counting seconds since a cache last validated or generated the response. For example, `Age: 20` means that cache has held the copy for about 20 seconds. Your downstream cache adds that value to the time it has stored the copy itself. Check the RFC if you need the exact wording.\n\nQuick check: with `max-age=60` and an Age of 20 seconds from an upstream cache, the copy is 10 seconds old when it first reaches your cache. How many seconds can it stay fresh there before it turns stale?",
+      "text": "Your reading is right: the CDN may keep its copy for an hour, and your browser for a minute. The reason the CDN gets the bigger number is about who you can reach.\n\nA CDN is a shared cache that sits between many users and your server. When both are present, a shared cache uses s-maxage and a private cache uses max-age.[1] Your browser is a private cache, so it reads only `max-age`.\n\nThe reasoning behind the split: you can tell a CDN to drop its copy whenever you publish a change, so a long lifetime there is safe. You cannot reach into every visitor's browser, so a short lifetime there limits how long a stale page can linger. The source frames it as a case where the origin can purge the network's copy on demand but cannot reach every browser.[1]\n\nBoth numbers are also measured from the same starting point. A cache counts the age of its copy from when the response was made, plus time spent in transit and in storage.The copy is fresh while its age is below max-age.[2] So with these headers, the CDN copy stays fresh for 3600 seconds of age and the browser copy for 60.\n\nI should also correct my earlier answers. I cited the roadmap before searching it, and I had described `max-age` in terms that the roadmap's text does not actually use. The points above are now checked against the roadmap.\n\nQuick check: if the CDN's copy is 90 seconds old and the browser's copy is 90 seconds old, which one is still fresh, and why?",
       "sources": [
         {
           "n": 1,
+          "title": "Freshness lifetimes: max-age and s-maxage",
+          "url": "https://cachebook.example/headers/max-age"
+        },
+        {
+          "n": 2,
           "title": "Freshness lifetimes: max-age and s-maxage",
           "url": "https://cachebook.example/headers/max-age"
         }
@@ -71,52 +84,22 @@
     },
     {
       "role": "learner",
-      "text": "Hmm, so if the Age is 20 and the copy is already 10 seconds old on arrival... wait, is the 10 seconds the same as the Age, or is it different? I think it's 60 minus 20 is 40, so it stays fresh for 40 more seconds? Also what does 'validate with the origin' actually mean, like does the cache just ask the server if it's changed?"
-    },
-    {
-      "role": "tutor",
-      "text": "Your 40-second answer is right, but my quiz question was wrong. If the Age header says 20, the copy is 20 seconds old when it arrives, not 10. I shouldn't have said 10. The Age value is the age, so the two numbers are the same thing. With 20 seconds already used, the copy has 60 − 20 = 40 seconds of freshness left.\n\nOn validation: yes, the cache asks the server whether its copy is still current. It does this with a conditional request, which carries a validator from the stored copy. The main validator is the ETag. The cache sends the request again with an If-None-Match header carrying the stored ETag.[1] The server then compares that tag with its current version. If they match, the server replies 304 with no body, so the cache keeps its stored body, refreshes its headers, and treats the copy as fresh again. If the tags differ, the server sends a full 200 response with the new body, and the cache replaces its copy.\n\nThe older validator is a date. The cache sends If-Modified-Since with the stored Last-Modified value, and the server answers the same way: 304 if nothing changed, or a full 200 if something did.\n\nQuick check: a copy is stale, and the server replies 304 Not Modified. Does the cache now throw the copy away, and what happens to its freshness?",
-      "sources": [
-        {
-          "n": 1,
-          "title": "Conditional requests with ETags",
-          "url": "https://cachebook.example/validation/etags"
-        }
-      ]
-    },
-    {
-      "role": "learner",
-      "text": "Ok so the cache keeps the copy and it's fresh again? I think 304 means it doesn't throw it away, it just gets a new freshness window. Also what's an ETag exactly, is it like a version number for the page?"
-    },
-    {
-      "role": "tutor",
-      "text": "Yes. A 304 means the cache keeps its stored body, and the copy becomes fresh again with a new freshness window. The cache then refreshes the stored headers, resets the age of its copy and serves it as fresh.[1] Your reading is correct.\n\nAn ETag is best thought of as a version fingerprint for one specific representation of a resource. It is an opaque string that the server picks, so you shouldn't read meaning into its characters. Servers often derive it from a hash of the content, or from a version counter. Its only job is to answer \"is this the same version as before?\" That's why a cache can compare its stored tag with the server's current one without downloading the body. The roadmap's material doesn't cover the ETag format in detail, so treat this as general background.\n\nQuick check: if the server's current ETag differs from the one the cache stored, what status does the server return, and what happens to the cached copy?",
-      "sources": [
-        {
-          "n": 1,
-          "title": "Conditional requests with ETags",
-          "url": "https://cachebook.example/validation/etags"
-        }
-      ]
-    },
-    {
-      "role": "learner",
-      "text": "Ok I think if the ETags don't match the server sends back a 200 with the full new page, and the cache throws away the old copy and uses the new one. Is that right? Also can you quiz me on everything we covered today? I want to see if I actually get max-age and Age before I move on."
+      "text": "Ok so the CDN copy is 90 seconds old, which is still under 3600, so the CDN can use it. The browser's is 90 seconds old and max-age is 60, so that one's stale and it has to check again? Also the tutor said some stuff about checking the roadmap, I didn't really follow that part. Can you quiz me on what we covered today?"
     },
     {
       "role": "card",
       "kind": "quiz",
-      "text": "Quiz on cache-control:\nq1 (mcq): A response carries Cache-Control: max-age=60, s-maxage=3600. A browser (private cache) receives it 30 seconds after it was generated. Is the browser's copy fresh? Options: Yes, because it is 30 seconds old and max-age is 60 seconds | No, because the browser uses s-maxage of 3600 seconds and the copy is not yet stale | Yes, because the browser uses s-maxage, which is 3600 seconds | No, because max-age only applies to shared caches\nq2 (mcq): Which Cache-Control directive should be chosen for a page showing a bank balance, where no copy may ever be written to disk? Options: no-cache | private | no-store | must-revalidate\nq3 (short): Explain in one sentence what the no-cache directive actually means, since it does not forbid storage."
+      "text": "Quiz on cache-control:\nq1 (mcq): A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value best fits? Options: no-cache | private, max-age=0 | no-store | public, max-age=60\nq2 (mcq): A response carries Cache-Control: max-age=120. A browser stored it 90 seconds ago. Is the cached copy fresh? Options: No, because it is older than 60 seconds | Yes, because 90 seconds is less than 120 seconds | No, because max-age only applies to shared caches | Yes, but only if it has no-cache\nq3 (short): A CDN should keep a page for one hour while browsers should re-check after one minute. Which directive handles the CDN lifetime, and what does a private browser cache use in the same header?"
     },
     {
       "role": "learner",
       "kind": "quiz_answers",
-      "text": "q1: Yes, because the browser uses s-maxage, which is 3600 seconds\nq2: no-cache\nq3: It means the cache is allowed to keep a copy, but it has to check with the server before reusing it every time."
+      "text": "q1: no-store\nq2: Yes, because 90 seconds is less than 120 seconds\nq3: s-maxage=3600 handles the CDN lifetime, and the private browser cache uses max-age=60 from the same header."
     },
     {
       "role": "card",
       "kind": "quiz_result",
-      "text": "Quiz result:\nq1: score 0. The answer is: Yes, because it is 30 seconds old and max-age is 60 seconds.\nq2: score 0. The answer is: no-store.\nq3: score 1. Correct: you understood that no-cache permits storing the response but requires revalidation with the origin before each reuse.\nMastery of cache-control: 0.00 -> 0.12"
+      "text": "Quiz result:\nq1: score 1. Correct.\nq2: score 1. Correct.\nq3: score 1. Correct: s-maxage=3600 governs the CDN's shared cache, and max-age=60 governs the private browser cache in the same header.\nMastery of cache-control: 0.00 -> 0.35"
     },
     {
       "role": "card",

@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are a senior backend engineer who already knows HTTP caching well. You want precise, technical answers and you probe edge cases: s-maxage versus max-age in shared caches, must-revalidate, weak versus strong ETags, and which of If-None-Match and If-Modified-Since wins. You get impatient with over-simplified explanations. You write concise messages.\n\nYour goal for this session:\nThis is a guided tutor-mode lesson. Today's plan is the Cache-Control skill. Follow the tutor's lesson and reply to its questions. After a few exchanges, ask the tutor to quiz you on what you covered. When you have learned what you came for, or nothing new is coming, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Skip the basics, I know max-age is relative to the response Date/Age. Start with the shared cache angle: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that?\n\nTutor: A shared cache such as a CDN uses the **s-maxage** value, so in your example it treats the response as fresh for 300 seconds. Browsers, which are private caches, use max-age=60. The directive s-maxage works like max-age but is honoured only by shared caches. When both are present, a shared cache uses s-maxage and a private cache uses max-age.[1] The usual reason for splitting them is that the origin can purge the CDN copy on demand but cannot reach every browser.\n\nDoes must-revalidate change that? No. It doesn't alter the lifetime either cache picks. It governs what happens after the copy goes stale. The directive must-revalidate applies once a response has become stale: from that point the cache may not serve the stale copy without a successful check, even if the origin cannot be reached.[2] So in your example, the CDN serves its copy for 300 seconds. After that, with must-revalidate, it can't serve the stale copy if the origin is down. Without it, a cache may serve stale content in that situation. The browser's 60-second window is unaffected.\n\nThe roadmap doesn't spell out the \"lifetime is unchanged\" point, but it follows from the rules above.\n\nCheck: if the CDN's copy is 200 seconds old, is it fresh for a shared cache, and is it fresh for the browser?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Fresh for the CDN, yes, 200 is under 300. Stale for the browser, since 200 is over 60. But you skipped Age: if the CDN copy has Age: 200 and Date is old, does the browser still count from its own receive time? Be precise about which clock each cache uses.\n\nTutor: The roadmap material I found doesn't cover the Age arithmetic, so this comes from the HTTP caching spec (RFC 9111), not from your course material.\n\n**Each cache computes its own current age, using two clocks:**\n\n1. **Age header:** the time the response has already spent in upstream caches. A cache that serves a stored copy must update Age to show how long the copy has been stored.\n2. **Date header:** the origin's clock when it created the response. A cache compares this with its own clock to get an \"apparent age.\"\n\nRoughly:\n\n- `apparent_age = max(0, response_time − Date)`\n- `corrected_initial_age = max(apparent_age, Age + response delay)`\n- `current_age = corrected_initial_age + (now − response_time)`\n\nHere `response_time` is when this cache received the response.\n\n**Applying it to your case**, assuming Date is recent:\n\n- **CDN:** its stored copy has Age 200, so `current_age` starts at about 200 and grows from there. It is fresh while current age is under 300.\n- **Browser:** it receives the copy with Age: 200 already set by the CDN. It does not start from zero at its own receive time. Its `current_age` is about 200 plus whatever time passes after it received the copy. So it is already stale against max-age=60.\n\n**If Date is old**, the Date term can dominate. Suppose Date is an hour ago and Age is 200. Then `apparent_age` is about 3600 seconds, which is larger than Age, so the browser uses 3600 as its starting age. Both caches then see the response as old, even though the Age header is small.\n\nSo the rule is: the browser counts from its own receive time only for time spent after receipt. Everything before receipt is carried in the larger of Age and the Date-based apparent age.\n\nCheck: with Date one hour old and Age: 200, is the browser's copy fresh with max-age=60, and why?\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChaU4Dcwe67qFrgJ3mwT4",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\":\"Not fresh. Date is an hour old, so apparent_age is about 3600 and that wins over Age 200, so current_age starts well past 60. One correction though: you said the browser 'counts from its own receive time only for time spent after receipt', but RFC 9111 has the cache add the response delay too, and the corrected_initial_age formula you gave includes that. Also, you're mixing in the 'max(0, ...)' clamp without noting that clock skew can make apparent_age negative. Before we go on, quiz me on the lesson: s-maxage vs max-age, must-revalidate after staleness, and the age computation.\",\"done\":false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2056
+      },
+      "cache_creation_input_tokens": 2056,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 212,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

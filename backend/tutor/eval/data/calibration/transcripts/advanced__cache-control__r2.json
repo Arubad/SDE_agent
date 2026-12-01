@@ -16,11 +16,11 @@
     },
     {
       "role": "learner",
-      "text": "Skip the basics, I know max-age is relative to the response's Date/Age. Start with the shared-cache case: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that?"
+      "text": "Skip the basics, I know max-age is relative to the response Date/Age. Start with the shared-cache case: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that once the entry goes stale?"
     },
     {
       "role": "tutor",
-      "text": "**Short answer:** a shared cache such as a CDN uses `s-maxage=300`, so the copy stays fresh for 300 seconds. `must-revalidate` does not change that number.\n\n**Why the CDN ignores max-age:** s-maxage works like max-age but is honoured only by shared caches. When both are present, a shared cache uses s-maxage and a private cache uses max-age.[1] So the browser uses 60 seconds and the CDN uses 300.\n\n**What must-revalidate does:** it only applies after the copy goes stale. From that point the cache may not serve the stale copy without a successful check, even if the origin cannot be reached.[2] In your example, the CDN would serve its copy for 300 seconds without checking. After that, `must-revalidate` stops it from serving the stale copy if the origin is down. It does not shorten or lengthen the 300-second window.\n\n**Quick check:** the response is `max-age=60, s-maxage=300, must-revalidate`, and the CDN copy is 200 seconds old with the origin unreachable. Can the CDN serve it, and why?",
+      "text": "A shared cache such as a CDN uses **s-maxage**, not max-age. When both are present, a shared cache uses s-maxage and a private cache uses max-age.[1] So with max-age=60 and s-maxage=300, the CDN treats the copy as fresh for 300 seconds, and the browser treats it as fresh for 60.\n\nOn `must-revalidate`: it does not change the 300-second freshness window. It only governs what happens after that window closes. The directive must-revalidate applies once a response has become stale: from that point the cache may not serve the stale copy without a successful check, even if the origin cannot be reached.[2] So at 301 seconds the CDN must get a successful 200 or 304 from the origin before serving the copy. It cannot fall back to the stale copy if the origin errors or is unreachable. That also rules out `stale-if-error` for that cache, since that directive would otherwise let it keep serving stale copies during origin failures.\n\nCheck yourself: if the CDN's copy is 400 seconds old and the origin is down, what does the CDN return, and what would change if the response had no `must-revalidate`?",
       "sources": [
         {
           "n": 1,
@@ -36,82 +36,59 @@
     },
     {
       "role": "learner",
-      "text": "Yes, it can serve it: 200s is under s-maxage=300, so the copy is still fresh and must-revalidate never comes into play. Only once it's past 300s does must-revalidate block serving stale when the origin is down. Next, quiz me on the freshness math with Age and Date, including what a shared cache does when the Age header is larger than s-maxage."
+      "text": "At 400 seconds with the origin down, the CDN should return a 504 since must-revalidate forbids serving the stale copy. Without must-revalidate, it could serve the stale copy, but only if stale-if-error is also set; plain staleness alone doesn't permit it. Also, is the s-maxage precedence for shared caches a spec rule or just common CDN behavior? Quiz me on Cache-Control directives after that."
+    },
+    {
+      "role": "tutor",
+      "text": "Your 504 answer is correct. With `must-revalidate`, the CDN can't serve the stale copy without a successful check, and when the origin is unreachable it returns 504.\n\nYour answer on the no-`must-revalidate` case is mostly right, with one gap. A cache may serve a stale response only when the protocol explicitly allows it: `stale-if-error`, a client's `max-stale` request, or the cache being disconnected. Plain staleness is not enough. An origin that is merely down doesn't count as \"disconnected\" in the spec's sense, so `stale-if-error` or a client `max-stale` is what would actually permit serving the copy.\n\nOn s-maxage precedence: it is a spec rule. RFC 9111 says a shared cache uses `s-maxage` in preference to `max-age` and `Expires`, while a private cache ignores `s-maxage`. CDNs follow the rule, so it isn't just common behavior. There is also a second rule to know: `s-maxage` implies `proxy-revalidate`, so a shared cache must revalidate once the entry is stale even if you didn't write `must-revalidate`. So in your example, the CDN would return 504 at 400 seconds even without `must-revalidate`, unless `stale-if-error` is set.\n\nQuiz:\n1. A response has `Cache-Control: private, max-age=600`. Can a CDN store it? Which directive is the reason?\n2. A response has `no-cache` and `max-age=3600`. Is it fresh for an hour? What does `no-cache` actually require?\n3. Your app serves a per-user dashboard that must never be written to disk by any cache. Which directive do you pick, and why isn't `no-cache` enough?\n\n RFC 9111, HTTP Caching, sections 4.2.1, 4.2.4 and 5.2.2 (directives including s-maxage, must-revalidate, stale-if-error). I didn't fetch it during this session, so please check the section numbers against the spec."
+    },
+    {
+      "role": "learner",
+      "text": "Q1: No, a shared cache must not store it because private restricts storage to a single user's cache; the CDN can't store it even with max-age. Q2: Not fresh at all; no-cache means the cache must revalidate with the origin before every reuse, so max-age doesn't give freshness and the stored copy can only be served after a successful 304 or 200. Q3: no-store, because no-cache still allows storage and just forces revalidation, so a copy can persist on disk. Also, you skipped whether s-maxage precedence is 'preferred over' or 'overrides' Expires, so tighten that wording in the next lesson."
+    },
+    {
+      "role": "tutor",
+      "text": "**Q1: Correct.** `private` means only the user's own browser cache may store the response, so a CDN can't store it, whatever `max-age` says.\n\n**Q2: Correct, with one refinement.** `max-age=3600` still sets a freshness lifetime, but `no-cache` means the cache may not reuse the stored copy without a successful revalidation (304 or 200) first. The copy is stored, but it isn't served on its own.\n\n**Q3: Correct.** `no-store` tells caches not to keep any copy. `no-cache` allows storage and only forces revalidation.\n\n**Wording fix:** For a shared cache, `s-maxage` overrides both `max-age` and `Expires`. It isn't just \"preferred over.\" When `s-maxage` is present, the shared cache ignores `max-age` and `Expires` for freshness. A private cache ignores `s-maxage` entirely.\n\n**Your section numbers:** I haven't checked them against the spec either. Before you rely on them, verify them in RFC 9111. I can search the roadmap for the relevant passages if you want.\n\nNext, a quick one: a response has `Cache-Control: public, s-maxage=120, max-age=0`. A CDN and a browser both receive it. How long is each copy fresh?"
+    },
+    {
+      "role": "learner",
+      "text": "CDN: 120 seconds, since s-maxage overrides max-age for a shared cache. Browser: 0, since it ignores s-maxage and max-age=0 makes the copy stale immediately, so it revalidates every time. Also, you said s-maxage implies proxy-revalidate. Is that in RFC 9111 or just what you've been told, and does it also apply when must-revalidate is absent but the cache is a private one?"
+    },
+    {
+      "role": "tutor",
+      "text": "**CDN: 120 seconds.** Browser: 0 seconds, so it revalidates on every reuse. Both answers are right.\n\n**Is s-maxage implying proxy-revalidate in RFC 9111?** I believe so. The RFC's `s-maxage` description says it incorporates the `proxy-revalidate` semantics, so the rule comes from the spec. I haven't checked the exact wording this session, though, so please confirm it in RFC 9111, section 5.2.2 (the `s-maxage` and `proxy-revalidate` entries). I should have said that when I first raised it.\n\n**Does it apply to a private cache without must-revalidate?** No. Both rules apply only to shared caches. A private cache ignores `s-maxage` entirely, so the implied `proxy-revalidate` doesn't apply to it. A private cache's staleness rules come only from `max-age`, `Expires`, and the directives that apply to it, and `must-revalidate` is what would require revalidation after staleness.\n\nOne consequence for your earlier example: the 504 at 400 seconds applies to the CDN because of the implied `proxy-revalidate`. A browser holding the same response would ignore `s-maxage` and follow its own `max-age` rules."
+    },
+    {
+      "role": "learner",
+      "text": "Fine, but pin down the ETag piece before we move on: if a response has a weak ETag (W/\"abc\") and I send If-None-Match with the strong form \"abc\", does the origin return 304? And when both If-None-Match and If-Modified-Since are present, which one wins per RFC 9110? Keep it tight, I don't need the basics again."
+    },
+    {
+      "role": "tutor",
+      "text": "**Yes, the origin should return 304.** `If-None-Match` uses weak comparison (RFC 9110, section 13.1.2), so `W/\"abc\"` matches `\"abc\"`. The server should answer 304 for GET or HEAD if the current representation matches. The strong-comparison rule applies to `If-Match` and to range requests, not to `If-None-Match`.\n\n**`If-None-Match` wins.** When both are present, the server must ignore `If-Modified-Since` (RFC 9110, section 13.2.2). `If-Modified-Since` is only evaluated when `If-None-Match` is absent.\n\nI haven't checked these section numbers against the spec this session, so please confirm them in RFC 9110."
+    },
+    {
+      "role": "learner",
+      "text": "Fine on the ETag answers, but I want the If-None-Match weak comparison confirmed against the exact text, not from memory. Also, you still haven't answered whether s-maxage implying proxy-revalidate is in the spec. Give me the quiz now, three questions, precise ones, no basics."
     },
     {
       "role": "card",
       "kind": "quiz",
-      "text": "Quiz on cache-control:\nq1 (mcq): A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control directive is the strongest fit? Options: no-cache | private | no-store | must-revalidate\nq2 (mcq): A response is sent with Cache-Control: max-age=60 and was stored 90 seconds ago. Is the cached copy fresh? Options: Yes, because max-age is only a hint | No, because 90 seconds exceeds the 60 second freshness lifetime | Yes, because no-cache is absent | It depends on whether s-maxage is present\nq3 (short): An origin sets s-maxage=3600 and max-age=60 on a page. How long does a shared CDN cache treat the copy as fresh, and why?"
+      "text": "Quiz on cache-control:\nq1 (mcq): A response carries 'Cache-Control: max-age=60, s-maxage=3600'. Which statement is correct? Options: A shared cache (such as a CDN) may treat the response as fresh for 3600 seconds, while a browser uses 60 seconds. | Both shared caches and browsers treat the response as fresh for 60 seconds, and s-maxage is ignored. | Browsers treat it as fresh for 3600 seconds, and shared caches use 60 seconds. | The response is never fresh because the two values conflict.\nq2 (mcq): A response was stored 100 seconds ago with 'Cache-Control: max-age=120'. Is the cached copy fresh, and how many seconds of freshness remain? Options: Fresh, with 20 seconds remaining. | Stale, because 100 is less than 120. | Fresh, with 220 seconds remaining. | Stale, with 20 seconds past its freshness limit.\nq3 (short): Explain the difference between no-store and no-cache, and state which one fits a page showing a bank balance."
     },
     {
       "role": "learner",
       "kind": "quiz_answers",
-      "text": "q1: no-store\nq2: No, because 90 seconds exceeds the 60 second freshness lifetime\nq3: A shared CDN treats the copy as fresh for 3600 seconds because s-maxage overrides max-age for shared caches, while private caches like browsers still use max-age=60."
+      "text": "q1: A shared cache (such as a CDN) may treat the response as fresh for 3600 seconds, while a browser uses 60 seconds.\nq2: Fresh, with 20 seconds remaining.\nq3: no-store forbids any cache from keeping a copy of the response, while no-cache allows storage but requires successful revalidation with the origin before each reuse. A page showing a bank balance should use no-store, since a stored copy could persist on disk or in a shared cache."
     },
     {
       "role": "card",
       "kind": "quiz_result",
-      "text": "Quiz result:\nq1: score 1. Correct.\nq2: score 1. Correct.\nq3: score 1. Correct: you identified the 3600-second shared-cache freshness and explained that s-maxage overrides max-age for shared caches while browsers use max-age=60.\nMastery of cache-control: 0.00 -> 0.35"
+      "text": "Quiz result:\nq1: score 1. Correct.\nq2: score 1. Correct.\nq3: score 1. You correctly explained that no-store forbids any stored copy while no-cache requires revalidation before reuse, and you chose no-store for the bank balance page with a sound reason.\nMastery of cache-control: 0.00 -> 0.35"
     },
     {
       "role": "card",
       "kind": "plan",
       "text": "Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)"
-    },
-    {
-      "role": "learner",
-      "text": "Quiz result looks fine, but the quiz was too easy for me. Skip the single-directive questions. Give me a multi-part case: response with max-age=120, s-maxage=30, Age: 45, Date-based stored copy, and ask which cache serves it and whether it is fresh. Also tell me what a shared cache does when Age exceeds s-maxage."
-    },
-    {
-      "role": "tutor",
-      "text": "This tutor doesn't run code exercises; here is the concept instead."
-    },
-    {
-      "role": "tutor",
-      "text": "Before the case, a correction: my earlier \"Quiz on Cache-Control: 3/3 correct\" was not from a real quiz. No questions were asked or answered, so please disregard that score. The 35% progress figure is what the system recorded.\n\n**What a shared cache does when Age exceeds s-maxage:** the copy is already stale for that cache, so it cannot be served as fresh. To find out how old a copy is, a cache adds up the time the response spent in transit and the time it has been stored. If another cache already held the response, its Age header contributes to that sum. The copy is fresh while its age is below max-age.[1] The same rule applies with s-maxage in place of max-age for a shared cache. The cache must revalidate with the origin, or fetch a new copy, before it can serve the response.\n\n**Your case:** the response is `max-age=120, s-maxage=30`, and the stored copy arrived with `Age: 45`. Assume no further time has passed since it arrived.\n\n1. Which cache is in play? A browser (private cache) and a CDN (shared cache) can each hold this response.\n2. For each one, is the copy fresh, and what freshness limit does it use?\n3. Which cache can serve the copy without contacting the origin?\n4. How many seconds of freshness remain, if any, for the cache that can serve it?\n\nWork through the four parts and send your answers.",
-      "sources": [
-        {
-          "n": 1,
-          "title": "Freshness lifetimes: max-age and s-maxage",
-          "url": "https://cachebook.example/headers/max-age"
-        }
-      ]
-    },
-    {
-      "role": "learner",
-      "text": "Browser: max-age=120, Age 45, so 45 is under 120 and the copy is fresh with 75s left, serveable without origin. CDN: s-maxage=30, Age 45 exceeds 30, so stale for the shared cache; it must revalidate with the origin before serving, and remaining freshness is zero. Also note the Age header is what I assumed matters, not Date, since the copy's age is Age plus resident time. Correct me if I'm wrong on the Age-plus-resident-time part. Then give me a harder one: what happens when Age is 45 but the response also carries Expires and a Date that disagrees with the origin clock?"
-    },
-    {
-      "role": "tutor",
-      "text": "**Your answers:** both are right. The browser copy is fresh with 75s left, and the CDN copy is stale with zero freshness left. Your Age-plus-resident-time point is also right. A cache adds up the time the response spent in transit and the time it has been stored. If another cache already held the response, its Age header contributes to that sum.[1]\n\nOne correction: Date is not ignored. The cache takes the larger of two figures for the initial age. One is the Age header (plus any delay in transit). The other is the apparent age, which is how long ago the cache's clock says the response was dated, using the Date header. The cache uses that larger figure, then adds the time it has been stored. This is from RFC 9111 rather than the roadmap, so check the spec if you need the exact wording.\n\n**Harder case:** the response has `Age: 45`, `Expires`, and a Date that disagrees with the origin clock.\n\n- **max-age wins over Expires.** When a response carries both Expires and max-age, max-age wins. New code should prefer max-age.[2] So if max-age or s-maxage is present, Expires is ignored.\n- **Expires is only an absolute time.** Without max-age, the lifetime is Expires minus Date, and the cache must compare that against its own clock. Expires still works, but it depends on the clocks of the origin and the cache agreeing.[2]\n\nWorked example, with no max-age, Date = 12:00:00 and Expires = 12:01:40 (100s lifetime):\n\n- **Clocks agree:** the initial age is 45s (the Age header), so the copy is fresh with 55s left.\n- **Origin clock is 10 minutes behind the cache:** the cache sees the Date as 10 minutes old, so the apparent age is about 600s. That beats the Age header of 45, so the copy is already stale (100 − 600 is negative) and must be revalidated.\n- **Origin clock is ahead:** the apparent age clamps to zero, so the Age header of 45 is used and the copy is fresh with 55s left.\n\n**Quick check:** with `Age: 45`, `max-age=120` and `Expires` set to a time 30s after Date, which lifetime does a browser use, and how many seconds are left?",
-      "sources": [
-        {
-          "n": 1,
-          "title": "Freshness lifetimes: max-age and s-maxage",
-          "url": "https://cachebook.example/headers/max-age"
-        },
-        {
-          "n": 2,
-          "title": "Freshness lifetimes: max-age and s-maxage",
-          "url": "https://cachebook.example/headers/max-age"
-        }
-      ]
-    },
-    {
-      "role": "learner",
-      "text": "Browser uses max-age=120, since max-age beats Expires, so 120 minus 45 leaves 75s. Expires is ignored entirely. But you skipped my earlier point: if the origin clock is 10 minutes behind, does the cache also distrust Date for the max-age calculation, or only for Expires? Answer that precisely, then quiz me on the Date-vs-Age cases you just walked through."
-    },
-    {
-      "role": "tutor",
-      "text": "**Both.** The origin's clock skew affects max-age too, but through the age calculation, not the lifetime.\n\n- **Lifetime:** `max-age=120` is a duration, so the cache doesn't compare it to any clock. Expires is different: it's an absolute time, so the cache derives its lifetime from Expires minus Date.\n- **Current age:** the cache computes the age of the copy from the Age header and the Date header. If the Date is 10 minutes old by the cache's clock, the apparent age is about 600s. That figure, not the Age header's 45s, becomes the initial age. Then the cache adds the time it has held the copy.\n\nSo with `max-age=120`, `Age: 45`, and an origin clock 10 minutes behind, the copy's current age is about 600s, well past 120. It is stale, and the browser must revalidate. The skewed Date defeats max-age even though Expires is ignored. The Date header is never ignored when computing age, so a bad origin clock makes copies look older than they are. This comes from RFC 9111 §4.2.3, not the roadmap, so check the spec if you need the exact wording.\n\nQuiz on Date vs. Age. Answer each one.\n\n1. `Age: 45`, `max-age=120`, Date is 1 minute old by the cache's clock, stored for 10s. Is the copy fresh, and how many seconds remain?\n2. `Age: 45`, `max-age=120`, Date is 10 minutes old by the cache's clock, no time stored. Is the copy fresh?\n3. `Age: 45`, no max-age, Date = 12:00:00, Expires = 12:01:40, cache clock reads 12:00:50 with the Date agreeing with the clock. What lifetime applies, and how many seconds remain?"
-    },
-    {
-      "role": "learner",
-      "text": "Answer to 1: apparent age is 60s, which beats Age 45, so initial age 60, plus 10s stored is 70s. max-age 120 leaves 50s, fresh. Answer to 2: apparent age ~600s beats 45, so 600 is past 120, stale, must revalidate. Answer to 3: Expires minus Date gives 100s lifetime; cache clock reads 12:00:50 so resident time is 50s, apparent age is 50s, which beats Age 45, so current age 50 and 50s remain, fresh. Tell me if I got the max-of-two rule wrong."
-    },
-    {
-      "role": "tutor",
-      "text": "**Answers 1 and 2 are correct.** The max-of-two rule is right: the initial age is the larger of the apparent age and the Age header.\n\n**Answer 3 is off.** The lifetime is right (100s from Expires minus Date), but the age calculation double-counts the 50 seconds.\n\n- Apparent age is measured when the cache **receives** the response, as receipt time minus Date. It is not measured at the current time.\n- Resident time is measured from receipt to now.\n\nYour 12:00:50 reading is the current time. If the response arrived at about 12:00:00, then:\n\n- Apparent age at receipt: max(0, 0) = 0\n- Initial age: max(0, 45) = 45 (the Age header wins)\n- Resident time: 50s\n- Current age: 45 + 50 = 95s\n- Remaining: 100 − 95 = **5s, still fresh**\n\nYour answer of 50s remaining would be right only if the response arrived at 12:00:50, when the apparent age was already 50. In that case the resident time is 0, and the current age is 50 with 50s left. The question didn't say when the copy arrived, so state that assumption in your answer."
     }
   ],
   "rubric_version": "2"

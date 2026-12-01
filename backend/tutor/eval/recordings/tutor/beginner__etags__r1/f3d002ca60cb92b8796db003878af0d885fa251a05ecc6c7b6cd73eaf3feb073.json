@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are new to web development. You know what a browser and a web server are, but you have never looked at HTTP headers. You ask simple questions and ask what unfamiliar terms mean. You answer the tutor's check questions honestly and get some of them wrong. You write short, casual messages.\n\nYour goal for this session:\nThis is a free question-and-answer session. You want to understand ETags: what an ETag is, how a client revalidates a cached copy with If-None-Match and a 304 response, and how ETags compare to Last-Modified. Ask your own questions one at a time and follow up on the answers. When your questions are answered, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a free question-and-answer session.\n\nYou: hi! i know browsers and web servers exist but i've never really looked at http headers. someone mentioned something called an ETag for caching. what is that exactly?\n\nTutor: An **ETag** is a short identifier that a server attaches to a specific version of a resource, so a browser or cache can later ask \"has this changed?\" instead of downloading it again.\n\nSome key points:\n\n- **Where it lives:** The server sends it as a response header. An ETag is an opaque identifier that the origin attaches to a particular version of a resource, sent in the ETag response header.[1]\n- **What's inside:** The server picks the format. The origin can build it however it likes: a hash of the body, a revision number from a database, or a combination of file size and modification time.[1] Clients shouldn't try to read meaning into it; they only compare it. The guarantee is that the tag changes whenever the content does.\n- **Why it helps:** Caching in general saves time and server work. A copy that sits in the browser's own memory or on disk can be used in a few milliseconds, while a round trip to a distant server can take hundreds.[2]\n\nThe ETag matters when a cached copy has gone stale. A cached response is either fresh or stale. While it is fresh, a cache may hand it out without contacting the origin. Once it is stale, the cache should validate it first.[3] Validation is where the ETag comes in. The browser sends the stored tag back to the server in a conditional request (usually an `If-None-Match` header). If the content is unchanged, the server replies with a short \"304 Not Modified\" and no body, and the browser reuses its copy. If it changed, the server sends the new content with a new ETag.\n\nThe freshness period itself is usually set by `Cache-Control`, for example `max-age`. Cache-Control is the main tool an origin has for telling caches what to do with a response.[4] The ETag handles the case after that period ends.\n\nQuick check: if a server sends `max-age=600` and an ETag, what would you expect the browser to do in the first 10 minutes, and what would it do after that?\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags); [2] Why HTTP caches exist (https://cachebook.example/basics/why-cache); [3] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [4] The Cache-Control header (https://cachebook.example/headers/cache-control)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChaUCbMN4WhvrhmQHcYzP",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\": \"ok so i think in the first 10 minutes the browser just uses its saved copy without asking the server at all? and after 10 minutes it asks the server with the ETag, but i'm not totally sure what the 304 means. is it like an error?\", \"done\": false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1469
+      },
+      "cache_creation_input_tokens": 1469,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 87,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

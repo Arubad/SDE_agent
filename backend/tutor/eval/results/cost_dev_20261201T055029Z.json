@@ -1,0 +1,298 @@
+{
+  "eval": "cost",
+  "split": "dev",
+  "provider": "replay",
+  "n": 2,
+  "harness_errors": 0,
+  "cost_usd": 0.011642,
+  "modes": {
+    "on": {
+      "turns": 2,
+      "completed": 2,
+      "answer_cache_hits": 0,
+      "cost_usd": 0.001206,
+      "cost_per_completed_turn_usd": 0.000603,
+      "prompt_cache_hit_rate": 0.4887323943661972,
+      "input_tokens": 14,
+      "output_tokens": 655,
+      "cache_read_tokens": 6246,
+      "cache_write_tokens": 6520
+    },
+    "off": {
+      "turns": 2,
+      "completed": 2,
+      "answer_cache_hits": 0,
+      "cost_usd": 0.001598,
+      "cost_per_completed_turn_usd": 0.000799,
+      "prompt_cache_hit_rate": 0.0,
+      "input_tokens": 12730,
+      "output_tokens": 649,
+      "cache_read_tokens": 0,
+      "cache_write_tokens": 0
+    }
+  },
+  "deltas": {
+    "cost_usd": -24.53066332916145,
+    "cost_per_completed_turn_usd": -24.53066332916145,
+    "prompt_cache_hit_rate": null,
+    "answer_cache_hits": null,
+    "input_tokens": -99.89002356637864,
+    "output_tokens": 0.9244992295839755,
+    "cache_read_tokens": null,
+    "cache_write_tokens": null,
+    "turns": 0.0,
+    "completed": 0.0
+  },
+  "configs": {
+    "on/tutor-lesson": {
+      "session": "tutor-lesson",
+      "session_mode": "tutor",
+      "turns": [
+        {
+          "input": "action",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "I would like to learn about Cache-Control today.",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001951,
+          "input_tokens": 16,
+          "output_tokens": 1995,
+          "cache_read_tokens": 9902,
+          "cache_write_tokens": 6112,
+          "llm_calls": 6
+        },
+        {
+          "input": "resume:approved",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "What does max-age actually control?",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.00071,
+          "input_tokens": 10,
+          "output_tokens": 687,
+          "cache_read_tokens": 5551,
+          "cache_write_tokens": 2476,
+          "llm_calls": 3
+        },
+        {
+          "input": "So does no-cache mean the response is never stored?",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000866,
+          "input_tokens": 10,
+          "output_tokens": 680,
+          "cache_read_tokens": 5770,
+          "cache_write_tokens": 3740,
+          "llm_calls": 3
+        },
+        {
+          "input": "How is that different from no-store?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000996,
+          "input_tokens": 10,
+          "output_tokens": 644,
+          "cache_read_tokens": 6246,
+          "cache_write_tokens": 4886,
+          "llm_calls": 3
+        },
+        {
+          "input": "Thanks, can you sum up the key points?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.00021,
+          "input_tokens": 4,
+          "output_tokens": 11,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 1634,
+          "llm_calls": 1
+        }
+      ],
+      "error": null,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": false,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": false
+        }
+      ],
+      "cost_usd": 0.004733,
+      "config": "on/tutor-lesson",
+      "mode": "on"
+    },
+    "off/tutor-lesson": {
+      "session": "tutor-lesson",
+      "session_mode": "tutor",
+      "turns": [
+        {
+          "input": "action",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "I would like to learn about Cache-Control today.",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.002514,
+          "input_tokens": 15431,
+          "output_tokens": 1941,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 6
+        },
+        {
+          "input": "resume:approved",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.0,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 0
+        },
+        {
+          "input": "What does max-age actually control?",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001247,
+          "input_tokens": 8055,
+          "output_tokens": 884,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        },
+        {
+          "input": "So does no-cache mean the response is never stored?",
+          "counted": false,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.00155,
+          "input_tokens": 11599,
+          "output_tokens": 780,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        },
+        {
+          "input": "How is that different from no-store?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.001457,
+          "input_tokens": 11377,
+          "output_tokens": 638,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 3
+        },
+        {
+          "input": "Thanks, can you sum up the key points?",
+          "counted": true,
+          "error": null,
+          "completed": true,
+          "answer_cache_lookup": false,
+          "answer_cache_hit": false,
+          "cost_usd": 0.000141,
+          "input_tokens": 1353,
+          "output_tokens": 11,
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "llm_calls": 1
+        }
+      ],
+      "error": null,
+      "not_run": [
+        {
+          "input": "skip",
+          "counted": false,
+          "reason": "no card was pending"
+        }
+      ],
+      "auto_answers": [
+        {
+          "after": "I would like to learn about Cache-Control today.",
+          "kind": "approval",
+          "answer": {
+            "approved": false
+          },
+          "counted": false
+        }
+      ],
+      "cost_usd": 0.006909,
+      "config": "off/tutor-lesson",
+      "mode": "off"
+    }
+  }
+}

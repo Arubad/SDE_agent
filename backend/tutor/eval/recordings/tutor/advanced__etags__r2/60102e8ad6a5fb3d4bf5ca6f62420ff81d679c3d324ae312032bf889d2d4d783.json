@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZt5GYPAYjBLSysuF8XM",
+    "id": "msg_011ChaUb7yURVayTFotn2g9k",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\": \"Let's start with ETags. Give me the precise definition: what is an ETag actually identifying, and how does a strong one differ from a weak one (W/ prefix) in terms of what a cache can safely do with it?\", \"done\": false}",
+        "text": "{\"message\": \"Skip the basics on Cache-Control. Walk me through ETags: what exactly the server puts in the ETag, how a client revalidates with If-None-Match, and what the 304 path looks like on the wire. Keep it precise.\", \"done\": false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 706,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 80,
+      "output_tokens": 87,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

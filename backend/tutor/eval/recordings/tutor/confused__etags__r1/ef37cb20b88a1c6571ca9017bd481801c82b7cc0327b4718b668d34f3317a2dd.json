@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsnvMjhLZZ3LxY3EuTG",
+    "id": "msg_011ChaUL3qmFo4ooN3A6MtzT",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\": \"Hi! So I've read that max-age is when the response expires, like a date and time on the calendar. Is that right? Also, I'm a bit confused about ETags. Do they decide how long a copy stays fresh?\", \"done\": false}",
+        "text": "{\"message\": \"Hi! So I'm trying to get my head around ETags. I think max-age is a date when a response expires, right? But what actually is an ETag, and how is it different from Cache-Control?\", \"done\": false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 80,
+      "output_tokens": 71,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

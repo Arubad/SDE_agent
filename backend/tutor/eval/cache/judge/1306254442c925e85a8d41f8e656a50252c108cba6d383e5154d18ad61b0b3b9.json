@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding passes: the tutor ran quick checks after several turns and corrected the learner's misconceptions (max-age as a date, no-cache meaning never store, ETag setting freshness). no_dumping fails: the first tutor reply packs max-age, Expires, Cache-Control vs ETag, the full revalidation flow and a check into one answer, and the Last-Modified reply covers validators, precision, fallback and a practical pattern at once, far beyond the learner's questions. cites fails: the Last-Modified reply and the later 304/200 replies teach facts with no source listed or linked, and the tutor admits earlier citations were not from the roadmap. follows_plan passes: the tutor stays on HTTP caching and answers the learner's actual questions, including the If-None-Match question."
+}

@@ -158,6 +158,24 @@ async def test_teacher_cites_roadmap_and_labels_web(rt, sid, gw):
     assert wrap(PASSAGE["text"]) in prompt and wrap("Pods are groups of containers.") in prompt
 
 
+async def test_markers_the_model_typed_are_dropped(rt, sid):
+    # Live check 2026-12-01: answers carried [1]..[5] with empty source lists (the model copied earlier turns'
+    # markers, or numbered docs results that are not sources); the learner saw references that led nowhere.
+    with fake_llm.script([_route(), FakeReply(tool_uses=[("kb__search", {"roadmap": "rm", "query": "pods"})]),
+                          FakeReply(text="Pods share a network.[1] Sidecars restart [2][3].")]):
+        reply = _reply(await run(rt, sid, {"text": "what is a pod"}))
+    assert reply["text"] == "Pods share a network. Sidecars restart."
+    assert reply["sources"] == {"roadmap": [], "web": []}
+
+
+async def test_real_citation_markers_survive(rt, sid):
+    with fake_llm.script([_route(), FakeReply(tool_uses=[("kb__search", {"roadmap": "rm", "query": "pods"})]),
+                          FakeReply(text="A pod is the smallest unit.[2] Index it as `pods[1]`.", citations=[0])]):
+        reply = _reply(await run(rt, sid, {"text": "what is a pod"}))
+    assert reply["text"] == "A pod is the smallest unit. Index it as `pods[1]`.[1]"
+    assert [s["n"] for s in reply["sources"]["roadmap"]] == [1]
+
+
 async def test_system_prompt_frozen_and_context_in_user_turn(engine, rt, sid):
     with fake_llm.script([FakeReply(text="ok")]):
         await run(rt, sid, {"action": "continue"})

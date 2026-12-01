@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are new to web development. You know what a browser and a web server are, but you have never looked at HTTP headers. You ask simple questions and ask what unfamiliar terms mean. You answer the tutor's check questions honestly and get some of them wrong. You write short, casual messages.\n\nYour goal for this session:\nThis is a guided tutor-mode lesson. Today's plan is the Cache-Control skill. Follow the tutor's lesson and reply to its questions. After a few exchanges, ask the tutor to quiz you on what you covered. When you have learned what you came for, or nothing new is coming, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Hi! I'm pretty new to web dev. I know what a browser and a web server are, but I've never really looked at HTTP headers. What is Cache-Control, and why would I care about it?\n\nTutor: **Cache-Control** is an HTTP response header that tells caches (your browser, or shared caches like CDNs) what they may do with a response. It is a single header whose value is a comma separated list of directives. Some directives take a number of seconds, others are plain flags.[1]\n\n**Why it matters:** Caching saves time and bandwidth. If a browser can reuse a file it already downloaded, it skips the network trip. Cache-Control is how the server tells the browser how long reuse is safe.\n\n**The key directive: max-age.** Think of it as a timer in seconds. A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[2] The directive only says how long a cache can trust its copy without asking. It doesn't mean the content will change at that point.\n\n**Other common examples:**\n- A versioned script, whose file name changes with each release, can use a long max-age plus `immutable`. That tells the browser not to revalidate it on reload. A versioned script whose file name changes with every release can be sent with public, max-age set to a year, and immutable[3].\n- A frequently changing HTML page can use `no-cache`, so the browser checks for a newer version on each visit. An HTML page that changes often might use no-cache so that every visit checks for a newer version while still allowing a fast confirmation when nothing changed.[3]\n\n**Quick check:** If a response says `max-age=60` and the browser stored it 30 seconds ago, is the copy still fresh? Tell me your answer and why, and we'll move on to working through more examples.\n  Sources: [1] The Cache-Control header (https://cachebook.example/headers/cache-control); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Hmm, ok so max-age=60 and it was stored 30 seconds ago... I think it's still fresh? Like it has 30 seconds left before it expires? Is that right? Also what does 'immutable' actually do, I didn't get that part.\n\nTutor: You're right. A response with `max-age=60` that was stored 30 seconds ago still has 30 seconds of freshness left. The cache measures the copy's age by adding up transit time and storage time, and the copy is fresh while that age is below 60.The copy is fresh while its age is below max-age.[1] Once the age reaches 60, the copy is stale and the cache should check with the server before reusing it.Once it is stale, the cache should validate it first.[2]\n\n**What `immutable` does:** It is a promise that the file will never change at that URL, so the browser doesn't need to ask. Normally, when a user reloads a page, the browser may check the server for a newer copy. For a file marked `immutable`, the browser can skip that check during a reload. This is why it pairs well with versioned file names: if the content changes, the name changes too, so the old URL never needs checking.A versioned script whose file name changes with every release can be sent with public, max-age set to a year, and immutable, which tells the browser not to bother revalidating it even when the user reloads the page.[3]\n\nI should also correct my last answer. I gave you examples without checking the roadmap first, so they weren't sourced. The roadmap material above now backs them up.\n\nQuick check: a response has `max-age=60`, but it was stored 70 seconds ago. Is it fresh or stale, and what should the cache do before using it?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Ok so 70 seconds old with max-age=60 means it's stale, right? So the cache has to ask the server first before using it? Also what does 'revalidate' mean, is that the same as checking for a newer copy?\n\nTutor: Yes, you've got it. At 70 seconds old, the copy is past its 60-second lifetime, so it's stale. The cache can't reuse it straight away and has to check with the server first.\n\n**Revalidate** means asking the server whether the stored copy is still current before using it. It's close to what you described, with one detail. The cache sends a conditional request, which carries a validator the cache already holds. Then the server answers one of two ways:\n- **304 Not Modified:** the stored copy is still good. The cache keeps it and gets a new freshness lifetime from the 304 response's headers. A 304 answer makes the copy fresh again, with a new lifetime taken from the headers of the 304 response.[1]\n- **200 OK:** the content changed, so the server sends the new version and the cache replaces the old copy.\n\nSo revalidation is a check, but a cheap one. Often the server only confirms that nothing changed, and no file is downloaded again. Page updates appear quickly because each visit costs only a small conditional request that usually ends in 304.[2]\n\n**A correction:** In my earlier replies I cited sources I hadn't actually looked up, and I said the roadmap backed them up. That was wrong. The points above come from the roadmap's material, which I've now searched.\n\nQuick check: if the server answers a revalidation request with 304, does the cache throw away its copy, or keep it?\n  Sources: [1] Last-Modified and revalidation (https://cachebook.example/validation/last-modified); [2] Last-Modified and revalidation (https://cachebook.example/validation/last-modified)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChaTr3jHmFKCaWokuWZeT",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\":\"Hmm, I think it keeps the copy? Since the server said it's not modified, there's no point throwing it out and downloading it again, right? Also, what's a 'validator' exactly, you mentioned the cache holds one?\",\"done\":false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2645
+      },
+      "cache_creation_input_tokens": 2645,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 83,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

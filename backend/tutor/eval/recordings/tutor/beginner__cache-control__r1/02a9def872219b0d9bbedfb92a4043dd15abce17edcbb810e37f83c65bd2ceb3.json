@@ -74,12 +74,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsEhpn3YhpdchRTU5a2",
+    "id": "msg_011ChaTo4qg55pwdDE5vBSFd",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A response carries Cache-Control: max-age=60, s-maxage=3600. A browser (private cache) receives it 30 seconds after it was generated. Is the browser's copy fresh?\",\"options\":[\"Yes, because it is 30 seconds old and max-age is 60 seconds\",\"No, because the browser uses s-maxage of 3600 seconds and the copy is not yet stale\",\"Yes, because the browser uses s-maxage, which is 3600 seconds\",\"No, because max-age only applies to shared caches\"],\"answer\":\"Yes, because it is 30 seconds old and max-age is 60 seconds\",\"explanation\":\"A private cache such as a browser ignores s-maxage and uses max-age=60. At 30 seconds the response is within its freshness lifetime, so it is fresh.\",\"concept\":\"max-age freshness computation\"},{\"type\":\"mcq\",\"prompt\":\"Which Cache-Control directive should be chosen for a page showing a bank balance, where no copy may ever be written to disk?\",\"options\":[\"no-cache\",\"private\",\"no-store\",\"must-revalidate\"],\"answer\":\"no-store\",\"explanation\":\"no-store tells every cache not to keep any copy of the response. no-cache still allows storage with validation, and private still allows the browser to keep a copy.\",\"concept\":\"choosing no-store for sensitive responses\"},{\"type\":\"short\",\"prompt\":\"Explain in one sentence what the no-cache directive actually means, since it does not forbid storage.\",\"options\":[],\"answer\":\"no-cache allows a cache to store the response but requires it to revalidate with the origin before every reuse.\",\"explanation\":\"The passage stresses that no-cache is often misunderstood: storage is permitted, but every reuse must be checked with the origin first.\",\"concept\":\"no-cache semantics\"}]}",
+        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value best fits?\",\"options\":[\"no-cache\",\"private, max-age=0\",\"no-store\",\"public, max-age=60\"],\"answer\":\"no-store\",\"explanation\":\"no-store is the strongest directive and tells every cache not to keep any copy of the response, which suits sensitive data like a bank balance. no-cache still allows storage with revalidation, and public or max-age values permit storage.\",\"concept\":\"Choosing Cache-Control directives\"},{\"type\":\"mcq\",\"prompt\":\"A response carries Cache-Control: max-age=120. A browser stored it 90 seconds ago. Is the cached copy fresh?\",\"options\":[\"No, because it is older than 60 seconds\",\"Yes, because 90 seconds is less than 120 seconds\",\"No, because max-age only applies to shared caches\",\"Yes, but only if it has no-cache\"],\"answer\":\"Yes, because 90 seconds is less than 120 seconds\",\"explanation\":\"max-age gives the number of seconds the response counts as fresh. Since the copy's age of 90 seconds is below the 120-second lifetime, it is still fresh.\",\"concept\":\"Computing freshness with max-age\"},{\"type\":\"short\",\"prompt\":\"A CDN should keep a page for one hour while browsers should re-check after one minute. Which directive handles the CDN lifetime, and what does a private browser cache use in the same header?\",\"options\":[],\"answer\":\"Set s-maxage=3600 for shared caches like the CDN and max-age=60 for browsers, since shared caches use s-maxage and private caches use max-age when both are present.\",\"explanation\":\"s-maxage applies only to shared caches, so the CDN uses the one-hour value, while a private browser cache ignores it and uses max-age=60.\",\"concept\":\"Shared versus private cache lifetimes\"}]}",
         "type": "text"
       }
     ],
@@ -92,14 +92,14 @@
     "type": "message",
     "usage": {
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_1h_input_tokens": 626,
         "ephemeral_5m_input_tokens": 819
       },
-      "cache_creation_input_tokens": 819,
-      "cache_read_input_tokens": 626,
+      "cache_creation_input_tokens": 1445,
+      "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 595,
+      "output_tokens": 629,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

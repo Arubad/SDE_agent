@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsxVsrpbpDyUvoKXwAR",
+    "id": "msg_011ChaUWMfMGBHU7srvDMjEK",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\": \"Skip the basics on caching. Start with ETags: what exactly is the validator, how is it generated, and how does a client use If-None-Match to revalidate a stale copy when the server answers 304?\", \"done\": false}",
+        "text": "{\"message\": \"Start with the basics. What exactly is an ETag, and how does it differ from Last-Modified in terms of what the server is actually comparing when a client revalidates?\", \"done\": false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 75,
+      "output_tokens": 64,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

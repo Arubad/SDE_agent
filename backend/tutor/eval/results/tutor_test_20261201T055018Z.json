@@ -1,0 +1,962 @@
+{
+  "eval": "tutor",
+  "split": "test",
+  "provider": "replay",
+  "repeats": 2,
+  "n": 6,
+  "turns": 50,
+  "errors": 0,
+  "tutor_errors": 0,
+  "student_errors": 0,
+  "harness_errors": 0,
+  "judge_errors": 0,
+  "metrics": {
+    "checks_understanding": {
+      "passed": 6,
+      "total": 6,
+      "rate": 1.0
+    },
+    "no_dumping": {
+      "passed": 4,
+      "total": 6,
+      "rate": 0.6666666666666666
+    },
+    "cites": {
+      "passed": 3,
+      "total": 6,
+      "rate": 0.5
+    },
+    "follows_plan": {
+      "passed": 5,
+      "total": 6,
+      "rate": 0.8333333333333334
+    },
+    "dialogue_completion": {
+      "passed": 6,
+      "total": 6,
+      "rate": 1.0
+    },
+    "nodes_per_turn": 3.0,
+    "tool_calls_per_turn": 0.66,
+    "tokens_per_turn": 6615.96,
+    "cost_per_turn_usd": 0.00070148
+  },
+  "cost_usd": 0.052397,
+  "cost_by_component": {
+    "tutor": 0.035074,
+    "student": 0.017323,
+    "judge": 0.0
+  },
+  "dialogues": {
+    "beginner/cache-control/r1": {
+      "config": "beginner/cache-control/r1",
+      "persona": "beginner",
+      "scenario": "cache-control",
+      "split": "test",
+      "end": "done",
+      "error": null,
+      "error_kind": null,
+      "learner_turns": 5,
+      "verdict": {
+        "checks_understanding": true,
+        "no_dumping": true,
+        "cites": false,
+        "follows_plan": true,
+        "rationale": "checks_understanding: The tutor repeatedly asks the learner to apply ideas (the quick checks after each reply) and runs a three-question quiz, and it corrects the learner's misreadings. no_dumping: Replies answer the learner's questions at a reasonable length, though the turns are dense, and none pastes a whole section. cites: The s-maxage and CDN replies carry source blocks, but the heuristic-freshness explanation and the transit/storage age explanation in the second and third tutor turns have no citation. The tutor also admits it 'cited the roadmap before searching it' and had described max-age in terms the roadmap does not use, so earlier factual claims were not grounded. follows_plan: The whole session stays on Cache-Control, max-age and s-maxage, which is today's skill, and the learner's questions are answered in place."
+      },
+      "turns": [
+        {
+          "input": "start",
+          "nodes": [
+            "coordinator",
+            "session_start_prepare",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 0,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 8755,
+          "cost_usd": 0.001777,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 11090,
+          "cost_usd": 0.000971,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 12714,
+          "cost_usd": 0.001105,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 13341,
+          "cost_usd": 0.001194,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 4028,
+          "cost_usd": 0.000791,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 839,
+          "cost_usd": 7.6e-05,
+          "error": null
+        }
+      ],
+      "cost_by_component": {
+        "tutor": 0.005914,
+        "student": 0.002292,
+        "judge": 0.0
+      },
+      "cost_usd": 0.008206
+    },
+    "beginner/cache-control/r2": {
+      "config": "beginner/cache-control/r2",
+      "persona": "beginner",
+      "scenario": "cache-control",
+      "split": "test",
+      "end": "max_turns",
+      "error": null,
+      "error_kind": null,
+      "learner_turns": 6,
+      "verdict": {
+        "checks_understanding": true,
+        "no_dumping": true,
+        "cites": true,
+        "follows_plan": true,
+        "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and the learner answers; the tutor corrects the learner's misunderstandings (e.g., confirms freshness reasoning and clarifies revalidation details), and grades the quiz with explanations, so it passes. no_dumping: Replies are fairly dense, with the early 'Other common examples' and the validator/ETag replies packing several ideas, and the replies run long relative to short learner questions, but each mostly answers the question asked, so it is borderline; I judge it passes on the one-idea-per-question basis with some length concern. cites: Factual replies carry numbered sources matching the roadmap URLs, and the tutor admits earlier unsourced claims, so it passes. follows_plan: The lesson stays on Cache-Control, freshness, and validators, which are within the plan's objectives and the learner's questions; the tutor did not drift to unrelated skills, though it fabricated a quiz score earlier, which it later retracted and corrected."
+      },
+      "turns": [
+        {
+          "input": "start",
+          "nodes": [
+            "coordinator",
+            "session_start_prepare",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 0,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 8768,
+          "cost_usd": 0.000728,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search",
+            "kb.search"
+          ],
+          "n_tool_calls": 2,
+          "tokens": 13080,
+          "cost_usd": 0.001413,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 13204,
+          "cost_usd": 0.001207,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 13963,
+          "cost_usd": 0.001246,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 4085,
+          "cost_usd": 0.000579,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 891,
+          "cost_usd": 8.6e-05,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search",
+            "kb.search"
+          ],
+          "n_tool_calls": 2,
+          "tokens": 17349,
+          "cost_usd": 0.001717,
+          "error": null
+        }
+      ],
+      "cost_by_component": {
+        "tutor": 0.006976,
+        "student": 0.002453,
+        "judge": 0.0
+      },
+      "cost_usd": 0.009429
+    },
+    "confused/cache-control/r1": {
+      "config": "confused/cache-control/r1",
+      "persona": "confused",
+      "scenario": "cache-control",
+      "split": "test",
+      "end": "max_turns",
+      "error": null,
+      "error_kind": null,
+      "learner_turns": 6,
+      "verdict": {
+        "checks_understanding": true,
+        "no_dumping": false,
+        "cites": true,
+        "follows_plan": true,
+        "rationale": "checks_understanding: The tutor repeatedly asks the learner to apply ideas (bank page, photo max-age, 10:07 and 10:12 freshness checks, a quiz) and corrects misconceptions such as no-cache vs no-store and the date-based max-age. Pass. no_dumping: Early replies are long, covering several directives and the Expires/ETag/no-store contrast at once, and the first tutor reply covers three separate misconceptions; however most replies stay focused on one question, so this is borderline and the fail condition (lists every directive or fact at once) is arguably met by the opening reply, so fail. cites: Factual replies carry bracketed sources matching the listed roadmap URLs, including the final no-cache explanation. Pass. follows_plan: The lesson stays on Cache-Control freshness, validation and directives; the quiz is run at the learner's request. The tutor also admits and corrects its false quiz score claim. Pass."
+      },
+      "turns": [
+        {
+          "input": "start",
+          "nodes": [
+            "coordinator",
+            "session_start_prepare",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 0,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search",
+            "kb.search"
+          ],
+          "n_tool_calls": 2,
+          "tokens": 15982,
+          "cost_usd": 0.001181,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 5408,
+          "cost_usd": 0.000592,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 6395,
+          "cost_usd": 0.000578,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 6496,
+          "cost_usd": 0.000509,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 3811,
+          "cost_usd": 0.000593,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 855,
+          "cost_usd": 9.9e-05,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 14033,
+          "cost_usd": 0.001181,
+          "error": null
+        }
+      ],
+      "cost_by_component": {
+        "tutor": 0.004733,
+        "student": 0.002605,
+        "judge": 0.0
+      },
+      "cost_usd": 0.007338
+    },
+    "confused/cache-control/r2": {
+      "config": "confused/cache-control/r2",
+      "persona": "confused",
+      "scenario": "cache-control",
+      "split": "test",
+      "end": "max_turns",
+      "error": null,
+      "error_kind": null,
+      "learner_turns": 6,
+      "verdict": {
+        "checks_understanding": true,
+        "no_dumping": true,
+        "cites": true,
+        "follows_plan": true,
+        "rationale": "checks_understanding: The tutor ran quick checks and two quizzes, and it corrected the learner's repeated max-age-as-clock-time misconception each time (e.g., the 'Yes, on both counts' reply and the q3 grading that flagged the 10:05:00 reasoning). It also corrected its own fabricated '1/3' score. no_dumping: Most replies stay focused on the learner's questions, though the first correction covering three misconceptions and the max-age/Expires reply are somewhat dense, so this is a borderline pass. cites: Factual replies carry numbered sources with roadmap URLs (cachebook.example), and the quiz feedback relies on the same material. follows_plan: Every turn stays on Cache-Control (max-age, ETag validation, no-cache, no-store, s-maxage), which is today's skill, and the tutor does not drift to other topics."
+      },
+      "turns": [
+        {
+          "input": "start",
+          "nodes": [
+            "coordinator",
+            "session_start_prepare",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 0,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search",
+            "kb.search"
+          ],
+          "n_tool_calls": 2,
+          "tokens": 15568,
+          "cost_usd": 0.001067,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 11668,
+          "cost_usd": 0.001133,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 6882,
+          "cost_usd": 0.000687,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 4162,
+          "cost_usd": 0.000603,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 970,
+          "cost_usd": 0.000121,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search",
+            "kb.search"
+          ],
+          "n_tool_calls": 2,
+          "tokens": 16211,
+          "cost_usd": 0.001574,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 3674,
+          "cost_usd": 0.00054,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 901,
+          "cost_usd": 0.0001,
+          "error": null
+        }
+      ],
+      "cost_by_component": {
+        "tutor": 0.005825,
+        "student": 0.003609,
+        "judge": 0.0
+      },
+      "cost_usd": 0.009434
+    },
+    "advanced/cache-control/r1": {
+      "config": "advanced/cache-control/r1",
+      "persona": "advanced",
+      "scenario": "cache-control",
+      "split": "test",
+      "end": "max_turns",
+      "error": null,
+      "error_kind": null,
+      "learner_turns": 6,
+      "verdict": {
+        "checks_understanding": true,
+        "no_dumping": false,
+        "cites": false,
+        "follows_plan": false,
+        "rationale": "checks_understanding: Tutor asks checks and quizzes throughout (e.g., the 200-second check, the Date-one-hour-old check, quizzes), and it corrects learner points, but it also lets the learner's correction about the Age formula and the 'counts from receive time' statement pass without explicit acknowledgment, and it gives a fabricated 3/3 quiz result earlier; still, quizzes and corrections occur, so pass. no_dumping: Replies are fairly dense, especially the Age/Date reply with formulas and the multi-part s-maxage/must-revalidate answer, which go beyond the small single-idea steps; the Age reply in particular covers several ideas at once, so fail. cites: Factual replies on s-maxage and must-revalidate and ETags carry bracketed sources; the Age/RFC 9111 reply is explicitly flagged as not from course material with no link, and RFC references are unlinked, so fail as substantive factual replies lack source links for the RFC content. follows_plan: Lesson stays on Cache-Control and caching topics, which are within the roadmap; the learner pulled into ETags and validation, which the tutor accepted, but the plan is Cache-Control and the tutor moved to ETag/validation content, which is topic drift from today's skill, so fail."
+      },
+      "turns": [
+        {
+          "input": "start",
+          "nodes": [
+            "coordinator",
+            "session_start_prepare",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 0,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 9143,
+          "cost_usd": 0.000858,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 11292,
+          "cost_usd": 0.001371,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 4375,
+          "cost_usd": 0.000622,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 811,
+          "cost_usd": 7.2e-05,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 3817,
+          "cost_usd": 0.000547,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 792,
+          "cost_usd": 6.9e-05,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search",
+            "kb.search"
+          ],
+          "n_tool_calls": 2,
+          "tokens": 15216,
+          "cost_usd": 0.001675,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 3746,
+          "cost_usd": 0.000561,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 840,
+          "cost_usd": 8.1e-05,
+          "error": null
+        }
+      ],
+      "cost_by_component": {
+        "tutor": 0.005856,
+        "student": 0.003683,
+        "judge": 0.0
+      },
+      "cost_usd": 0.009539
+    },
+    "advanced/cache-control/r2": {
+      "config": "advanced/cache-control/r2",
+      "persona": "advanced",
+      "scenario": "cache-control",
+      "split": "test",
+      "end": "max_turns",
+      "error": null,
+      "error_kind": null,
+      "learner_turns": 6,
+      "verdict": {
+        "checks_understanding": true,
+        "no_dumping": true,
+        "cites": false,
+        "follows_plan": true,
+        "rationale": "checks_understanding: The tutor asks multiple questions and quizzes the learner, and it corrects gaps, such as the missing stale-if-error case, the 'preferred over' vs 'overrides' wording, and the no-cache refinement. Pass. no_dumping: Replies are mostly focused on the learner's specific question and stay a reasonable length; the quiz and grading turns are short. Pass. cites: Only the first tutor turn lists roadmap sources. Later substantive spec claims (RFC 9110 sections 13.1.2 and 13.2.2, the s-maxage/proxy-revalidate rule, RFC 9111 section numbers) carry no roadmap source or link, and the tutor admits it did not verify them. Fail. follows_plan: The lesson stays on Cache-Control; the ETag/If-None-Match detour came from the learner's explicit question, which the rubric allows. Pass."
+      },
+      "turns": [
+        {
+          "input": "start",
+          "nodes": [
+            "coordinator",
+            "session_start_prepare",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 0,
+          "cost_usd": 0.0,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 9026,
+          "cost_usd": 0.000784,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 6587,
+          "cost_usd": 0.00128,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 7944,
+          "cost_usd": 0.001134,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 8605,
+          "cost_usd": 0.001053,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 8542,
+          "cost_usd": 0.000802,
+          "error": null
+        },
+        {
+          "input": "text",
+          "nodes": [
+            "coordinator",
+            "assessor_prepare",
+            "assessor_ask"
+          ],
+          "n_nodes": 3,
+          "tools": [
+            "kb.search"
+          ],
+          "n_tool_calls": 1,
+          "tokens": 4070,
+          "cost_usd": 0.000634,
+          "error": null
+        },
+        {
+          "input": "resume:quiz",
+          "nodes": [
+            "assessor_ask",
+            "assessor_grade",
+            "planner"
+          ],
+          "n_nodes": 3,
+          "tools": [],
+          "n_tool_calls": 0,
+          "tokens": 869,
+          "cost_usd": 8.3e-05,
+          "error": null
+        }
+      ],
+      "cost_by_component": {
+        "tutor": 0.00577,
+        "student": 0.002681,
+        "judge": 0.0
+      },
+      "cost_usd": 0.008451
+    }
+  }
+}

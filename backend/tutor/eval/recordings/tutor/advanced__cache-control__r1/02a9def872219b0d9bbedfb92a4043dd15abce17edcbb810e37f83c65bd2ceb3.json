@@ -74,12 +74,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsWgFDqvrhBfGoQ74o8",
+    "id": "msg_011ChaU4RjCb8KhdnWnNYvgZ",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A response carries 'Cache-Control: max-age=60, s-maxage=3600'. A shared CDN cache and a user's browser both receive it. Which lifetime applies to each?\",\"options\":[\"The CDN uses 60 seconds and the browser uses 3600 seconds\",\"The CDN uses 3600 seconds and the browser uses 60 seconds\",\"Both use 3600 seconds because s-maxage overrides max-age everywhere\",\"Both use 60 seconds because max-age always takes priority\"],\"answer\":\"The CDN uses 3600 seconds and the browser uses 60 seconds\",\"explanation\":\"s-maxage is honoured only by shared caches, so the CDN uses 3600 seconds. A private cache such as a browser ignores s-maxage and uses max-age, which is 60 seconds.\",\"concept\":\"s-maxage versus max-age\"},{\"type\":\"mcq\",\"prompt\":\"Which directive should be used for a page showing a bank balance so that no cache anywhere keeps a copy?\",\"options\":[\"no-cache\",\"private\",\"no-store\",\"must-revalidate\"],\"answer\":\"no-store\",\"explanation\":\"no-store tells every cache not to keep any copy of the response. no-cache still allows storage with validation on each reuse, private still allows the browser to store it, and must-revalidate only governs stale responses.\",\"concept\":\"Choosing no-store for sensitive responses\"},{\"type\":\"short\",\"prompt\":\"A response has 'Cache-Control: max-age=120' and was stored 90 seconds ago. Is the cached copy still fresh, and why?\",\"options\":[],\"answer\":\"Yes, it is still fresh because 90 seconds is less than the 120 second max-age, so 30 seconds of freshness remain.\",\"explanation\":\"A response is fresh while its age is less than max-age. Age is 90 seconds and max-age is 120, so the copy is fresh for another 30 seconds.\",\"concept\":\"Computing freshness with max-age\"}]}",
+        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value best fits?\",\"options\":[\"no-cache\",\"private\",\"no-store\",\"must-revalidate\"],\"answer\":\"no-store\",\"explanation\":\"no-store tells every cache not to keep any copy of the response at all, which is the strongest guarantee and matches the requirement of never writing it to disk. no-cache still allows storage, private still allows the browser to store it, and must-revalidate only governs behaviour after staleness.\",\"concept\":\"Choosing Cache-Control directives\"},{\"type\":\"mcq\",\"prompt\":\"A response carries Cache-Control: max-age=60, s-maxage=3600. A private browser cache stored it 90 seconds ago. Is the copy fresh for the browser?\",\"options\":[\"Yes, because s-maxage gives 3600 seconds\",\"No, because the browser uses max-age=60 and 90 seconds has passed\",\"Yes, because the browser ignores max-age when s-maxage is present\",\"No, because no-cache is implied\"],\"answer\":\"No, because the browser uses max-age=60 and 90 seconds has passed\",\"explanation\":\"s-maxage applies only to shared caches. A private browser cache uses max-age, which is 60 seconds, so a copy 90 seconds old is stale for the browser.\",\"concept\":\"Computing freshness with max-age and s-maxage\"},{\"type\":\"short\",\"prompt\":\"Explain in one sentence what the no-cache directive actually means, since it is often mistaken for no-store.\",\"options\":[],\"answer\":\"no-cache allows a cache to store the response but requires it to revalidate with the origin before every reuse, whereas no-store forbids storing any copy at all.\",\"explanation\":\"The passage stresses that no-cache does not forbid storage; it forces validation with the origin before each reuse.\",\"concept\":\"Meaning of no-cache\"}]}",
         "type": "text"
       }
     ],
@@ -99,7 +99,7 @@
       "cache_read_input_tokens": 1445,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 655,
+      "output_tokens": 631,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

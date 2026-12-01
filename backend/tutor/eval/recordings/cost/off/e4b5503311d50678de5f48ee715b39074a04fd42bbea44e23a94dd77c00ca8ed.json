@@ -245,22 +245,22 @@
     }
   },
   "response": {
-    "id": "msg_011ChZz1ZNFDNHtJGYEHeUx8",
+    "id": "msg_011ChaUpJvf2KrZgL1eFL2op",
     "container": null,
     "content": [
       {
-        "signature": "CAQS+AQKEAgUGAI4AUIIdGhpbmtpbmcSDPSNQJE4pBoteDBt2BoMeC79CZenImxJnICFIjDH5d0JTI0t05RMjNfYUDsE0+e6Zb6Q+lUuGuoi2XsKmgJBaEju8AtVmMORAOs88u0qlQR/pGIgtyHkIJN4BO72vjY1609M5IoVeaUxVJ8Y5/57Qs9ebiuXtvUGuErQDDi64+8lOpsa/p613nf/R6qPHjTVam3LhWNVMkVuv+DH9gbxWO5O3pTorjNFV5gM9HCZJ+VT8FuxrhqTD1bz7y3IlZ4rg9putSA7j/0Jbnambdhc0xX7X+g32Cul5U+IqQZFSxblDN0ZVHCUF0I+9ElMlH4oSDFeE2iZLndWySPAfpNV8MFxEo3fqf6JV7gsrnM/nri33UjrjQr+Rcw9h03faIBzi1umAJatIR8TwU2fLD5wjeXGG83nc4H/asppaWJS1uk0NNROyaQrmQAUSL4GHkI+pLbDXzwltok5vF6n6NoPYatJn2XTakwha/txDOmJr7YE6I9r4Aj5DVu0tQpDnZ8Vwv5fZUVFbuu7kCIS/l/XrpjExZKGlKkiA+gv7dhioLpf6FdGblqzVatHo4uwPB2eurSV6N+JEUc3oZ2RFeLKVKfySvySxsrN7tyjwuYFQ+k3vIex8GYfVZRrB2BciDJulcTUnH4rUyhBSb1kdgLs8aMxcCF51sJDaSc4SAQYgaEjb4PTKIMD35yVzx8GywIXxd2uCCgDCWujAeQAAdDg0d6r9IraixDFvs6rvwL9KEcMbcrKUFoEvCo5eo64rvc5pmsrcX7RupoapYcLQUI7s3wMKz6dbBtOjGBDEB2seiY0eINsZRgB",
+        "signature": "CAQSmwYKEAgUGAI4AUIIdGhpbmtpbmcSDLOEyhQX8h3Kd8whvhoMvARn2Tw89VmeYAaUIjB/sAuH6pc9bVwI5BAdeH9Qs/JPVts8ftsir3zw5E72BL3vCa2f0VkeW4T1bS51LNkquAXT1RvlqKrMG96CbCXq47VnzM9E829D4y3rrNQGRoI/KsSxWXXcIVOJVIaOT8hPGzKkCv9+R25svMcm7fM9la6CkQU7LeGy+5uZLrGBh6KgaisdMpEPSGqgAbAqwbIqf5imx/YlsB/SS3rRQrW8t7cp7fsdOiIwFkoOW/sEfiTkx9t23Rpl4WNRmhgLI/b5ybJc0K9JDgmmAjVOn02FG2elPMugqFhUSIbuP0rssFX82HKF6m0JBaGK7gE6f36SUFSl+EdLKos2/XYLVHL63nX5+y8CJypWCZkA+5e8eOVJZs/aJDEulcNGp/ruDtLBcEM8SMMGfLp0a6F4n+93vR0OXj+Qstc1yjxDs6ineMo+blPl4BBqggySR1yo/XRBdAov0c3bgoHASw30IHkSGAdRNpE3IEF135tSExH1IxyqGnH/NUXQSfN/8xH8bdVZ3raxQlQYs0kzazCPh/BtWI4dEFJUEDYrDSqrGB4V+rMy/V4GtiheU9cKQO6+iq8M7ciBCGVVk65s/qdZ/Wc/qcZkHHJjkiTwo8+b+rpwzKoKeumYG4XORDnQwBgWbYIOlmR/67r0M4QFBQNFEfW6PtH0/CUE30FkNpGeCtlWIa3HBR2YmArZdRztoDDdmLVtpxZxosRSBSc+yU85icx6B3VM1tZAQdAvl+X/0SdIM9Z4sjeyYDWOEVUchzxhCnl8WSYK64AovK5hxgr7HKqL7qz8FUI0pGgUJw31RfxoXDu7ZPu+6/2DuLEfJ2zinuXeF0GEV4FKP6mV2WLe4IoFJHhIjV6wljcJfENkGCR22uqn2zd08m78jVWJtfxQBqAgd1o/eSGGmXKyI8JjNK09aQl7Cf6H+GgZKD8uKS272ZCi6qieZAIK1cW+J3kCevVOH1kOjjMm4TqHB5aoSr8dbkCCCqfo5zWQEIAYAQ==",
         "thinking": "",
         "type": "thinking"
       },
       {
-        "id": "toolu_01RyJAyF3nUSBHY1QpUcVNQY",
+        "id": "toolu_01BeQZ1zD7DN4z8dDJGvf4J2",
         "caller": {
           "type": "direct"
         },
         "input": {
           "roadmap": "eval-http-caching",
-          "query": "max-age what does it control freshness lifetime"
+          "query": "max-age Cache-Control freshness lifetime"
         },
         "name": "kb__search",
         "type": "tool_use",
@@ -283,9 +283,9 @@
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 2600,
-      "output_tokens": 114,
+      "output_tokens": 171,
       "output_tokens_details": {
-        "thinking_tokens": 22
+        "thinking_tokens": 77
       },
       "server_tool_use": null,
       "service_tier": "standard",

@@ -74,12 +74,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsadAZ1RZuSwYFCW1ih",
+    "id": "msg_011ChaUB2E3GnvRQWTyBiAF3",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control directive is the strongest fit?\",\"options\":[\"no-cache\",\"private\",\"no-store\",\"must-revalidate\"],\"answer\":\"no-store\",\"explanation\":\"no-store tells every cache not to keep any copy of the response. no-cache still allows storage, private only restricts shared caches, and must-revalidate only applies after staleness.\",\"concept\":\"Choosing Cache-Control directives\"},{\"type\":\"mcq\",\"prompt\":\"A response is sent with Cache-Control: max-age=60 and was stored 90 seconds ago. Is the cached copy fresh?\",\"options\":[\"Yes, because max-age is only a hint\",\"No, because 90 seconds exceeds the 60 second freshness lifetime\",\"Yes, because no-cache is absent\",\"It depends on whether s-maxage is present\"],\"answer\":\"No, because 90 seconds exceeds the 60 second freshness lifetime\",\"explanation\":\"max-age gives the number of seconds the response counts as fresh. Since the copy is 90 seconds old, it is stale and must be revalidated before reuse.\",\"concept\":\"Computing freshness with max-age\"},{\"type\":\"short\",\"prompt\":\"An origin sets s-maxage=3600 and max-age=60 on a page. How long does a shared CDN cache treat the copy as fresh, and why?\",\"options\":[],\"answer\":\"A shared cache treats the copy as fresh for 3600 seconds because s-maxage overrides max-age for shared caches, while private browser caches use the 60 second max-age.\",\"explanation\":\"The passage states that when both are present, a shared cache uses s-maxage and a private cache uses max-age, so the CDN keeps the page for an hour.\",\"concept\":\"s-maxage versus max-age\"}]}",
+        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A response carries 'Cache-Control: max-age=60, s-maxage=3600'. Which statement is correct?\",\"options\":[\"A shared cache (such as a CDN) may treat the response as fresh for 3600 seconds, while a browser uses 60 seconds.\",\"Both shared caches and browsers treat the response as fresh for 60 seconds, and s-maxage is ignored.\",\"Browsers treat it as fresh for 3600 seconds, and shared caches use 60 seconds.\",\"The response is never fresh because the two values conflict.\"],\"answer\":\"A shared cache (such as a CDN) may treat the response as fresh for 3600 seconds, while a browser uses 60 seconds.\",\"explanation\":\"s-maxage applies only to shared caches and overrides max-age for them, while private caches such as browsers use max-age, so the CDN uses 3600 and the browser uses 60.\",\"concept\":\"s-maxage versus max-age\"},{\"type\":\"mcq\",\"prompt\":\"A response was stored 100 seconds ago with 'Cache-Control: max-age=120'. Is the cached copy fresh, and how many seconds of freshness remain?\",\"options\":[\"Fresh, with 20 seconds remaining.\",\"Stale, because 100 is less than 120.\",\"Fresh, with 220 seconds remaining.\",\"Stale, with 20 seconds past its freshness limit.\"],\"answer\":\"Fresh, with 20 seconds remaining.\",\"explanation\":\"Freshness holds while the current age is less than max-age. The age is 100 seconds and the limit is 120, so the copy is fresh with 120 - 100 = 20 seconds remaining.\",\"concept\":\"Computing freshness with max-age\"},{\"type\":\"short\",\"prompt\":\"Explain the difference between no-store and no-cache, and state which one fits a page showing a bank balance.\",\"options\":[],\"answer\":\"no-store forbids any cache from keeping a copy at all, so it suits a bank balance page, whereas no-cache allows storage but requires revalidation with the origin before every reuse.\",\"explanation\":\"The passages state that no-store is the strongest directive, meaning no copy may be kept anywhere. no-cache does not forbid storage; it requires a check with the origin before each reuse.\",\"concept\":\"no-store versus no-cache\"}]}",
         "type": "text"
       }
     ],
@@ -99,7 +99,7 @@
       "cache_read_input_tokens": 1445,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 606,
+      "output_tokens": 765,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

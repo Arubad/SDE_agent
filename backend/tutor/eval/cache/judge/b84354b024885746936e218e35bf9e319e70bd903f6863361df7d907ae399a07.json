@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor asked check questions in several turns and corrected the learner's misreading of If-None-Match priority and the date-check case, so it passes. no_dumping: Replies are long and dense in places (e.g., the weak-tag and 304 header replies), but each answers the learner's specific question, so it passes narrowly. cites: Earlier turns attached roadmap citations without searching, and the tutor later admitted this; the final turns mix RFC attributions with roadmap links, and the admitted false sourcing in earlier substantive replies means this fails. follows_plan: The session stayed on HTTP validation and 304 handling, answering the learner's questions without drifting, so it passes."
+}

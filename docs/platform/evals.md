@@ -84,7 +84,7 @@ The Phase 3 suites (ingestion, ingestion agent, SDE retrieval) are described in
   transcript and the rubric version, so a replay never calls the judge. Bump `RUBRIC_VERSION` for any change to
   the judge prompt, schema, rendering or effort; `--rejudge` then replays the dialogues and calls only the judge.
 - **Record:** `python -m backend.tutor.eval.tutor_eval --record --split all` (cap $0.60 for tutor, student and
-  judge together; the recording cost $0.118). One config per dialogue.
+  judge together; the recording cost $0.122 on 2026-12-01). One config per dialogue.
 - **Results:** `results/tutor_<split>_latest.md` and the transcripts in `results/tutor_transcripts/`.
 
 ## Fault injection
@@ -114,7 +114,8 @@ The Phase 3 suites (ingestion, ingestion agent, SDE retrieval) are described in
 - **Caveat:** the answer cache hits exact repeats only (after normalisation), with every embedder, so the three
   hits are the three repeats by construction. The number shows the cache works end to end, not
   how often real learners would hit it.
-- **Record:** `python -m backend.tutor.eval.cost_eval --record --split all` (cap $0.30; the recording cost $0.023).
+- **Record:** `python -m backend.tutor.eval.cost_eval --record --split all` (cap $0.30; the recording cost $0.024 on
+  2026-12-01).
   Each mode has its own recordings directory, because the request key ignores `cache_control`.
 - **Results:** `results/cost_<split>_latest.md`, with the on-versus-off delta and notes on where the run differed
   from the script (a card the script expected that never came, an approval auto-declined).
@@ -246,6 +247,11 @@ Until the owner grades the transcripts, the report says "no grades yet".
 - **Tutor eval: one judge sample.** Each verdict is a single judge call. On identical transcripts the judge moved
   `cites` from 67% to 17% and `no_dumping` from 67% to 100% between rubric versions, so read a criterion's rate as
   "roughly", and wait for the calibration kappas before trusting small differences.
+- **Tutor and cost re-recorded on 2026-12-01.** The teacher now drops `[n]` markers the model typed itself
+  ([tutor.md](tutor.md#sources)). Recorded replies had them in 7 of 12 tutor dialogues and one cost session, so
+  those recordings no longer replayed and both suites were recorded again. New dialogues mean new judge samples:
+  `cites` went 25% → 33%, `no_dumping` 67% → 50% and `follows_plan` 100% → 92%. That is within the judge's noise
+  above; the change is not credited to the fix.
 - **Calibration covers 12 transcripts,** not the spec's ~20, and has no grades until the owner grades them.
 - **Answer-cache hits are exact repeats,** with every embedder (see Cost, and "Answer cache" in
   [tutor.md](tutor.md#answer-cache) for why a semantic match is deferred).

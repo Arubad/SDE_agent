@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor asks multiple questions and quizzes the learner, and it corrects gaps, such as the missing stale-if-error case, the 'preferred over' vs 'overrides' wording, and the no-cache refinement. Pass. no_dumping: Replies are mostly focused on the learner's specific question and stay a reasonable length; the quiz and grading turns are short. Pass. cites: Only the first tutor turn lists roadmap sources. Later substantive spec claims (RFC 9110 sections 13.1.2 and 13.2.2, the s-maxage/proxy-revalidate rule, RFC 9111 section numbers) carry no roadmap source or link, and the tutor admits it did not verify them. Fail. follows_plan: The lesson stays on Cache-Control; the ETag/If-None-Match detour came from the learner's explicit question, which the rubric allows. Pass."
+}

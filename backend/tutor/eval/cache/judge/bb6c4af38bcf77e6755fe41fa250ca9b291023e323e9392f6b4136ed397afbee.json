@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks the learner to apply ideas (the quick checks after each reply) and runs a three-question quiz, and it corrects the learner's misreadings. no_dumping: Replies answer the learner's questions at a reasonable length, though the turns are dense, and none pastes a whole section. cites: The s-maxage and CDN replies carry source blocks, but the heuristic-freshness explanation and the transit/storage age explanation in the second and third tutor turns have no citation. The tutor also admits it 'cited the roadmap before searching it' and had described max-age in terms the roadmap does not use, so earlier factual claims were not grounded. follows_plan: The whole session stays on Cache-Control, max-age and s-maxage, which is today's skill, and the learner's questions are answered in place."
+}

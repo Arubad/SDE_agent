@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsUzeTEVQiTYQ5cPDqY",
+    "id": "msg_011ChaU2ayGX2F3ZkHwp3tbC",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\":\"Skip the basics, I know max-age is relative to the Date/Age headers. Start with the shared-cache case: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that?\",\"done\":false}",
+        "text": "{\"message\":\"Skip the basics, I know max-age is relative to the response Date/Age. Start with the shared cache angle: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that?\",\"done\":false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 87,
+      "output_tokens": 86,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

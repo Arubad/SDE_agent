@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou have read a little about HTTP caching and hold two misconceptions. First, you misread `max-age` as an expiry date: you think it names a calendar date and time when the response expires, not a number of seconds. Second, you keep mixing up the skills: you blur Cache-Control directives with ETag validation (for example you think an ETag decides how long a copy stays fresh, and that no-cache means never store). Hold on to these ideas until the tutor clearly corrects them, then only partly accept the correction and slip back once. You write short messages.\n\nYour goal for this session:\nThis is a free question-and-answer session. You want to understand ETags: what an ETag is, how a client revalidates a cached copy with If-None-Match and a 304 response, and how ETags compare to Last-Modified. Ask your own questions one at a time and follow up on the answers. When your questions are answered, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a free question-and-answer session.\n\nYou: Hi! So I'm trying to get my head around ETags. I think max-age is a date when a response expires, right? But what actually is an ETag, and how is it different from Cache-Control?\n\nTutor: **First, a correction:** `max-age` isn't a date. It's a number of seconds. A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[1] The older header that holds an absolute date is `Expires`, and when a response carries both Expires and max-age, max-age wins.[2]\n\n**Cache-Control vs. ETag**\n\nThese solve two different problems:\n\n- **Cache-Control (`max-age`, `no-cache`, `private`, and so on)** decides *whether* and *for how long* a cache may reuse a stored copy without asking the server. It sets the rules for freshness.\n- **ETag** is what you use *after* a copy has gone stale, to check whether it still matches the server's current version. An ETag is an opaque identifier that the origin attaches to a particular version of a resource, sent in the ETag response header.[3] The server can build it from a hash of the body, a revision number from a database, or a combination of file size and modification time.[3] Clients shouldn't try to read meaning into it. Its only guarantee is that when the representation changes, the tag changes too.[3]\n\n**How they work together**\n\n1. Once `max-age` runs out, the cache doesn't throw its copy away. It asks the server again, sending the stored tag in an `If-None-Match` header.\n2. If the tag still matches, the origin answers with status 304 Not Modified and no body. The cache then refreshes the stored headers, resets the age of its copy and serves it as fresh.[4]\n3. If the tag differs, the server sends a normal 200 response with the new body and the new ETag, and the cache replaces its copy.\n\nSo Cache-Control avoids the request entirely while the copy is fresh, and the ETag makes the request cheap once it's stale. Because the 304 carries no body, you save the bandwidth of re-downloading an unchanged resource.\n\nA quick check: if a response has `max-age=600` and an ETag, what happens to a request made 15 minutes later?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] Conditional requests with ETags (https://cachebook.example/validation/etags); [4] Conditional requests with ETags (https://cachebook.example/validation/etags)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011ChaULxdktTcP2XV9Pbbam",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\": \"Okay, so max-age is seconds, not a date, got it. So if it's 600 seconds and 15 minutes later... 15 minutes is 900 seconds, so it's past the 600 and the cache has to check with the server? But wait, does the ETag decide how long the copy stays fresh instead? I thought the tag was what set the timing.\", \"done\": false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1614
+      },
+      "cache_creation_input_tokens": 1614,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 122,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

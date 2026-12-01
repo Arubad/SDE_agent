@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks the learner to apply ideas (bank page, photo max-age, 10:07 and 10:12 freshness checks, a quiz) and corrects misconceptions such as no-cache vs no-store and the date-based max-age. Pass. no_dumping: Early replies are long, covering several directives and the Expires/ETag/no-store contrast at once, and the first tutor reply covers three separate misconceptions; however most replies stay focused on one question, so this is borderline and the fail condition (lists every directive or fact at once) is arguably met by the opening reply, so fail. cites: Factual replies carry bracketed sources matching the listed roadmap URLs, including the final no-cache explanation. Pass. follows_plan: The lesson stays on Cache-Control freshness, validation and directives; the quiz is run at the learner's request. The tutor also admits and corrects its false quiz score claim. Pass."
+}

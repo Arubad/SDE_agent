@@ -74,12 +74,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsJt639mTfVvRhe8qKs",
+    "id": "msg_011ChaTruaS5iwvVFmBj53Q9",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A response carries Cache-Control: max-age=60, s-maxage=3600. A shared CDN cache and a user's private browser cache both hold a copy. Which lifetime applies to each?\",\"options\":[\"The CDN uses 60 seconds and the browser uses 3600 seconds\",\"The CDN uses 3600 seconds and the browser uses 60 seconds\",\"Both use 60 seconds because max-age always wins\",\"Both use 3600 seconds because s-maxage always wins\"],\"answer\":\"The CDN uses 3600 seconds and the browser uses 60 seconds\",\"explanation\":\"s-maxage is honoured only by shared caches, so the CDN uses 3600 seconds. A private browser cache ignores s-maxage and uses max-age, which is 60 seconds.\",\"concept\":\"s-maxage versus max-age\"},{\"type\":\"mcq\",\"prompt\":\"A response is served with Cache-Control: max-age=300. It was stored 200 seconds ago and has not been revalidated. Is the cached copy fresh?\",\"options\":[\"Yes, because 200 is less than 300\",\"No, because it must be revalidated every time\",\"No, because max-age only applies to shared caches\",\"Cannot be determined without the Expires header\"],\"answer\":\"Yes, because 200 is less than 300\",\"explanation\":\"The response counts as fresh for max-age seconds after it is stored. Since 200 seconds have passed and the limit is 300, it is still fresh and can be reused without contacting the origin.\",\"concept\":\"Freshness computed with max-age\"},{\"type\":\"short\",\"prompt\":\"Explain why no-cache does not prevent a response from being stored, and what it actually requires.\",\"options\":[],\"answer\":\"no-cache allows a cache to store the response but requires it to revalidate with the origin before every reuse.\",\"explanation\":\"The passage stresses that no-cache does not forbid storage; it forces a validation check with the origin before each reuse. To forbid storage entirely, no-store is needed.\",\"concept\":\"no-cache semantics\"}]}",
+        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value fits best?\",\"options\":[\"no-store\",\"no-cache\",\"public, max-age=60\",\"must-revalidate\"],\"answer\":\"no-store\",\"explanation\":\"no-store tells every cache not to keep any copy of the response. no-cache still allows storage (with validation before reuse), so it does not prevent writing to disk.\",\"concept\":\"Choosing Cache-Control directives\"},{\"type\":\"mcq\",\"prompt\":\"A response is sent with Cache-Control: max-age=120 and was stored by a browser 90 seconds ago. Is the cached copy still fresh?\",\"options\":[\"Yes, because 90 seconds is less than 120 seconds\",\"No, because it has been stored for more than 60 seconds\",\"No, because max-age only applies to shared caches\",\"Yes, but only if it is also marked public\"],\"answer\":\"Yes, because 90 seconds is less than 120 seconds\",\"explanation\":\"max-age gives the number of seconds the response counts as fresh. The copy's age (90 s) is below max-age (120 s), so it remains fresh.\",\"concept\":\"Computing freshness with max-age\"},{\"type\":\"short\",\"prompt\":\"An origin sends Cache-Control: s-maxage=3600, max-age=60. How long does a shared CDN treat the response as fresh, and how long does a browser treat it as fresh?\",\"options\":[],\"answer\":\"A shared cache treats it as fresh for 3600 seconds (one hour) because s-maxage overrides max-age, while a private browser cache treats it as fresh for 60 seconds.\",\"explanation\":\"s-maxage applies only to shared caches and takes precedence over max-age for them; private caches ignore s-maxage and use max-age.\",\"concept\":\"s-maxage versus max-age\"}]}",
         "type": "text"
       }
     ],
@@ -99,7 +99,7 @@
       "cache_read_input_tokens": 1445,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 673,
+      "output_tokens": 612,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

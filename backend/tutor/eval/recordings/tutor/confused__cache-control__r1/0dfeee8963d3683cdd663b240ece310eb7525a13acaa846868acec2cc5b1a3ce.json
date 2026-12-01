@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsLWjx4qCEHeekMBeCz",
+    "id": "msg_011ChaTtH4HbQWfsMjBVC6pQ",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\": \"Hi! So I looked at Cache-Control a bit. I think max-age is like a date and time when the response expires, something like max-age=2024-06-01? Is that right, or am I mixing things up with ETag, since I figured the ETag is what decides how long a copy stays fresh?\", \"done\": false}",
+        "text": "{\"message\":\"Hi! So I'm starting on Cache-Control. I think max-age is a date and time when the response expires, like max-age=2025-06-01? Is that right? Also I figured an ETag decides how long a copy stays fresh, and no-cache means the browser never stores it. Is that how it works?\",\"done\":false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 103,
+      "output_tokens": 106,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

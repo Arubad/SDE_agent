@@ -16,11 +16,11 @@
     },
     {
       "role": "learner",
-      "text": "Hi! So I looked at Cache-Control a bit. I think max-age is like a date and time when the response expires, something like max-age=2024-06-01? Is that right, or am I mixing things up with ETag, since I figured the ETag is what decides how long a copy stays fresh?"
+      "text": "Hi! So I'm starting on Cache-Control. I think max-age is a date and time when the response expires, like max-age=2025-06-01? Is that right? Also I figured an ETag decides how long a copy stays fresh, and no-cache means the browser never stores it. Is that how it works?"
     },
     {
       "role": "tutor",
-      "text": "Not quite. You're mixing up two things, and the ETag point is the bigger one to fix.\n\n**1. `max-age` is a number of seconds, not a date.** The date-based header is `Expires`. A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[1] So `max-age=2024-06-01` isn't a valid value. A cache works out a copy's age by adding up the time it spent in transit and in storage (plus any `Age` header from an upstream cache), and the copy is fresh while that age is below `max-age`. When a response carries both Expires and max-age, max-age wins.[2]\n\n**2. The ETag doesn't set how long a copy stays fresh.** It's a validator, used after a copy has gone stale. The cache sends the stored tag back in an `If-None-Match` header. If they match, the origin answers with status 304 Not Modified and no body.[3] The cache then treats the copy as fresh again. Freshness still comes from `max-age` (or `Expires`).\n\nA quick way to hold it together: `max-age` answers \"can I use this copy without asking?\", and the ETag answers \"if I have to ask, is my copy still the current one?\"\n\nQuick check: a response has `Cache-Control: max-age=600` and was generated at 12:00. At 12:07, is a cache allowed to serve it without contacting the origin?",
+      "text": "Not quite on any of the three. Each one mixes up a different part of the caching model, so let's take them one at a time.\n\n**1. max-age is a duration, not a date.** The value of max-age is a number of seconds, and it is a duration rather than a date.[1] So `max-age=600` means the copy stays fresh for ten minutes after the origin generated it. The absolute-date idea belongs to the older `Expires` header, which holds an absolute date[2]. If both are present, max-age wins[2].\n\n**2. ETag doesn't set freshness.** An ETag is a validator, used when a copy has already gone stale. The cache sends the request again with an If-None-Match header carrying the stored ETag. The origin compares that tag with the tag of its current version.[3] If they match, the origin replies 304, and the cache marks the copy fresh again using the headers from that reply. How long the copy stays fresh comes from max-age, not the ETag.\n\n**3. no-cache doesn't mean \"never store.\"** That's the directive often misunderstood. It does not forbid storage. It means that a cache may keep the response but must check with the origin before every reuse.[4] The directive that forbids storage is no-store: it tells every cache not to keep any copy of the response at all.[5]\n\nHere's a corrected picture: max-age sets how long a copy is trusted, an ETag lets the cache ask \"has it changed?\" once the copy is stale, no-cache forces that check before every reuse, and no-store prevents keeping a copy at all.\n\nQuick check: a page shows a bank balance and must never be written to disk. Which directive would you pick, and why would `no-cache` be the wrong choice?",
       "sources": [
         {
           "n": 1,
@@ -36,35 +36,61 @@
           "n": 3,
           "title": "Conditional requests with ETags",
           "url": "https://cachebook.example/validation/etags"
+        },
+        {
+          "n": 4,
+          "title": "The Cache-Control header",
+          "url": "https://cachebook.example/headers/cache-control"
+        },
+        {
+          "n": 5,
+          "title": "The Cache-Control header",
+          "url": "https://cachebook.example/headers/cache-control"
         }
       ]
     },
     {
       "role": "learner",
-      "text": "Ok so max-age is seconds, not a date. So 600 seconds is ten minutes, and at 12:07 it's been seven minutes, so the copy is still fresh and the cache can serve it? But I'm still not sure about no-cache. Does no-cache mean the cache can't store it at all?"
+      "text": "Okay, so for the bank balance page I'd use no-cache since it has to be checked every time, right? Wait, then max-age is still the date part, so I'd set max-age=2025-06-01 to make it expire then. Is that the right pick?"
     },
     {
       "role": "tutor",
-      "text": "Yes. At 12:07 the copy is seven minutes old, which is 420 seconds. That's under the 600-second `max-age`, so the copy is still fresh and a cache can serve it without contacting the origin. One caveat: the age also includes any time the response spent in transit or in an upstream cache, but for this exercise you can ignore that.\n\nNo, `no-cache` doesn't stop storage. It's a common misreading. The cache may keep the response, but it has to check with the origin before every reuse.[1] So even a fresh copy needs a validation request first. The ETag and `If-None-Match` flow from before is how that check usually works.\n\nThe directive that does forbid storage is `no-store`. It tells every cache to keep no copy at all, and you'd use it for something like a bank balance page.[2]\n\nTo keep them apart: `no-cache` means \"store it, but ask first every time,\" and `no-store` means \"don't store it.\"\n\nQuick check: a response carries `Cache-Control: no-cache, max-age=600`, and the copy is 2 minutes old. Can the cache serve it straight away without contacting the origin?"
+      "text": "Not quite, and both parts need fixing.\n\n**1. Use `no-store`, not `no-cache`.** `no-cache` lets a cache keep the response and reuse it after checking with the origin. For a bank balance, a stored copy could still be left on disk, so that's the risk you're trying to prevent. `no-store` tells every cache not to keep any copy. You'd send `Cache-Control: no-store`.\n\n**2. max-age is still a number of seconds.** `max-age=2025-06-01` isn't valid, because the value is a duration. Even if you didn't use `no-store`, a date-based value wouldn't set an expiry time. For a bank page you don't need max-age at all, since `no-store` already prevents storage.\n\nCorrected answer: `Cache-Control: no-store`. Here, `no-cache` would still allow a stored copy, and max-age only controls how long a copy stays fresh, not whether it is stored.\n\nCheck: if a product photo rarely changes and you want browsers to reuse it for a day without asking the server, what header would you send, and what number goes in it?"
     },
     {
       "role": "learner",
-      "text": "Ok so no-cache means it can store it but has to ask first, and no-store is the one that means don't keep it. For the quiz, the copy is 2 minutes old with no-cache and max-age=600... so it's fresh by age, but no-cache says ask first? So it can't just serve it, right? Can you quiz me on Cache-Control now?"
+      "text": "Okay so for the photo I'd send max-age=86400 since that's a day in seconds? Wait, is that a duration or the date it expires? I'm still a bit mixed up on that."
+    },
+    {
+      "role": "tutor",
+      "text": "Yes, `max-age=86400` is correct. It's a **duration**: 24 × 60 × 60 = 86,400 seconds, so the browser may reuse the copy for one day after it was generated.\n\nA quick way to keep it straight: `max-age` never holds a calendar date. It always answers \"how many seconds from now?\" The date-based idea is in `Expires`, which holds an actual timestamp.\n\nFor the photo, the full header is `Cache-Control: max-age=86400`. Within that day, the browser can reuse the copy without contacting the server.\n\nCheck: the origin generated a response at 10:00:00 with `max-age=600`. At 10:07:00, is the cached copy still fresh? Explain how you got your answer."
+    },
+    {
+      "role": "learner",
+      "text": "Okay, so max-age=600 means ten minutes from when it was generated, so 10:10 would be the cutoff. At 10:07 that's 7 minutes in, so it's still fresh? I think I got that part, but I'm not totally sure ETag doesn't matter for the freshness check here."
+    },
+    {
+      "role": "tutor",
+      "text": "Yes, you've got it. The copy was generated at 10:00:00 with `max-age=600`, so it stays fresh until 10:10:00. At 10:07:00 it's 7 minutes (420 seconds) old, which is under 600, so it's still fresh and the browser can reuse it without contacting the server.\n\nYour ETag doubt is right. For freshness, the cache only compares the copy's age with max-age. The ETag plays no part. It only comes into play after the copy is stale: the cache sends If-None-Match, and a 304 reply makes the copy fresh again.\n\nCheck: the same response is generated at 10:00:00 with `max-age=600`, and a request arrives at 10:12:00 with an ETag on the stored copy. Is the copy fresh? What should the cache do next?"
+    },
+    {
+      "role": "learner",
+      "text": "Okay so at 10:12 it's 12 minutes old, past the 10:10 cutoff, so it's stale. Then the cache sends If-None-Match with the ETag, and if the origin says 304 the copy becomes fresh again? The ETag doesn't decide freshness though, right? Can you quiz me on this before we finish?"
     },
     {
       "role": "card",
       "kind": "quiz",
-      "text": "Quiz on cache-control:\nq1 (mcq): A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value fits best? Options: no-store | no-cache | max-age=0 | private\nq2 (mcq): A response is sent with Cache-Control: max-age=300. It was stored by a browser 200 seconds ago. Is the cached copy fresh? Options: Yes, because 200 is less than 300 seconds | No, because it must be revalidated immediately | No, because max-age only applies to shared caches | Yes, but only for 100 more seconds and then it becomes heuristic\nq3 (short): An origin sets Cache-Control: s-maxage=3600, max-age=60. Explain how a shared CDN cache and a browser each determine freshness for this response."
+      "text": "Quiz on cache-control:\nq1 (mcq): A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value is the strongest fit? Options: no-cache | private, max-age=60 | no-store | must-revalidate\nq2 (mcq): A response carries Cache-Control: max-age=60, s-maxage=3600. It was stored 600 seconds ago in a shared CDN cache and in a user's browser cache. Which statement is correct? Options: The CDN treats it as fresh for 3600 seconds, so it is still fresh; the browser treats it as stale since 600 is greater than 60. | Both caches treat it as fresh because 600 is less than 3600. | Both caches treat it as stale because max-age is smaller than s-maxage. | The CDN treats it as stale after 60 seconds, and the browser treats it as fresh for 3600 seconds.\nq3 (short): Why does no-cache not prevent a cache from storing a response, and what does it actually require?"
     },
     {
       "role": "learner",
       "kind": "quiz_answers",
-      "text": "q1: no-store\nq2: Yes, because 200 is less than 300 seconds\nq3: The browser uses max-age=60 and the CDN uses s-maxage=3600, so the CDN keeps it longer. Once the copy is stale, the ETag decides whether it is still fresh, so the tag can extend how long it stays usable."
+      "text": "q1: no-store\nq2: The CDN treats it as fresh for 3600 seconds, so it is still fresh; the browser treats it as stale since 600 is greater than 60.\nq3: no-cache means the cache can't keep the response at all, so it has to ask the server every single time. The ETag is what decides whether the copy is still fresh."
     },
     {
       "role": "card",
       "kind": "quiz_result",
-      "text": "Quiz result:\nq1: score 1. Correct.\nq2: score 1. Correct.\nq3: score 0.5. You correctly identified that the browser uses max-age=60 and the CDN uses s-maxage=3600, which is the core of the answer. However, an ETag does not extend freshness; it only lets a stale copy be revalidated (a 304 response), so the freshness lifetime itself is still set by the directives.\nMastery of cache-control: 0.00 -> 0.29"
+      "text": "Quiz result:\nq1: score 1. Correct.\nq2: score 1. Correct.\nq3: score 0.5. You correctly note that the cache must check with the server before every reuse, but you are wrong that no-cache forbids storing the response; it allows storage and requires revalidation before each reuse. Also, the ETag is only the validator used in that revalidation, not what decides freshness by itself.\nMastery of cache-control: 0.00 -> 0.29"
     },
     {
       "role": "card",
@@ -73,27 +99,23 @@
     },
     {
       "role": "learner",
-      "text": "Ok so the ETag doesn't extend freshness, it only checks a stale copy with a 304. So for q3 I got the max-age and s-maxage part right but the ETag part wrong. Can you explain once more how s-maxage differs from max-age for a shared cache versus a browser? I'm still a bit fuzzy on whether a CDN ignores max-age completely."
+      "text": "Okay, so no-cache is not the same as no-store? I think I still mix them up a bit. no-cache means the cache can't keep it at all, right? Or does it keep it and just check with the server every time? Can you explain that one more time?"
     },
     {
       "role": "tutor",
-      "text": "First, a correction: I said \"3/3 correct\" in my last reply, but I hadn't actually asked you three questions. You got one right, the no-cache case, and I shouldn't have given a score. I also don't have a \"q3\" from me, so we can rebuild the quiz whenever you like.\n\n**The ETag part:** You have it right. The ETag never extends freshness. It only matters once a copy is stale.\n\n**s-maxage vs max-age:** `s-maxage` is a freshness setting that only shared caches read, such as a CDN or a proxy serving many users. A browser, which is a private cache, ignores it. When both are present, a shared cache uses `s-maxage` and a private cache uses `max-age`.[1] A typical pattern is a longer `s-maxage` so the CDN holds the page for an hour, and a shorter `max-age` so each browser rechecks after a minute.[1]\n\n**Does a CDN ignore max-age?** Not entirely. The rule is that a shared cache prefers `s-maxage` when both are present. Without `s-maxage`, the CDN falls back to `max-age`. So a CDN ignores `max-age` only when `s-maxage` is there to override it. Check this against your own material, since the source only describes the case where both appear.\n\nQuick check: a response carries `Cache-Control: max-age=60, s-maxage=3600`, and the copy is 10 minutes old. Can a browser serve it without asking the origin, and can a CDN?"
-    },
-    {
-      "role": "learner",
-      "text": "Ok so the browser ignores s-maxage and uses max-age=60, and the CDN uses s-maxage=3600 and skips max-age. For the quick check, copy is 10 minutes old, so 600 seconds: browser is past 60 so it has to ask, and CDN is under 3600 so it can serve it? Wait, is max-age still a number of seconds even when s-maxage is there? I thought it might be an expiry date, sorry, I'm still mixing those up a bit."
-    },
-    {
-      "role": "tutor",
-      "text": "Yes, you've got both right. The browser is past its 60-second `max-age`, so it has to ask the origin. The CDN is under its 3600-second `s-maxage`, so it can serve the copy.\n\nYes, `max-age` is still a number of seconds even when `s-maxage` is present. Dates come from `Expires`, which is a separate header. `Expires=Sat, 01 Jun 2024 12:00:00 GMT` is a date. `max-age=60` is a duration.\n\nQuick check: a response has `Cache-Control: max-age=0, s-maxage=3600` and the copy is 5 minutes old. Can a browser serve it without asking, and can a CDN?"
-    },
-    {
-      "role": "learner",
-      "text": "Ok so max-age is still seconds even with s-maxage, and dates are only Expires. For max-age=0 with the copy 5 minutes old, the browser is past 0 seconds so it has to ask, and the CDN is under 3600 so it can serve it? Wait, does max-age=0 mean the browser can never use it at all, or does it still have to check with the origin first?"
-    },
-    {
-      "role": "tutor",
-      "text": "Yes on both counts. The browser has to ask, and the CDN can serve the copy.\n\n`max-age=0` doesn't mean the browser can never use the copy. It means the copy is stale the moment it's stored. The browser must revalidate before reusing it: it sends the stored ETag (or Last-Modified date) in a conditional request. If the origin answers 304 Not Modified, the browser reuses its copy. If the origin answers 200 with a new body, the browser replaces the copy.\n\nSo `max-age=0` means \"always revalidate,\" not \"never use.\" Compare that with `no-store`, which means \"don't keep a copy at all.\"\n\nQuick check: a response has `Cache-Control: no-cache` and no ETag or Last-Modified. Can a cache reuse a stored copy without asking the origin, and can it revalidate with a 304?"
+      "text": "No, `no-cache` does not mean the cache can't keep it. It's the other way round.\n\n- **`no-cache`**: the cache **may store** the response, but it **must check with the origin before every reuse**. Storage is allowed; reuse without a check is not. It does not forbid storage. It means that a cache may keep the response but must check with the origin before every reuse.[1]\n- **`no-store`**: the cache **must not keep any copy** at all. It tells every cache not to keep any copy of the response at all.[2]\n\nA simple way to remember it: `no-cache` means \"store it, but ask first,\" and `no-store` means \"don't store it.\"\n\nFor the bank page, you still need `no-store`, because a stored copy with `no-cache` could sit on disk even though it's checked before reuse.\n\nI also need to correct my last turn. I wrote \"Quiz on Cache-Control: 3/3 correct,\" but I hadn't actually run a quiz. I shouldn't have reported a score. Your answers were right, though: at 10:12 the copy is stale, the cache sends If-None-Match, a 304 makes it fresh again, and the ETag doesn't decide freshness. If you want a real quiz, I can ask you three questions one at a time.",
+      "sources": [
+        {
+          "n": 1,
+          "title": "The Cache-Control header",
+          "url": "https://cachebook.example/headers/cache-control"
+        },
+        {
+          "n": 2,
+          "title": "The Cache-Control header",
+          "url": "https://cachebook.example/headers/cache-control"
+        }
+      ]
     }
   ],
   "rubric_version": "2"

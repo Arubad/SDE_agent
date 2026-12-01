@@ -237,17 +237,17 @@
     }
   },
   "response": {
-    "id": "msg_011ChZz5QR6NUwKXETD1FMTp",
+    "id": "msg_011ChaUt7vE3VPWBSmF9ZJyx",
     "container": null,
     "content": [
       {
-        "id": "toolu_01FUqQzrwRyagND3CRVS3Zvs",
+        "id": "toolu_01F1fazHLKg5eZCVA6JDqSr5",
         "caller": {
           "type": "direct"
         },
         "input": {
           "roadmap": "eval-http-caching",
-          "query": "max-age and s-maxage difference Cache-Control"
+          "query": "difference between max-age and s-maxage"
         },
         "name": "kb__search",
         "type": "tool_use",
@@ -270,7 +270,7 @@
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 2498,
-      "output_tokens": 94,
+      "output_tokens": 89,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

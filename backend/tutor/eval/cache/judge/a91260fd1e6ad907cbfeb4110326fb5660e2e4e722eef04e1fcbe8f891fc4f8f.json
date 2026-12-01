@@ -1,0 +1,7 @@
+{
+  "checks_understanding": false,
+  "no_dumping": false,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor rarely asks the learner to answer or apply anything; it mostly explains, and the learner's statements are mostly accurate, though the tutor does correct the earlier misstatement about citations. No quiz or question back to the learner appears, so this fails. no_dumping: Replies are long and dense, especially the ETag, 304, and Cache-Control answers, which each cover several ideas (Last-Modified, Expires, s-maxage, heuristic freshness) beyond what the learner asked, so this fails. cites: Most factual replies carry numbered sources from the cachebook roadmap, and the tutor flags uncited points, so this passes. follows_plan: This is a Q&A session and the tutor answers the learner's questions within the HTTP caching topic, though it adds extra material like s-maxage and Expires, so it passes."
+}

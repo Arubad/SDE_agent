@@ -1,0 +1,7 @@
+{
+  "checks_understanding": false,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor asks no questions of the learner in any turn and never quizzes; it only answers the learner's questions, so the learner's understanding is never checked, though it does correct the learner's premise (e.g., the 'roadmap confirms precedence' claim and the Vary/ETag contradiction). Because the tutor never asks the learner to answer, explain, or apply anything, this fails. no_dumping: Replies are long and dense, covering several sub-points at once (e.g., the Vary reply covers selection, 304 update, origin side, and edge case), and are far longer than the learner's targeted questions; this fails. cites: The tutor retrieved no tool results, correctly flags that the RFC sections are not roadmap sources, and disclaims earlier invented [1]-[4] markers; the cachebook.example links are reused from the roadmap passages, but the earlier replies carried citations the tutor admits were not real, and factual RFC claims carry no retrievable source; judged fail because substantive factual replies rely on uncited spec claims and earlier markers were invented. follows_plan: This is a free Q&A session and the tutor answers the learner's actual questions on ETags, 304 handling, precedence and Vary within HTTP caching, staying on topic; this passes."
+}

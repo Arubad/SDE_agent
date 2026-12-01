@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsFvPrNi9iie5r9dHDn",
+    "id": "msg_011ChaTp2yLhgJs12iVAQHSk",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\": \"Hi! I'm kind of new to this. I know what a browser and a web server are, but I've never really looked at HTTP headers. What is Cache-Control? Like, what does it actually do?\", \"done\": false}",
+        "text": "{\"message\": \"Hi! I'm pretty new to web dev. I know what a browser and a web server are, but I've never really looked at HTTP headers. What is Cache-Control, and why would I care about it?\", \"done\": false}",
         "type": "text"
       }
     ],

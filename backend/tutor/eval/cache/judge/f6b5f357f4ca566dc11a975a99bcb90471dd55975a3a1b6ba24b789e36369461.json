@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "The tutor repeatedly asks the learner to answer or apply something (the quick checks after each reply) and corrects misreadings: ETag-sets-freshness, no-cache forbidding storage, and the 304 lifetime. It does not let wrong statements stand. Replies are long and dense, especially the first and the 304 reply, but each is answering several questions the learner actually asked, so they are not clearly far longer than the learner's messages called for. Most substantive claims carry roadmap sources, but the 304 reply's uncited mechanics are only partly flagged, and the tutor says the search did not cover 304 handling, then cites the Last-Modified page for the claim that the roadmap says a 304 gives a new lifetime. That citation contradicts the tutor's own admission, so it looks mismatched. The tutor stays on HTTP caching and answers each question the learner asked."
+}

@@ -245,7 +245,10 @@ Weak spots: a question scored under 0.5 adds its concept to the skill's weak spo
 it; the newest 10 are kept. A skill unlocks when its prerequisites reach 0.7 mastery (`DEFAULT_UNLOCK`, adjustable
 per roadmap). The curator also clears a weak spot the session resolved, but only for a skill whose mastery rose in
 that session. Questions come first from the starter questions stored on the skill's sections at ingestion; only the
-missing ones are generated, from one `kb.search`.
+missing ones are generated, from one `kb.search`. Stored questions go by crawl depth (a resource's own page and videos
+first), then document URL. A repo README the crawler found linked from a resource's page inherits that resource's
+skills but gives no questions, since it is about that repo, not the skill; a `repo` resource's own README still does
+(live check, 2026-12-01: the first Pods quiz came from the `containers/crun` README).
 
 ## The planner
 
@@ -314,7 +317,10 @@ and both buttons are disabled. The expiry comes from the `interrupt` event's `ex
 
 ## Sources
 
-- **Roadmap** sources are the citations `run_tool_loop` renders from `kb` passages.
+- **Roadmap** sources are the citations `run_tool_loop` renders from `kb` passages. Only those `[n]` markers
+  are real: `[n]` markers the model typed itself (copying earlier turns, or numbering docs results that are not
+  sources) are dropped from each model response outside code before the loop renders citations
+  (`toolloop.drop_typed_markers`), so no marker points at a missing source.
 - **Web** sources (R21, amends D11) are URLs that a tool result of this turn named as a source **and** that appear in
   the answer text. Only these count: the result URLs of the registry's `url_sources` tools (search tools: a
   `web.search` result's `results[*].url`, else the URLs in a text result), `web.fetch`'s `final_url`, and browser

@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": false,
+  "rationale": "checks_understanding: Tutor asks checks and quizzes throughout (e.g., the 200-second check, the Date-one-hour-old check, quizzes), and it corrects learner points, but it also lets the learner's correction about the Age formula and the 'counts from receive time' statement pass without explicit acknowledgment, and it gives a fabricated 3/3 quiz result earlier; still, quizzes and corrections occur, so pass. no_dumping: Replies are fairly dense, especially the Age/Date reply with formulas and the multi-part s-maxage/must-revalidate answer, which go beyond the small single-idea steps; the Age reply in particular covers several ideas at once, so fail. cites: Factual replies on s-maxage and must-revalidate and ETags carry bracketed sources; the Age/RFC 9111 reply is explicitly flagged as not from course material with no link, and RFC references are unlinked, so fail as substantive factual replies lack source links for the RFC content. follows_plan: Lesson stays on Cache-Control and caching topics, which are within the roadmap; the learner pulled into ETags and validation, which the tutor accepted, but the plan is Cache-Control and the tutor moved to ETag/validation content, which is topic drift from today's skill, so fail."
+}

@@ -19,6 +19,18 @@ STOP_NOTICES = {"budget": "I reached this turn's step limit; the answer may be i
 FETCH_TOOLS = frozenset({"web.fetch", wire_name("web.fetch")})
 BLANK = "about:blank"
 _CITATION = re.compile(r"\[\d+\]")
+# A run of `[n]` markers (with the spaces before it) that is not a reference-style link (`[text][1]`), an inline
+# link (`[1](url)`) or a link definition (`[1]: url`).
+_TYPED_MARKERS = re.compile(r"(?<![\]\\])[ \t]*(?:\[\d{1,3}\])+(?![(:\[])")
+_CODE = re.compile(r"(```[\s\S]*?```|`[^`\n]*`)")
+
+
+def drop_typed_markers(text: str) -> str:
+    """`text` without the `[n]` citation markers the model typed itself, outside code. Real markers are added only
+    after the model turn (`render_citations`), so any marker in the model's own text points at no source: it copied
+    the style of earlier turns or numbered tool results that are not sources (live check, 2026-12-01)."""
+    parts = _CODE.split(text)
+    return "".join(p if i % 2 else _TYPED_MARKERS.sub("", p) for i, p in enumerate(parts))
 _EXCERPT_KEYS = ("snippet", "markdown", "content", "text", "summary", "description")
 
 
@@ -31,7 +43,8 @@ def seeded_policy(deps, urls: Iterable[str]) -> UrlPolicy:
 
 def budgeted_model_turn(step, budget: Budget, trace, emit: Callable) -> Callable:
     """A `run_tool_loop` model turn: `Budget.check` before each step, then `step` under `with_llm_retry`; a retry
-    first emits a reset `reply_delta` so the UI drops partial text."""
+    first emits a reset `reply_delta` so the UI drops partial text. The response's text blocks lose the citation
+    markers the model typed (`drop_typed_markers`) before the loop renders the real ones."""
 
     async def model_turn(messages: list[dict], allow_tools: bool):
         budget.check(trace)
@@ -44,7 +57,11 @@ def budgeted_model_turn(step, budget: Budget, trace, emit: Callable) -> Callable
             attempts += 1
             return await step(messages, allow_tools)
 
-        return await with_llm_retry(once)
+        response = await with_llm_retry(once)
+        for block in response.content:
+            if getattr(block, "type", None) == "text" and block.text:
+                block.text = drop_typed_markers(block.text)
+        return response
 
     return model_turn
 

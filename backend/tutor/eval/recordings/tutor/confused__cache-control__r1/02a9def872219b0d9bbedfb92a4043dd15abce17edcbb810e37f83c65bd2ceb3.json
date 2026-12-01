@@ -74,12 +74,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChZsMysdaqe5Pa38v1u4D",
+    "id": "msg_011ChaTvU3e5hYvjpvLwA5qe",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value fits best?\",\"options\":[\"no-store\",\"no-cache\",\"max-age=0\",\"private\"],\"answer\":\"no-store\",\"explanation\":\"no-store is the strongest directive and tells every cache not to keep any copy of the response. no-cache still allows storage with revalidation, max-age=0 still allows storage, and private only restricts shared caches.\",\"concept\":\"Choosing Cache-Control directives\"},{\"type\":\"mcq\",\"prompt\":\"A response is sent with Cache-Control: max-age=300. It was stored by a browser 200 seconds ago. Is the cached copy fresh?\",\"options\":[\"Yes, because 200 is less than 300 seconds\",\"No, because it must be revalidated immediately\",\"No, because max-age only applies to shared caches\",\"Yes, but only for 100 more seconds and then it becomes heuristic\"],\"answer\":\"Yes, because 200 is less than 300 seconds\",\"explanation\":\"max-age gives the number of seconds the response counts as fresh. The copy has age 200 seconds, which is under the 300-second lifetime, so it is fresh. The remaining 100 seconds are simply the time left before it goes stale.\",\"concept\":\"Computing freshness with max-age\"},{\"type\":\"short\",\"prompt\":\"An origin sets Cache-Control: s-maxage=3600, max-age=60. Explain how a shared CDN cache and a browser each determine freshness for this response.\",\"options\":[],\"answer\":\"The shared CDN uses s-maxage (3600 seconds) while the browser uses max-age (60 seconds), so the CDN keeps the copy fresh for an hour and the browser rechecks after a minute.\",\"explanation\":\"s-maxage applies only to shared caches and overrides max-age for them, while private caches such as browsers ignore s-maxage and use max-age.\",\"concept\":\"Shared versus private cache lifetimes\"}]}",
+        "text": "{\"questions\":[{\"type\":\"mcq\",\"prompt\":\"A page shows a user's bank balance and must never be written to disk by any cache. Which Cache-Control value is the strongest fit?\",\"options\":[\"no-cache\",\"private, max-age=60\",\"no-store\",\"must-revalidate\"],\"answer\":\"no-store\",\"explanation\":\"no-store tells every cache not to keep any copy of the response, which is what a sensitive page like a bank balance requires. no-cache still allows storage, private still lets browsers store it, and must-revalidate only applies after staleness.\",\"concept\":\"Choosing Cache-Control directives for sensitive responses\"},{\"type\":\"mcq\",\"prompt\":\"A response carries Cache-Control: max-age=60, s-maxage=3600. It was stored 600 seconds ago in a shared CDN cache and in a user's browser cache. Which statement is correct?\",\"options\":[\"The CDN treats it as fresh for 3600 seconds, so it is still fresh; the browser treats it as stale since 600 is greater than 60.\",\"Both caches treat it as fresh because 600 is less than 3600.\",\"Both caches treat it as stale because max-age is smaller than s-maxage.\",\"The CDN treats it as stale after 60 seconds, and the browser treats it as fresh for 3600 seconds.\"],\"answer\":\"The CDN treats it as fresh for 3600 seconds, so it is still fresh; the browser treats it as stale since 600 is greater than 60.\",\"explanation\":\"Shared caches use s-maxage (3600 s), so the copy at age 600 is fresh there. Private caches such as browsers ignore s-maxage and use max-age (60 s), so at age 600 the copy is stale.\",\"concept\":\"Computing freshness with max-age and s-maxage\"},{\"type\":\"short\",\"prompt\":\"Why does no-cache not prevent a cache from storing a response, and what does it actually require?\",\"options\":[],\"answer\":\"no-cache allows storage but requires the cache to revalidate with the origin before every reuse of the stored copy.\",\"explanation\":\"The directive name is misleading: it does not forbid storage, it forces a validation check with the origin on every reuse. Only no-store forbids keeping any copy.\",\"concept\":\"Meaning of no-cache versus no-store\"}]}",
         "type": "text"
       }
     ],
@@ -99,7 +99,7 @@
       "cache_read_input_tokens": 1445,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 654,
+      "output_tokens": 742,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
