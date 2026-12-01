@@ -138,11 +138,18 @@ def run_configs(configs: list[str], run: Callable[[str], dict], *, provider: str
 
 
 def write_results(name: str, split: str, result: dict, markdown: str, out_dir: Path) -> tuple[Path, Path]:
-    """`<name>_<split>_<UTC timestamp>.json` (the full result) and `<name>_<split>_latest.md` (the report)."""
+    """`<name>_<split>_<UTC timestamp>.json` (the full result) and `<name>_<split>_latest.md` (the report). A run
+    that finishes in the same second as an earlier one gets `_2`, `_3`, ... after the timestamp instead of
+    overwriting it; up to `_9` that name sorts after the earlier ones, so the newest result is still the last in name
+    order."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     js, md = out_dir / f"{name}_{split}_{stamp}.json", out_dir / f"{name}_{split}_latest.md"
+    n = 2
+    while js.exists():
+        js = out_dir / f"{name}_{split}_{stamp}_{n}.json"
+        n += 1
     js.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
     md.write_text(markdown, encoding="utf-8")
     return js, md

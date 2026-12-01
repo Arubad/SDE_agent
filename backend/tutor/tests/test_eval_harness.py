@@ -187,6 +187,24 @@ def test_write_results(tmp_path):
     assert json.loads(js.read_text()) == {"at": "2026-12-01 00:00:00+00:00", "dir": str(tmp_path)}
 
 
+def test_write_results_in_the_same_second_keeps_both(tmp_path, monkeypatch):
+    # Two runs that finish in the same second (a record then a replay, on a fast machine) must not overwrite each
+    # other; the later one sorts last, as the readers of "the newest result" expect.
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 1, 17, 41, 13, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(common, "datetime", Frozen)
+    out = tmp_path / "out"
+    first, _ = write_results("cost", "test", {"run": 1}, "", out)
+    second, _ = write_results("cost", "test", {"run": 2}, "", out)
+    third, _ = write_results("cost", "test", {"run": 3}, "", out)
+    assert first.name == "cost_test_20261201T174113Z.json"
+    assert [p.name for p in sorted(out.glob("cost_test_2*.json"))] == [first.name, second.name, third.name]
+    assert [json.loads(p.read_text())["run"] for p in sorted(out.glob("cost_test_2*.json"))] == [1, 2, 3]
+
+
 def test_split_filter():
     items = [{"id": "a", "split": "dev"}, {"id": "b", "split": "test"}, {"id": "c", "split": "test"}]
     assert [i["id"] for i in split_filter(items, "dev")] == ["a"]
