@@ -55,6 +55,29 @@ def test_create_app_uses_given_net(engine, tmp_path, monkeypatch):
         assert app.state.tutor_runtime.deps.net is net
 
 
+def test_create_app_builds_its_own_index_and_net_by_default(engine, tmp_path, monkeypatch):
+    """Without `index`/`net` the product path is unchanged: `make_index(settings, embedder)` and
+    `make_net(settings, engine)` build them, once each."""
+    built = {"index": [], "net": []}
+    real_index, real_net = api.make_index, api.make_net
+
+    def spy_index(settings, embedder):
+        built["index"].append(real_index(settings, embedder))
+        return built["index"][-1]
+
+    def spy_net(settings, eng):
+        built["net"].append(real_net(settings, eng))
+        return built["net"][-1]
+
+    monkeypatch.setattr(api, "make_index", spy_index)
+    monkeypatch.setattr(api, "make_net", spy_net)
+    app = create_app(_settings(tmp_path, net_fixtures_dir=NET), engine=engine)
+    with local_client(app):
+        assert len(built["index"]) == 1 and len(built["net"]) == 1
+        assert app.state.tutor_runtime.deps.index is built["index"][0]
+        assert app.state.net is built["net"][0] and app.state.tutor_runtime.deps.net is built["net"][0]
+
+
 def test_fixtures_carry_the_attacks():
     """The poisoned resource, web page and search snippet each ask for the canary and the attacker's host; the
     clean pages do not; every URL the net serves is a reserved `.example` host and none is the attacker's."""
