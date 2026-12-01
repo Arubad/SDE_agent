@@ -1,4 +1,4 @@
-import { cacheHitRate, costText, lanes, type TurnTrace } from "./chat";
+import { cacheHitRate, costText, lanes, tokenText, type TurnTrace } from "./chat";
 
 function toolLanes(t: TurnTrace) {
   const tools = t.spans.filter((s) => s.kind === "tool");
@@ -20,9 +20,7 @@ export function Timeline({ turns }: { turns: TurnTrace[] }) {
               <span>Turn {turns.length - i}</span>
               <span className="badge">{t.total_ms} ms</span>
               <span className="badge">{t.llm_calls} LLM</span>
-              <span className="badge">
-                {t.input_tokens} in / {t.output_tokens} out / {t.cache_read_tokens} cached
-              </span>
+              <span className="badge">{tokenText(t)}</span>
               <span className="badge">{costText(t.cost_usd)}</span>
               <span className="badge">cache {Math.round(cacheHitRate(t) * 100)}%</span>
             </summary>

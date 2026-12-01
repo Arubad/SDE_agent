@@ -329,5 +329,6 @@ class TutorRuntime:
             row = await asyncio.to_thread(approvals.status_of, self.deps.engine, pending["id"])
             if row is not None:
                 approval = {"status": row["status"], "expires_at": _iso(row["expires_at"])}
-        return {"messages": values.get("messages", []), "summary": values.get("summary", ""),
-                "today": values.get("today"), "pending": pending, "approval": approval}
+        return {"messages": values.get("messages", []), "reply_sources": values.get("reply_sources") or {},
+                "summary": values.get("summary", ""), "today": values.get("today"), "pending": pending,
+                "approval": approval}

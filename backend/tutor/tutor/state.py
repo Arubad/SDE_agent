@@ -36,6 +36,9 @@ class TutorState(TypedDict, total=False):
     session_next: str | None  # session_start's own routing: "planner", "assessor" or None (end the turn)
     allowed_urls: list[str]
     notice: str | None
+    # The sources of each reply that had any, keyed by the reply's index in `messages` (a str: JSON keys), so a
+    # reopened session can show them again. Kept apart from `messages`, which is what the model is sent.
+    reply_sources: dict[str, dict]
 
 
 # A turn streams plain dicts, in the order they happen; the last one is always `done`:

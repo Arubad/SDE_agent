@@ -176,6 +176,17 @@ async def test_real_citation_markers_survive(rt, sid):
     assert [s["n"] for s in reply["sources"]["roadmap"]] == [1]
 
 
+async def test_reply_sources_are_kept_for_a_reload(rt, sid):
+    # A reopened session shows each reply's sources again: they are stored by the reply's index in `messages`.
+    with fake_llm.script([_route(), FakeReply(tool_uses=[("kb__search", {"roadmap": "rm", "query": "pods"})]),
+                          FakeReply(text="A pod is the smallest unit.", citations=[0])]):
+        reply = _reply(await run(rt, sid, {"text": "what is a pod"}))
+    st = await rt.state(sid)
+    [index] = [i for i, m in enumerate(st["messages"]) if m["role"] == "assistant"]
+    assert st["reply_sources"] == {str(index): reply["sources"]}
+    assert all(set(m) == {"role", "content"} for m in st["messages"])  # what the model is sent is unchanged
+
+
 async def test_system_prompt_frozen_and_context_in_user_turn(engine, rt, sid):
     with fake_llm.script([FakeReply(text="ok")]):
         await run(rt, sid, {"action": "continue"})
@@ -685,3 +696,15 @@ async def test_compaction_keeps_the_last_two_pairs(engine):
         update = await compact(deps, state)
     assert update == {"messages": [*history[-4:], {"role": "user", "content": "now"}], "summary": "s"}
     assert await compact(deps, {"messages": history[-4:], "summary": "s"}) == {}  # nothing left to fold
+
+
+async def test_compaction_moves_reply_sources_with_their_replies(engine):
+    # `reply_sources` is keyed by index in `messages`; folding drops the folded replies' sources and shifts the rest.
+    deps = type("D", (), {"settings": dataclasses.replace(Settings(), working_memory_tokens=100), "engine": engine})
+    history = _pairs(4, 1000)
+    src = {str(i): {"roadmap": [{"n": 1, "url": f"https://r.example/{i}"}], "web": []} for i in (1, 3, 5, 7)}
+    state = {"messages": [*history, {"role": "user", "content": "now"}], "summary": "", "reply_sources": src}
+    with fake_llm.script([FakeReply(json={"summary": "s"})]):
+        update = await compact(deps, state)
+    assert update["messages"][1] == history[5] and update["messages"][3] == history[7]
+    assert update["reply_sources"] == {"1": src["5"], "3": src["7"]}

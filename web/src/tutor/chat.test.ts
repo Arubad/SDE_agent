@@ -3,6 +3,7 @@ import { ApiError } from "../api";
 import {
   type ChatState,
   cacheHitRate,
+  tokenText,
   quizAnswers,
   initial,
   lanes,
@@ -139,6 +140,44 @@ describe("messagesFromServer", () => {
       { role: "tool", content: "ignored" },
     ]);
     expect(out.map((m) => [m.role, m.text])).toEqual([["user", "Hello"], ["assistant", "Hi there"]]);
+  });
+
+  it("gives a reply back its stored sources, by the reply's index in the raw messages", () => {
+    const sources = { roadmap: [{ n: 1, url: "https://r.example/pods", title: "Pods" }], web: [] };
+    const out = messagesFromServer(
+      [
+        { role: "user", content: "q1" },
+        { role: "assistant", content: "a1 [1]" },
+        { role: "user", content: "q2" },
+        { role: "assistant", content: "a2" },
+      ],
+      { "1": sources, "7": noSources },
+    );
+    expect(out[1].sources).toEqual(sources);
+    expect(out[3].sources).toBeUndefined();
+  });
+
+  it("restores sources through the loaded event", () => {
+    const sources = { roadmap: [{ n: 1, url: "https://r.example/pods" }], web: [] };
+    const state = reduce(initial, {
+      type: "loaded",
+      session: { messages: [{ role: "assistant", content: "a [1]" }], reply_sources: { "0": sources }, today: null, pending: null },
+    });
+    expect(state.messages[0].sources).toEqual(sources);
+  });
+});
+
+describe("tokenText", () => {
+  it("counts every prompt token as input, with cache reads and writes in brackets", () => {
+    expect(tokenText(trace({ input_tokens: 10, cache_read_tokens: 0, cache_write_tokens: 6000, output_tokens: 1199 }))).toBe(
+      "6010 in (0 cached, 6000 written) / 1199 out",
+    );
+  });
+
+  it("leaves out the bracket when nothing touched the cache", () => {
+    expect(tokenText(trace({ input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 0 }))).toBe(
+      "0 in / 0 out",
+    );
   });
 });
 

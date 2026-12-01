@@ -44,6 +44,9 @@ export interface Grade {
   id: string;
   score: number;
   feedback: string;
+  /** What the learner answered; absent on results from before it was sent. */
+  given?: string;
+  /** The reference answer. */
   answer: string;
   explanation: string;
 }
@@ -146,6 +149,8 @@ export const DID_NOT_FINISH = "The turn didn't finish. Your session is saved; tr
 /** The session the server holds (GET /api/sessions/{id}), as the reducer wants it. */
 export interface ServerState {
   messages: unknown;
+  /** Each reply's sources, by the reply's index in `messages`. */
+  reply_sources?: Record<string, Sources>;
   today: Today | null;
   pending: Interrupt | null;
   approval?: { status: string; expires_at: string } | null;
@@ -205,7 +210,7 @@ export function reduce(state: ChatState, ev: ChatEvent): ChatState {
       const s = ev.session as ServerState;
       return {
         ...state,
-        messages: messagesFromServer(s.messages),
+        messages: messagesFromServer(s.messages, s.reply_sources),
         streaming: "",
         pending: withExpiry(s.pending ?? null, s.approval?.expires_at),
         today: s.today ?? state.today,
@@ -238,18 +243,23 @@ function contentText(content: unknown): string {
   return "";
 }
 
-/** The stored `{role, content}` messages as chat messages; only user and assistant turns with text are shown. */
-export function messagesFromServer(raw: unknown): ChatMessage[] {
+/**
+ * The stored `{role, content}` messages as chat messages; only user and assistant turns with text are shown. A reply
+ * gets back its sources from `sources`, keyed by its index in `raw`, so its `[n]` markers and links work again.
+ */
+export function messagesFromServer(raw: unknown, sources: Record<string, Sources> = {}): ChatMessage[] {
   if (!Array.isArray(raw)) return [];
   const out: ChatMessage[] = [];
-  for (const m of raw) {
-    if (!m || typeof m !== "object") continue;
+  raw.forEach((m: unknown, i) => {
+    if (!m || typeof m !== "object") return;
     const { role, content } = m as { role?: unknown; content?: unknown };
-    if (role !== "user" && role !== "assistant") continue;
+    if (role !== "user" && role !== "assistant") return;
     const text = contentText(content);
     const shown = role === "user" ? stripContext(text) : text;
-    if (shown.trim()) out.push({ role, text: shown });
-  }
+    if (!shown.trim()) return;
+    const kept = role === "assistant" ? sources[String(i)] : undefined;
+    out.push(kept ? { role, text: shown, sources: kept } : { role, text: shown });
+  });
   return out;
 }
 
@@ -283,6 +293,17 @@ export function lanes(spans: { start_ms: number; duration_ms: number }[]): numbe
 export function cacheHitRate(t: TurnTrace): number {
   const total = t.input_tokens + t.cache_read_tokens + t.cache_write_tokens;
   return total > 0 ? t.cache_read_tokens / total : 0;
+}
+
+/**
+ * A turn's tokens. With prompt caching, `input_tokens` counts only the prompt that was neither read from nor
+ * written to the cache, so "in" is all three together, with the reads and writes shown in brackets.
+ */
+export function tokenText(t: TurnTrace): string {
+  const prompt = t.input_tokens + t.cache_read_tokens + t.cache_write_tokens;
+  const cache = t.cache_read_tokens || t.cache_write_tokens
+    ? ` (${t.cache_read_tokens} cached, ${t.cache_write_tokens} written)` : "";
+  return `${prompt} in${cache} / ${t.output_tokens} out`;
 }
 
 export function costText(usd: number): string {

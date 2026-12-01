@@ -22,6 +22,8 @@ export interface SessionDetail {
   started_at: string | null;
   ended_at: string | null;
   messages: unknown;
+  /** Each reply's sources, by the reply's index in `messages`. */
+  reply_sources?: Record<string, { roadmap: unknown[]; web: unknown[] }>;
   summary: string;
   today: Today | null;
   pending: Interrupt | null;

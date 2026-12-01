@@ -22,6 +22,7 @@ import {
   type TurnBody,
 } from "./chat";
 import { QuizCard } from "./QuizCard";
+import { QuizResultCard } from "./QuizResultCard";
 import { allowedLinks, DraftText, RichText, urlsIn } from "./RichText";
 import { SessionStartCard } from "./SessionStartCard";
 import { Sources } from "./Sources";
@@ -29,25 +30,7 @@ import { Timeline } from "./Timeline";
 import { TodayCard } from "./TodayCard";
 
 function Message({ m, learnerUrls }: { m: ChatMessage; learnerUrls: readonly string[] }) {
-  if (m.role === "result" && m.quiz) {
-    const { grades, mastery } = m.quiz;
-    return (
-      <div className="msg msg-result card stack">
-        <strong>
-          Quiz graded: mastery {Math.round(mastery.before * 100)}% → {Math.round(mastery.after * 100)}%
-        </strong>
-        {grades.map((g) => (
-          <div key={g.id} className="small">
-            <p className="para">
-              <strong>{g.score >= 1 ? "Correct" : g.score > 0 ? "Partly right" : "Not yet"}.</strong> {g.feedback}
-            </p>
-            {g.answer && <p className="muted para">Your answer: {g.answer}</p>}
-            {g.explanation && <p className="muted para">{g.explanation}</p>}
-          </div>
-        ))}
-      </div>
-    );
-  }
+  if (m.role === "result" && m.quiz) return <QuizResultCard result={m.quiz} />;
   return (
     <div className={`msg msg-${m.role}`}>
       <RichText text={m.text} allowed={allowedLinks(m, learnerUrls)} />
