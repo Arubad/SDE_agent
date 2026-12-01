@@ -23,7 +23,15 @@ from backend.core.redact import redact_obj
 from backend.tutor.db import session_scope
 from backend.tutor.exports import notes
 from backend.tutor.learner import store
-from backend.tutor.models import LearnerFact, LearnerSettings, Roadmap, SkillProgress, StudyPlan, TutorSession
+from backend.tutor.models import (
+    AnswerCache,
+    LearnerFact,
+    LearnerSettings,
+    Roadmap,
+    SkillProgress,
+    StudyPlan,
+    TutorSession,
+)
 from backend.tutor.repo import get_roadmap_by_slug
 from backend.tutor.tutor import answer_cache, checkpoint, planner, retention
 from backend.tutor.tutor.sessions import parse_id
@@ -284,7 +292,9 @@ async def delete_session(session_id: str, request: Request):
 # --- export -----------------------------------------------------------------------------------------------
 
 def _export_rows(engine: Engine) -> dict:
-    """Everything except the raw messages, which need the saver."""
+    """Everything except the raw messages, which need the saver. Cached answers (tutor-derived data, like session
+    summaries) are listed by roadmap, mode, answer, sources and created_at, without the question digest or the
+    embedding: neither is readable, and the question itself is never stored."""
     with session_scope(engine) as s:
         roadmaps = [(r.id, r.slug, bool((r.spec or {}).get("stages"))) for r in s.scalars(
             select(Roadmap).order_by(Roadmap.slug))]
@@ -303,11 +313,16 @@ def _export_rows(engine: Engine) -> dict:
                      select(LearnerFact, Roadmap.slug).join(Roadmap, Roadmap.id == LearnerFact.roadmap_id,
                                                             isouter=True)
                      .order_by(LearnerFact.created_at, LearnerFact.id))]  # no embeddings
+        cached = [{"roadmap": slug, "mode": a.mode, "answer": a.answer, "sources": a.sources,
+                   "created_at": _iso(a.created_at)}
+                  for a, slug in s.execute(select(AnswerCache, Roadmap.slug)
+                                           .join(Roadmap, Roadmap.id == AnswerCache.roadmap_id)
+                                           .order_by(Roadmap.slug, AnswerCache.created_at, AnswerCache.id))]
     return {"settings": _settings_view(store.get_settings(engine)), "facts": facts,
             "progress": {slug: store.get_progress(engine, slug) for _, slug, has_spec in roadmaps if has_spec},
             "sessions": sessions,
             "study_settings": {slug: planner.get_study_settings(engine, slug) for _, slug, _ in roadmaps},
-            "plans": plans}
+            "plans": plans, "answer_cache": cached}
 
 
 async def _messages(saver, sid: str) -> list:

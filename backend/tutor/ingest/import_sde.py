@@ -4,7 +4,8 @@ The demo's source documents (`reconstruct_documents` + `clean_documents`, read-o
 one platform roadmap, are re-chunked by the platform's parent-child chunker and indexed in the platform's own
 collection (`make_index(settings, ...)`, never the demo collection). Idempotent: Resource keys and Document ids
 derive deterministically from the demo `doc_id`, so a re-run updates in place and `index_document` replaces
-each document's sections and points."""
+each document's sections and points. Once re-indexed, the roadmap's cached answers are dropped
+(`answer_cache.invalidate`), since the index they were drawn from changed."""
 from __future__ import annotations
 
 import sys
@@ -19,6 +20,7 @@ from backend.tutor.db import session_scope
 from backend.tutor.ingest.index import PlatformIndex, index_document
 from backend.tutor.models import Document, Resource, Roadmap
 from backend.tutor.roadmap.spec import ResourceSpec, RoadmapSpec, SkillSpec, StageSpec
+from backend.tutor.tutor import answer_cache
 
 PROGRESS_EVERY = 25
 SLUG = "sde-mastery"
@@ -132,6 +134,7 @@ def import_sde(engine: Engine, index: PlatformIndex, *, limit: int | None = None
     with session_scope(engine) as s:
         for resource_id, n in per_doc.items():
             s.get(Resource, resource_id).stats = {"chunks": n}
+    answer_cache.invalidate(engine, rid)  # answers cached from the old index (D12), as when ingestion settles
     return {"roadmap_id": str(rid), "slug": SLUG, "documents": len(rows), "resources": len(rows),
             "stages": len(spec.stages), "skills": sum(len(st.skills) for st in spec.stages), "children": children,
             "by_source_type": dict(Counter(d.source_type for d in docs)), "cleaning": report,

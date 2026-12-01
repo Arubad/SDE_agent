@@ -389,6 +389,29 @@ def test_other_settings_changes_keep_the_answer_cache(client, engine):
     assert _cache_rows(engine) == 1
 
 
+def test_export_includes_cached_answers_without_the_digest(client, engine):
+    """Cached answers are tutor-derived data (like session summaries): the export lists them, with roadmap, mode,
+    answer, sources and created_at, and never the question digest or the embedding."""
+    _consent(engine, True, False)
+    _roadmap(engine)
+    _roadmap(engine, "bare", spec=None)
+    _cache_answer(engine)
+    _cache_answer(engine, slug="bare")
+    body = client.get("/api/learner/export")
+    rows = body.json()["answer_cache"]
+    assert [r["roadmap"] for r in rows] == ["bare", "rm"]
+    assert rows[1] == {"roadmap": "rm", "mode": "qa", "answer": "A cache is a fast copy.",
+                       "sources": [{"url": "https://x.example"}], "created_at": rows[1]["created_at"]}
+    assert datetime.fromisoformat(rows[1]["created_at"]).tzinfo is not None
+    from backend.tutor.tutor import answer_cache
+    assert answer_cache.digest("What is a cache?") not in body.text and "embedding" not in body.text
+
+
+def test_export_with_no_cached_answers(client, engine):
+    _roadmap(engine)
+    assert client.get("/api/learner/export").json()["answer_cache"] == []
+
+
 def test_cache_purge_failure_leaves_consent_unchanged(lenient_client, engine, monkeypatch):
     from backend.tutor.tutor import answer_cache
 

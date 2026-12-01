@@ -390,7 +390,8 @@ class LlmMemo(Base):
 class AnswerCache(Base):
     """A qa-mode answer kept for repeat questions (D12, `tutor/answer_cache.py`). The question itself is not kept
     (D3): `question_digest` is the sha256 hex of its normalized, redacted form and `embedding` (no fixed dimension)
-    that form's vector, made by `embedder`; lookups compare only rows of the same roadmap, mode and embedder.
+    that form's vector, made by `embedder`. A lookup hits only a row of the same roadmap, mode, embedder and digest
+    (exact repeats); the embedding is kept for a future semantic matcher and is not compared.
     `sources` are the answer's roadmap sources, as the reply event carries them."""
 
     __tablename__ = "answer_cache"

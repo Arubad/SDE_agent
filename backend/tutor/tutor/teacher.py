@@ -31,12 +31,14 @@ One turn:
 - `allowed_urls` grows by this turn's search-result URLs and the learner's URLs (deduplicated, newest kept,
   at most MAX_ALLOWED_URLS).
 - The browser lease is released when the turn ends, however it ends.
+- Facts (`_facts`) are recalled once per turn. A failed recall (embedder or database error) is logged and the turn
+  goes on with no facts.
 - The answer cache (D12, `answer_cache.py`), with `settings.answer_cache` on: a qa-mode first turn of free text with
-  no URL (`cacheable_turn`), whose context lists no learner facts (`_facts`, recalled once per turn), is looked up
-  before the tool loop. A hit streams the cached answer as the usual `reply`
-  event (its roadmap sources, no web sources, no notice) and returns the usual state update, with no model call
-  and no tool call. On a miss, an answer that is `storable` is stored after the loop. A failed lookup or store
-  only loses the cache for that turn.
+  no URL (`cacheable_turn`), whose context lists no learner facts (and whose recall did not fail), is looked up
+  before the tool loop; only an exact repeat of an earlier question hits. A hit streams the cached answer as the
+  usual `reply` event (its roadmap sources, no web sources, no notice) and returns the usual state update, with no
+  model call and no tool call. On a miss, an answer that is `storable` (given every tool the loop called: none may
+  be a web tool) is stored after the loop. A failed lookup or store only loses the cache for that turn.
 """
 from __future__ import annotations
 
@@ -303,11 +305,17 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
         history.pop()  # the coordinator's raw copy; the turn as sent replaces it
 
     snapshot, resource_urls = await asyncio.to_thread(_load, deps.engine, slug)
-    facts = await asyncio.to_thread(_facts, deps.engine, deps.embedder, slug, text)
+    try:
+        facts, facts_known = await asyncio.to_thread(_facts, deps.engine, deps.embedder, slug, text), True
+    except Exception as exc:  # memory is an aid: the turn goes on without facts
+        log.warning("learner facts recall failed: %s", type(exc).__name__)
+        facts, facts_known = [], False
     turn = context_block(state.get("today"), snapshot, mode, roadmap=slug, facts=facts) + "\n\n" + text
     settings = deps.settings
     # A context listing the learner's facts may tailor the answer: such a turn neither reads nor feeds the cache.
-    cacheable = settings.answer_cache and not facts and answer_cache.cacheable_turn(state, inp, history)
+    # Nor does one whose recall failed: whether the learner has facts that would tailor the answer is unknown.
+    cacheable = (settings.answer_cache and facts_known and not facts
+                 and answer_cache.cacheable_turn(state, inp, history))
     if cacheable and (hit := await _cache_lookup(deps, slug, mode, text)) is not None:
         writer(reply_event(hit["answer"], roadmap_sources=hit["sources"]))
         return _update(state, history, turn, hit["answer"], [], text, None)
@@ -325,7 +333,10 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     async def emit(event: dict) -> None:
         writer(event)
 
+    called: list[str] = []  # every tool the loop called, for `answer_cache.storable`
+
     async def call_tool(name: str, args: dict) -> dict:
+        called.append(name)
         if name == PROPOSE_TOOL["name"]:
             return await propose(args)
         out = await deps.gateway.call(name, args, ctx)
@@ -360,7 +371,7 @@ async def _turn(deps: TutorDeps, state: TutorState, writer: Callable[[dict], Non
     contradiction = await _contradiction(result.sources, seen, web, budget, trace) if result.sources and web else None
     notice = stop_notice(result.stop, contradiction)
     writer(reply_event(answer, roadmap_sources=result.sources, web_sources=web, notice=notice))
-    if cacheable and answer_cache.storable(result, web, notice):
+    if cacheable and answer_cache.storable(result, web, notice, called):
         await _cache_store(deps, slug, mode, text, answer, result.sources)
     return _update(state, history, turn, answer, seen.search, text, notice)
 

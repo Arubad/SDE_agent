@@ -139,7 +139,7 @@ async def test_qa_first_turn_repeat_is_a_hit(engine, rt):
               if teacher["start_ms"] <= s["start_ms"] <= teacher["start_ms"] + teacher["duration_ms"]]
     assert not [s for s in inside if s["kind"] == "llm"]
     [hit] = _spans(events, "cache_lookup")
-    assert hit["kind"] == "cache" and hit["hit"] is True and hit["similarity"] >= answer_cache.SIMILARITY
+    assert hit["kind"] == "cache" and hit["hit"] is True
     reply = _reply(events)
     assert reply.keys() == _reply(first).keys()  # the same event shape as a model reply
     assert reply["text"] == _reply(first)["text"] and reply["sources"] == _reply(first)["sources"]
@@ -173,6 +173,54 @@ async def test_another_question_misses_under_the_hash_embedder(engine, rt):
     with fake_llm.script([_route(), *_kb_answer("Pods, reordered.")]):
         events = await run(rt, other, {"text": "a pod is what"})  # the same words, another question
     assert len(_teacher_requests()) == sent + 2 and _reply(events)["text"].startswith("Pods, reordered.")
+    [lookup] = _spans(events, "cache_lookup")
+    assert lookup["hit"] is False
+
+
+class _OneDirection:
+    """A stand-in for a semantic embedder that scores every pair of questions as near-identical (cosine 1.0), the way
+    bge-small scores contrasting long questions (no-cache vs no-store measured 0.987)."""
+    dim = 8
+
+    def embed(self, texts):
+        return [[1.0] + [0.0] * (self.dim - 1) for _ in texts]
+
+    def embed_query(self, text):
+        return self.embed([text])[0]
+
+
+CONTRASTS = [
+    ("Does the no-cache directive stop the browser from storing the response on disk at all?",
+     "Does the no-store directive stop the browser from storing the response on disk at all?"),
+    ("Should I set Cache-Control private on a page served behind a CDN?",
+     "Should I set Cache-Control public on a page served behind a CDN?"),
+    ("Is max-age=3600 one hour?", "Is max-age=60 one minute?"),
+]
+
+
+@pytest.mark.parametrize("asked,cached", CONTRASTS)
+def test_close_vectors_of_another_question_never_hit(engine, asked, cached):
+    """Exact repeats only, for every embedder: similarity alone (here 1.0) never makes a hit (final-review ruling)."""
+    sid = new_session(engine, mode="qa")
+    slug, emb = _slug(engine, sid), _OneDirection()
+    answer_cache.store(engine, emb, roadmap=slug, mode="qa", question=cached, answer="the other answer",
+                       sources=[PASSAGE])
+    assert answer_cache.lookup(engine, emb, roadmap=slug, mode="qa", question=asked) is None
+    hit = answer_cache.lookup(engine, emb, roadmap=slug, mode="qa", question=cached.upper() + "  ")
+    assert hit is not None and hit["answer"] == "the other answer"  # the exact repeat still hits
+
+
+async def test_close_vectors_miss_through_the_teacher(engine, clear_memo, gw):  # noqa: F811
+    """The same through a turn: a semantic embedder's near-identical vectors do not serve another question's answer."""
+    rt = make_runtime(engine, gateway=gw, url_resolver=public_resolver, settings=Settings(), embedder=_OneDirection())
+    sid = new_session(engine, mode="qa")
+    with fake_llm.script([_route(), *_kb_answer()]):
+        await run(rt, sid, {"text": CONTRASTS[0][1]})
+    other = _next_session(engine, sid)
+    sent = len(_teacher_requests())
+    with fake_llm.script([_route(), *_kb_answer("No-cache revalidates.")]):
+        events = await run(rt, other, {"text": CONTRASTS[0][0]})
+    assert len(_teacher_requests()) == sent + 2 and _reply(events)["text"].startswith("No-cache revalidates.")
     [lookup] = _spans(events, "cache_lookup")
     assert lookup["hit"] is False
 
@@ -285,6 +333,42 @@ async def test_web_sourced_answer_not_stored(engine, rt):
     assert lookup["hit"] is False and _rows(engine, _roadmap_id(engine, sid)) == []
 
 
+async def test_answer_after_an_uncited_web_tool_not_stored(engine, rt):
+    """A web tool ran but the answer cites only the roadmap: the answer may still rest on the web page, so it is not
+    stored (no web source is listed, yet the turn was not roadmap-only)."""
+    sid = new_session(engine, mode="qa")
+    with fake_llm.script([_route(), FakeReply(tool_uses=[("kb__search", {"query": "pods"}),
+                                                         ("web__search", {"query": "pods"})]),
+                          FakeReply(text="A pod is the smallest deployable unit.", citations=[0])]):
+        events = await run(rt, sid, {"text": QUESTION})
+    reply = _reply(events)
+    assert reply["sources"]["roadmap"] and reply["sources"]["web"] == [] and reply["notice"] is None
+    assert _rows(engine, _roadmap_id(engine, sid)) == []
+
+
+async def test_failed_fact_recall_bypasses_the_cache(engine, rt, memory, monkeypatch, caplog):
+    """If recalling facts fails (embedder or database error) the turn goes on with no facts, but the facts are
+    unknown, so the turn neither reads nor feeds the cache."""
+    from backend.tutor.tutor import teacher
+
+    def broken(*a, **k):
+        raise RuntimeError("embedder down")
+
+    sid = new_session(engine, mode="qa")
+    _store(engine, _slug(engine, sid))  # a cached answer for this exact question exists
+    monkeypatch.setattr(teacher, "recall", broken)
+    sent = len(_teacher_requests())
+    with caplog.at_level(logging.WARNING, logger=teacher.__name__), \
+            fake_llm.script([_route(), *_kb_answer("From the model.")]):
+        events = await run(rt, sid, {"text": QUESTION})
+    assert _reply(events)["text"].startswith("From the model.") and len(_teacher_requests()) == sent + 2
+    assert _spans(events, "cache_lookup") == []
+    assert len(_rows(engine, _roadmap_id(engine, sid))) == 1  # only the row put in by hand
+    assert "learner facts recall failed: RuntimeError" in caplog.text
+    sent_turn = _teacher_requests()[-1]["messages"][0]["content"]
+    assert "Things the learner told you" not in str(sent_turn)
+
+
 async def test_answer_without_roadmap_sources_not_stored(engine, rt):
     sid = new_session(engine, mode="qa")
     with fake_llm.script([_route(), FakeReply(text="From memory.")]):
@@ -307,10 +391,14 @@ def test_storable_and_cacheable_turn():
         sources: list = dataclasses.field(default_factory=lambda: [PASSAGE])
 
     assert answer_cache.storable(Result(), [], None)
+    assert answer_cache.storable(Result(), [], None, ["kb__search", "kb.search", "learner__recall"])
     assert not answer_cache.storable(Result(stop="budget"), [], None)
     assert not answer_cache.storable(Result(sources=[]), [], None)
     assert not answer_cache.storable(Result(), [{"url": K8S}], None)
     assert not answer_cache.storable(Result(), [], "a notice")
+    for web_tool in ("web__search", "web.search", "web__fetch", "web.fetch", "browser__navigate",
+                     "browser.snapshot"):
+        assert not answer_cache.storable(Result(), [], None, ["kb__search", web_tool]), web_tool
     qa = {"mode": "qa"}
     assert answer_cache.cacheable_turn(qa, {"text": QUESTION}, [])
     assert not answer_cache.cacheable_turn({"mode": "tutor"}, {"text": QUESTION}, [])
@@ -382,7 +470,7 @@ def test_lookup_is_scoped_by_roadmap_mode_and_embedder(engine):
     _store(engine, slug)
     look = lambda **kw: answer_cache.lookup(engine, **{"embedder": HashEmbedder(), "roadmap": slug,  # noqa: E731
                                                        "mode": "qa", "question": QUESTION, **kw})
-    assert look()["similarity"] >= answer_cache.SIMILARITY
+    assert look()["answer"] == ANSWER
     assert look(roadmap=_slug(engine, other)) is None
     assert look(mode="tutor") is None
     assert look(embedder=HashEmbedder(dim=32)) is None  # another embedder's vectors are never compared

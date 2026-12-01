@@ -183,6 +183,11 @@ eval's `recall_in_reply` went from 0% to 100% with this change (baseline in
   `retention_days` ago.
 - Turning it off deletes the threads of ended sessions that kept theirs, before the settings change (R14).
   Active sessions are left alone; the curator decides when they end, from the consent in force then.
+- Cached answers ([Answer cache](#answer-cache)) are tutor-derived data, like summaries, not raw messages: the
+  question is kept only as a digest, the answer as the learner saw it. One can outlive its session's thread (raw
+  messages off) or a session delete (`DELETE /api/sessions/{id}`) for at most `ANSWER_CACHE_TTL_DAYS` (default 7),
+  after which `expire-answer-cache` deletes it. Revoking this consent, or personal memory, deletes every cached
+  answer at once, and they are in the export.
 
 **The sweep** (`tutor/retention.py`) runs at startup and every 6 h (`RETENTION_EVERY_S` = 21,600). In order:
 
@@ -209,8 +214,8 @@ eval's `recall_in_reply` went from 0% to 100% with this change (baseline in
 
 **Other privacy controls.** `DELETE /api/sessions/{id}` (ended sessions only) removes the thread and the row;
 `DELETE /api/roadmaps/{slug}/progress/{skill_id}` resets a skill; `GET /api/learner/export` downloads everything
-(settings, facts without embeddings, progress, sessions, study settings, plans, and the kept raw messages) redacted, as
-`roadmap-tutor-export.json`.
+(settings, facts without embeddings, progress, sessions, study settings, plans, cached answers without their question
+digest, and the kept raw messages) redacted, as `roadmap-tutor-export.json`.
 
 **No agent remembers or forgets (M7).** The teacher has `learner.recall` only; no agent's allow-list includes
 `learner.remember` or `learner.forget`. Facts are written only by the curator when a session ends (with
@@ -329,38 +334,51 @@ and both buttons are disabled. The expiry comes from the `interrupt` event's `ex
 
 ## Answer cache
 
-A qa-mode question asked again gets the earlier answer without a model call (D12, `tutor/answer_cache.py`, the
-`answer_cache` table).
+A qa-mode question asked again, word for word, gets the earlier answer without a model call (D12,
+`tutor/answer_cache.py`, the `answer_cache` table).
 
 **What is looked up.** Only the first turn of a qa-mode session (no earlier messages), when it is free text with no
 URL in it. Tutor-mode turns, later turns of a session, button actions and questions that name a URL are never looked
 up or stored.
 A turn whose context lists the learner's remembered facts (personal memory on and at least one fact recalled) skips
 the cache entirely, so an answer tailored to the learner is never stored and a learner with facts always gets a
-tailored answer.
+tailored answer. So does a turn whose fact recall failed (an embedder or database error): it is answered without
+facts, but whether the learner has facts that would tailor it is unknown.
 
 **What is stored.** The answer the learner saw (links already sanitised) and its roadmap sources, only when the
-teacher's tool loop ended normally, the answer cites the roadmap, it has no web sources and it raised no notice (no
+teacher's tool loop ended normally, the answer cites the roadmap, it has no web sources, no web tool ran in the turn
+(`web.search`, `web.fetch`, `browser.*`: an answer may rest on a page it does not cite) and it raised no notice (no
 step limit, no cut-off, no contradiction). The question itself is never stored (D3: learner messages are kept only
 under the raw-message consent). A row holds `question_digest`, the sha256 of the question's redacted
 (`backend/core/redact.py`) and normalized form (lower-cased, surrounding spaces and trailing `?`, `!` and `.`
 removed), and the embedding of that form.
 
-**A hit.** A row of the same roadmap, mode and embedder with cosine similarity of at least 0.95
-(`SIMILARITY`). The reply is the usual `reply` event (cached text and roadmap sources, no web sources, no notice), the
-turn and answer are appended to the session as for a model reply, and no model or tool is called. The lookup is a
-`cache_lookup` trace span (kind `cache`) with `hit` and the best `similarity`. A lookup or store that fails is logged
-and only loses the cache for that turn.
+**A hit: exact repeats only, with every embedder.** A row of the same roadmap, mode and embedder with the same
+`question_digest`, so the question must match after redaction and normalisation (case, surrounding spaces and
+trailing `?!.`); a reworded question, reordered words or a near-identical sentence miss. The newest such row is
+used. The reply is the usual `reply` event (cached text and roadmap sources, no web sources, no notice), the turn and
+answer are appended to the session as for a model reply, and no model or tool is called. The lookup is a
+`cache_lookup` trace span (kind `cache`) with `hit`. A lookup or store that fails is logged and only loses the cache
+for that turn.
 
-**With the hash embedder (`EMBEDDER=hash`), only exact repeats hit.** Its vectors are hashed bags of words with no
-meaning: a reworded question misses, and a hit also needs the same question digest, so reordered words or a
-near-identical sentence miss too. With `bge`, a paraphrase close enough to reach 0.95 hits.
+**Why no semantic matching.** Embedding similarity cannot tell contrasting questions apart. Measured with
+`bge-small-en-v1.5`: "does the no-cache directive stop the browser from storing the response on disk at all?" against
+the same question about no-store scores 0.987; `Cache-Control: private` against `public` behind a CDN 0.981; weak
+against strong ETags 0.982; `max-age=3600` (one hour) against `max-age=60` (one minute) 0.989. A 0.95 threshold would
+answer each with the other's answer. Semantic matching is deferred until an eval measures false hits; rows still
+keep the embedding of the normalised question, so it can be added without a migration.
 
 **Lifetime.** A row lives `ANSWER_CACHE_TTL_DAYS` (default 7): older rows are ignored by the lookup and deleted by
 the retention step `expire-answer-cache`. When a roadmap's ingestion settles (re-ingested, or a proposal approved
-and ingested), its rows are deleted, since the index the answers came from may have changed. Deleting a roadmap
+and ingested), or the built-in SDE roadmap is re-imported (`ingest/import_sde.py`), its rows are deleted, since the
+index the answers came from may have changed. Deleting a roadmap
 deletes its rows. Revoking personal memory (the purge of remembered facts) or the raw-message consent deletes every
 cached answer, in the same transaction as the consent change, since an answer may restate its question.
+
+**Privacy: cached answers are tutor-derived data,** like session summaries. The question is kept only as a digest,
+but the answer may restate it, so `GET /api/learner/export` lists every cached answer (roadmap, mode, answer, sources,
+`created_at`; not the digest or the embedding). See [Raw messages](#consent-and-retention) for how long one can
+outlive the conversation it came from.
 
 **Settings.** `ANSWER_CACHE` (default `true`; `false` turns off lookups and stores) and `ANSWER_CACHE_TTL_DAYS`
 (default 7, at least 1). The evals run with the cache off unless an eval turns it on (the cost eval).
@@ -452,8 +470,8 @@ Safety rests on these controls:
 - **Revoke is eventually complete.** A crash between a revoke's steps is finished by the next sweep, within 6 h.
 - **The summary cap is checked per batch.** Jobs running at the same time do not see each other's spend in flight,
   so the cap can be passed by up to one batch per worker.
-- The semantic answer cache for factual Q&A moves to Phase 6, where the cost eval measures it. Phase 4 memoises only
-  deterministic calls (`llm_memo`).
+- The answer cache (Phase 6) answers exact repeats only. Semantic matching waits for an eval that measures false
+  hits, since embedding similarity scores contrasting questions above 0.98 (see [Answer cache](#answer-cache)).
 
 ## Exports
 

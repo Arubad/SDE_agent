@@ -71,6 +71,17 @@ def test_import_sde_small(engine, clean, index, demo):
     assert index.client.count(index.collection, exact=True).count < n_points
 
 
+def test_reimport_invalidates_the_answer_cache(engine, clean, index, demo):
+    """Re-importing re-indexes the roadmap, so answers cached from the old index are dropped (D12)."""
+    from backend.tutor.tutor import answer_cache
+    imp.import_sde(engine, index, limit=5)
+    answer_cache.store(engine, EMB, roadmap="sde-mastery", mode="qa", question="What is topic0?",
+                       answer="Old answer.", sources=[{"url": "https://example.com/0"}])
+    assert answer_cache.lookup(engine, EMB, roadmap="sde-mastery", mode="qa", question="What is topic0?")
+    imp.import_sde(engine, index, limit=5)
+    assert answer_cache.lookup(engine, EMB, roadmap="sde-mastery", mode="qa", question="What is topic0?") is None
+
+
 def test_score_hits_child_vs_parent():
     from types import SimpleNamespace as NS
     hits = [NS(text="irrelevant words here", payload={"parent_id": "p1"}),
