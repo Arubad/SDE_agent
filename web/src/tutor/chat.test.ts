@@ -3,6 +3,7 @@ import { ApiError } from "../api";
 import {
   type ChatState,
   cacheHitRate,
+  tokenText,
   quizAnswers,
   initial,
   lanes,
@@ -163,6 +164,20 @@ describe("messagesFromServer", () => {
       session: { messages: [{ role: "assistant", content: "a [1]" }], reply_sources: { "0": sources }, today: null, pending: null },
     });
     expect(state.messages[0].sources).toEqual(sources);
+  });
+});
+
+describe("tokenText", () => {
+  it("counts every prompt token as input, with cache reads and writes in brackets", () => {
+    expect(tokenText(trace({ input_tokens: 10, cache_read_tokens: 0, cache_write_tokens: 6000, output_tokens: 1199 }))).toBe(
+      "6010 in (0 cached, 6000 written) / 1199 out",
+    );
+  });
+
+  it("leaves out the bracket when nothing touched the cache", () => {
+    expect(tokenText(trace({ input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 0 }))).toBe(
+      "0 in / 0 out",
+    );
   });
 });
 

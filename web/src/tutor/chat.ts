@@ -295,6 +295,17 @@ export function cacheHitRate(t: TurnTrace): number {
   return total > 0 ? t.cache_read_tokens / total : 0;
 }
 
+/**
+ * A turn's tokens. With prompt caching, `input_tokens` counts only the prompt that was neither read from nor
+ * written to the cache, so "in" is all three together, with the reads and writes shown in brackets.
+ */
+export function tokenText(t: TurnTrace): string {
+  const prompt = t.input_tokens + t.cache_read_tokens + t.cache_write_tokens;
+  const cache = t.cache_read_tokens || t.cache_write_tokens
+    ? ` (${t.cache_read_tokens} cached, ${t.cache_write_tokens} written)` : "";
+  return `${prompt} in${cache} / ${t.output_tokens} out`;
+}
+
 export function costText(usd: number): string {
   return `$${usd.toFixed(4)}`;
 }
