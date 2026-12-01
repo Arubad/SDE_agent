@@ -44,6 +44,9 @@ export interface Grade {
   id: string;
   score: number;
   feedback: string;
+  /** What the learner answered; absent on results from before it was sent. */
+  given?: string;
+  /** The reference answer. */
   answer: string;
   explanation: string;
 }

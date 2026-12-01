@@ -229,6 +229,15 @@ async def test_mcq_grading_updates_mastery_and_weak_spots(rt, sid, engine):
     assert fake_llm.requests == []
 
 
+async def test_grades_carry_the_learners_own_answer(rt, sid, engine):
+    # The result card shows "Your answer"; it must be what the learner sent, not the reference answer.
+    add_quizzed(engine, sid, [[_mcq(1), _mcq(2), _mcq(3)]])
+    await run(rt, sid, {"action": "quiz"})
+    res = _result(await run(rt, sid, {"resume": {"answers": {"q1": " B ", "q2": "wrong", "q3": "a3"}}}))
+    assert [g["given"] for g in res["grades"]] == [" B ", "wrong", "a3"]
+    assert [g["answer"] for g in res["grades"]] == ["b1", "b2", "b3"]
+
+
 async def test_two_of_three_correct(rt, sid, engine):
     add_quizzed(engine, sid, [[_mcq(1), _mcq(2), _mcq(3)]])
     await run(rt, sid, {"action": "quiz"})
@@ -263,8 +272,8 @@ async def test_omitted_short_answer_scores_zero(rt, sid, engine):
     await run(rt, sid, {"action": "quiz"})
     with fake_llm.script([FakeReply(json={"grades": []})]):
         res = _result(await run(rt, sid, {"resume": {"answers": {"q1": "?", "q2": "b2", "q3": "b3"}}}))
-    assert res["grades"][0] == {"id": "q1", "score": 0.0, "feedback": "Not graded.", "answer": SHORT["answer"],
-                                "explanation": "x"}
+    assert res["grades"][0] == {"id": "q1", "score": 0.0, "feedback": "Not graded.", "given": "?",
+                                "answer": SHORT["answer"], "explanation": "x"}
 
 
 # --- generated questions ----------------------------------------------------------------------------------

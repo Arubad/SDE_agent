@@ -249,8 +249,8 @@ def add_assessor(builder: StateGraph, deps: TutorDeps) -> Group:
                 score, feedback = _clamp(model[q["id"]].get("score")), str(model[q["id"]].get("feedback") or "")
             else:
                 score, feedback = 0.0, NOT_GRADED
-            grades.append({"id": q["id"], "score": score, "feedback": feedback, "answer": q["answer"],
-                           "explanation": q["explanation"]})
+            grades.append({"id": q["id"], "score": score, "feedback": feedback, "given": answers[q["id"]],
+                           "answer": q["answer"], "explanation": q["explanation"]})
         mean = sum(g["score"] for g in grades) / len(grades)
 
         def store_result() -> tuple[float, float]:
