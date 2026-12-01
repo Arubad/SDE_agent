@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChaU78aevM3FgAbftELTt",
+    "id": "msg_011Chb1NCYZLLbgU3BY96AWC",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\":\"Skip the basics, I know max-age is relative to the response Date/Age. Start with the shared-cache case: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that once the entry goes stale?\",\"done\":false}",
+        "text": "{\"message\": \"Skip the basics, I know what max-age does. Start with the freshness math: if a response has max-age=300 and an Age header of 120, how long is it still fresh, and does a shared cache use s-maxage over max-age when both are present?\", \"done\": false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 769,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 94,
+      "output_tokens": 87,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

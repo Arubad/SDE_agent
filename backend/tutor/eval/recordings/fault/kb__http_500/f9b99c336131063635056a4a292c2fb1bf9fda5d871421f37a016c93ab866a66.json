@@ -242,17 +242,17 @@
     }
   },
   "response": {
-    "id": "msg_011ChZvCcAWmYsogr869YvKN",
+    "id": "msg_011Chb1wGqh6GbMN6GAPes1m",
     "container": null,
     "content": [
       {
-        "id": "toolu_01Q9sVsvYK45P28YKUPZUkvb",
+        "id": "toolu_01FqSDfdvZVEUPddoe4c3zXd",
         "caller": {
           "type": "direct"
         },
         "input": {
           "roadmap": "eval-http-caching",
-          "query": "stale-while-revalidate"
+          "query": "stale-while-revalidate how it works"
         },
         "name": "kb__search",
         "type": "tool_use",
@@ -269,13 +269,13 @@
     "usage": {
       "cache_creation": {
         "ephemeral_1h_input_tokens": 0,
-        "ephemeral_5m_input_tokens": 0
+        "ephemeral_5m_input_tokens": 114
       },
-      "cache_creation_input_tokens": 0,
-      "cache_read_input_tokens": 2491,
+      "cache_creation_input_tokens": 114,
+      "cache_read_input_tokens": 2377,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 86,
+      "output_tokens": 89,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

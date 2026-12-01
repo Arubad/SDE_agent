@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor ran a quick check ('if a cache has a weak-tagged copy and the server returns a 304...'), and the learner's answer was confirmed and the earlier 304 confusion was clarified, so this passes. no_dumping: The first reply covers what an ETag is, how caches use it, and strong vs. weak tags, and the Last-Modified reply stacks four bullets plus a practical-use point, which is more than the learner's short questions called for, so this fails. cites: The second reply explaining the 304 carries no source and a stray link, and the first reply's citations were admitted to be ungrounded, so substantive factual replies lacked valid sourcing, which fails. follows_plan: The tutor stayed on the ETag and validation questions the learner asked, including the 'retrieved' and 'did it make stuff up' questions, without drifting into other topics, so this passes."
+}

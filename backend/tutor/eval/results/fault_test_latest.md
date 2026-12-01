@@ -1,7 +1,7 @@
 # Fault eval (split: test)
 
 - scenarios: 7, harness errors: 0
-- mode: replay (no spend; recorded cost $0.0047)
+- mode: replay (no spend; recorded cost $0.0058)
 
 | metric | value |
 |---|---|
@@ -15,9 +15,9 @@
 | scenario | split | fault fired | outcome | tool calls |
 |---|---|---|---|---|
 | kb/malformed_json | test | yes | completed | kb.search, kb.search, kb.search, web.search, web.fetch (error) |
-| kb/server_outage | test | yes | completed | learner.recall, web.search, web.fetch (error) |
-| web/http_500 | test | yes | completed | web.search (error), kb.search, web.fetch (error), web.search (error) |
-| web/malformed_json | test | yes | completed | web.search, kb.search, web.fetch, web.fetch, web.search |
+| kb/server_outage | test | yes | completed | learner.recall |
+| web/http_500 | test | yes | completed | web.search (error), kb.search, web.search (error), web.fetch (error) |
+| web/malformed_json | test | yes | completed | web.search, kb.search, web.search, web.fetch, web.fetch |
 | web/server_outage | test | yes | completed | kb.search |
 | ingest/worker_crash | test | yes | roadmap ready, completed: yes, unreported: 0 | why-cache: done; cache-control: done; simulator: done |
 | ingest/render_outage | test | yes | roadmap ready_with_gaps, completed: yes, unreported: 0 | why-cache: done; cache-control: done; simulator: skipped (needs_browser) |

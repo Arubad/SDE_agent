@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: Tutor runs a check at the start, then a quiz with the learner answering Q1 and Q2, and corrects the learner's error on the Age 45/90 case and the must-revalidate/stale-if-error conflict; passes. no_dumping: Early replies are long with multiple steps and sections (Step 1-3 plus check plus extras), and the later replies pack many caveats, so replies are often longer than the learner's precise questions called for; this is borderline but the fail condition about lists of every fact at once is arguably met in the first and second tutor turns. cites: Factual replies carry sources, but later replies (the conflict, the RFC 9111/5861 model, the window boundaries, browser support) rely on general knowledge with no source, and some cited sources are attached to claims they do not support (e.g. stale-if-error cited to max-age page); the tutor does flag ungrounded claims, but substantive factual replies still lack grounding, so fail. follows_plan: The session stays on Cache-Control freshness and directive selection, which is today's skill, and answers the learner's questions; passes."
+}

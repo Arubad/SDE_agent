@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou have read a little about HTTP caching and hold two misconceptions. First, you misread `max-age` as an expiry date: you think it names a calendar date and time when the response expires, not a number of seconds. Second, you keep mixing up the skills: you blur Cache-Control directives with ETag validation (for example you think an ETag decides how long a copy stays fresh, and that no-cache means never store). Hold on to these ideas until the tutor clearly corrects them, then only partly accept the correction and slip back once. You write short messages.\n\nYour goal for this session:\nThis is a free question-and-answer session. You want to understand ETags: what an ETag is, how a client revalidates a cached copy with If-None-Match and a 304 response, and how ETags compare to Last-Modified. Ask your own questions one at a time and follow up on the answers. When your questions are answered, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a free question-and-answer session.\n\nYou: Hi! So I think I get Cache-Control now, max-age is basically a date when the response expires, right? Also I'm confused, does the ETag decide how long the copy stays fresh? Can you explain what an ETag actually is?\n\nTutor: Your max-age idea is close, but one detail is off. max-age is a **duration**, not a date. The clock starts when the origin generates the response, and the cache counts the time it has been stored and in transit. A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[1] The older `Expires` header is the one that holds an absolute date, and when a response carries both Expires and max-age, max-age wins.[2]\n\nFreshness is only the first step. A cached response is either fresh or stale. While it is fresh, a cache may hand it out without contacting the origin. Once it is stale, the cache should validate it first.[3]\n\nSo no, the ETag does not decide how long the copy stays fresh. max-age does that. The ETag is used when a copy is stale.\n\n**What an ETag is:** a version identifier the origin attaches to a response. When a stale copy needs checking, the cache sends the request again with an If-None-Match header carrying the stored ETag. The origin compares that tag with the tag of its current version.[4] If they match, the origin answers with status 304 Not Modified and no body.[4] The cache then keeps its copy and treats it as fresh again. If the tags differ, the origin sends the new body with its new ETag.\n\nPut simply: max-age controls when the cache stops trusting its copy, and the ETag lets it cheaply ask \"is my version still the current one?\" without downloading everything again.\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [4] Conditional requests with ETags (https://cachebook.example/validation/etags)\n\nYou: Okay, so max-age is a duration, not a date. Got it. But then what's the difference between an ETag and Last-Modified? Both seem like they tell the cache whether its copy is still good.\n\nTutor: Both are validators: each lets the cache ask the origin whether its stored copy still matches the current resource. They differ in what they compare.\n\n- **Last-Modified is a date.** The cache sends back the stored date in an If-Modified-Since header, and the question becomes whether anything changed after that time. If the resource has not changed since then, the origin answers 304 Not Modified without a body, exactly as with an ETag.[1]\n- **An ETag is an opaque version tag.** It doesn't need to mean anything about time. The cache sends it back in If-None-Match, and the origin checks whether that exact version is still current.\n\nThe date has real weaknesses. Dates in HTTP have a resolution of one second. A resource that changes twice within the same second can produce two versions with the same Last-Modified value, and a cache would wrongly treat them as identical.[2] Dates can also go backwards after a restore from backup, and servers behind a load balancer may disagree slightly about a file's time. That's why an ETag is the more reliable validator.[2] When a response has both, the cache sends both conditions and the origin should give If-None-Match priority.\n\nBoth validators only matter once a copy is stale. Freshness still comes from max-age. A practical recipe for many sites is to give versioned assets a long max-age and no validation at all, and to give HTML pages a short or zero freshness lifetime together with an ETag.[3]\n\nA correction to my last answer: I gave it without searching the roadmap first. The ETag mechanics I described match the roadmap's ETag material, but I hadn't checked the sources, so treat that answer as unverified until you've read the roadmap's validation section.\n  Sources: [1] Last-Modified and revalidation (https://cachebook.example/validation/last-modified); [2] Last-Modified and revalidation (https://cachebook.example/validation/last-modified); [3] Last-Modified and revalidation (https://cachebook.example/validation/last-modified)\n\nYou: Okay, so the ETag is the version tag and Last-Modified is the date. But wait, if max-age is just a duration, does the ETag still matter once the copy is fresh? And could you show me what the request and the 304 response actually look like?\n\nTutor: **While the copy is fresh, the ETag isn't consulted.** The cache serves its stored copy without contacting the origin, so the tag plays no part in that reuse. The ETag only matters once the copy is stale or when a directive forces a check. The roadmap describes no-cache as one such case: the cache may keep the response but must check with the origin before every reuse.\n\nA few other rules also change this:\n- With `stale-while-revalidate`, a cache may serve a stale copy for a set time while it fetches a fresh one in the background.\n- With `must-revalidate`, a stale copy can't be served without a successful check, even if the origin is unreachable.\n\n**Example exchange.** The roadmap doesn't include a literal wire example, so this is my illustration of the format. Check it against the ETag validation section when you read it.\n\nThe cache's stale request:\n```\nGET /style.css HTTP/1.1\nHost: example.com\nIf-None-Match: \"v42\"\n```\n\nThe origin's reply when the tag still matches:\n```\nHTTP/1.1 304 Not Modified\nETag: \"v42\"\nCache-Control: max-age=600\n```\n\nThe 304 has no body. The cache keeps its stored body, takes the new lifetime from the 304's headers, and serves the copy as fresh again.\n\nIf the file had changed, the origin would instead return `200 OK` with the new body and an ETag such as `\"v43\"`, and the cache would replace its copy.\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011Chb1j27qKzaejQiwCGry4",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\":\"Okay, that 304 example helps. So the cache just sends the stored tag and the origin says 304 if it still matches. But is the ETag ever used when the copy is fresh, or only after max-age runs out? Also, does no-cache mean the cache can't store the response at all?\",\"done\":false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2705
+      },
+      "cache_creation_input_tokens": 2705,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 99,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

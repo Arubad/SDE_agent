@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are a senior backend engineer who already knows HTTP caching well. You want precise, technical answers and you probe edge cases: s-maxage versus max-age in shared caches, must-revalidate, weak versus strong ETags, and which of If-None-Match and If-Modified-Since wins. You get impatient with over-simplified explanations. You write concise messages.\n\nYour goal for this session:\nThis is a free question-and-answer session. You want to understand ETags: what an ETag is, how a client revalidates a cached copy with If-None-Match and a 304 response, and how ETags compare to Last-Modified. Ask your own questions one at a time and follow up on the answers. When your questions are answered, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a free question-and-answer session.\n\nYou: Let's start with the basics. What exactly is an ETag, and how does it differ from a Last-Modified header in terms of what the server is actually comparing?\n\nTutor: An ETag is a version identifier that the origin attaches to a response. The server compares a tag it has been handed against the tag of its current version. To validate a stale copy, the cache sends the request again with an If-None-Match header carrying the stored ETag. The origin compares that tag with the tag of its current version.[1] If they match, the server replies 304 with no body. If they differ, it sends a full 200 with the new body and a new tag.\n\nLast-Modified is a timestamp, not an identifier. An origin can send a Last-Modified header holding the time the resource last changed, and a cache can later ask whether anything changed after that time.[2] The cache sends that date back in an If-Modified-Since header, and the server checks whether the resource has changed since that moment.\n\nSo the difference is what gets compared:\n\n- **ETag:** the server checks whether the stored version is the same as the current one, with no reference to time.\n- **Last-Modified:** the server checks whether the resource changed after a given time.\n\nThe source also explains why ETags are considered more reliable. Dates in HTTP have a resolution of one second. A resource that changes twice within the same second can produce two versions with the same Last-Modified value, and a cache would wrongly treat them as identical.[3] Date validation also breaks when dates can also move backwards, for example when a file is restored from an older backup[3]. When a response carries both validators, the origin is expected to give If-None-Match priority.[3]\n\nA quick check: if a file is restored from an old backup, which validator would you expect to give a wrong answer, and why?\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags); [2] Last-Modified and revalidation (https://cachebook.example/validation/last-modified); [3] Last-Modified and revalidation (https://cachebook.example/validation/last-modified)\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011Chb1rbzzELdyoYaR9bifd",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\":\"Fine, Last-Modified gives the wrong answer on a restore from backup, since the date can move backwards and look older than the cached copy. But that's the easy part. Two things: if a response carries both ETag and Last-Modified, and the client sends both If-None-Match and If-Modified-Since, which one does the origin evaluate and does it ignore the other entirely? And is a weak ETag (W/...) acceptable for a byte-range request or does that need a strong one?\",\"done\":false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 1357
+      },
+      "cache_creation_input_tokens": 1357,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 162,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and the quiz, and corrects the learner's mistakes (e.g., the no-cache/ETag confusion, the 60s-vs-304 freshness point), so it passes. no_dumping: Replies are long in places (the first answer covers three topics, and the last reply covers several points plus corrections), but most stay focused on what was asked, so it is borderline; the first reply covers three separate questions the learner asked, which is reasonable. Passing on balance. cites: Early factual replies carry numbered sources, but the tutor later admits it never searched the roadmap, and the 'cited' passages it gave were not actually grounded; the tutor also cites sources for the no-cache explanation that it then disclaims as general knowledge, so substantive factual replies lack valid grounding. Fail. follows_plan: The lesson stays on Cache-Control, freshness, ETag, and no-cache/no-store, all within the plan's skill, so it passes."
+}

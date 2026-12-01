@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor asked a quiz at the start (restore-from-backup), the learner answered it correctly, and the tutor repeatedly asked check questions, which the learner resisted; the tutor also refused to confirm unverified claims like the If-Range rule and the header-merge rule rather than letting them stand. no_dumping: Replies are fairly long in places, especially the multi-part corrections, but each mostly answers the specific question asked and stays at a readable length. cites: Factual replies about ETag, Last-Modified and weak tags carry bracketed sources matching the roadmap URLs, and the one unsourced claim (Content-Type on a 304) is explicitly labelled as general knowledge rather than roadmap material. follows_plan: In this Q&A session the tutor answered the learner's actual questions (ETag vs Last-Modified, If-Range, 304 headers, Content-Type, ETag replacement) and stayed within HTTP caching, with the off-roadmap RFC points flagged as unverified."
+}

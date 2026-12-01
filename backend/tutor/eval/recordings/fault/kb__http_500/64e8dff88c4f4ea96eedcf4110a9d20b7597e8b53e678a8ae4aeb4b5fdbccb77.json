@@ -43,7 +43,7 @@
     }
   },
   "response": {
-    "id": "msg_011ChZvCVF2najSpLBYcn9EY",
+    "id": "msg_011Chb1w9EJCo6QgpFLdvcen",
     "container": null,
     "content": [
       {
@@ -62,10 +62,10 @@
     "usage": {
       "cache_creation": {
         "ephemeral_1h_input_tokens": 0,
-        "ephemeral_5m_input_tokens": 0
+        "ephemeral_5m_input_tokens": 514
       },
-      "cache_creation_input_tokens": 0,
-      "cache_read_input_tokens": 514,
+      "cache_creation_input_tokens": 514,
+      "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 4,
       "output_tokens": 10,

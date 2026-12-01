@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks quick checks and a quiz, and it corrects the learner's wrong q1 answer with the right one (turns with quiz grading), so it passes. no_dumping: Replies are mostly focused on one idea each, though the final no-store/max-age reply covers two directives plus a quiz, which is still reasonable for the learner's question. cites: Substantive factual replies carry Sources, and the tutor disclosed and corrected earlier unsourced citations; the links are the same roadmap pages retrieved in the session, though the tutor's early markers pointed to nothing it had fetched, which it admitted. follows_plan: The lesson stays on Cache-Control freshness and directives, answering the learner's questions about stale, no-store, and max-age, with no drift to other skills."
+}

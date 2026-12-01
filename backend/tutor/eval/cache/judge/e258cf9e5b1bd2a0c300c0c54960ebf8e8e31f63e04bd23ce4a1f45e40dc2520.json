@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly ends turns with check-your-understanding questions and corrects the learner's error (e.g., the 'both present' framing and the 'strong vs weak on PUT' point), so it passes. no_dumping: Replies are long and dense in places (the first answer covers definition, guarantee, usage, and strong/weak together), but the later replies stay focused on the learner's specific questions, so this is borderline; the opening reply bundles several ideas, which pushes it toward failing. cites: The roadmap-based claims cite [1] and [2], but many substantive factual replies (the 304 evaluation order, RFC section claims, Last-Modified handling) carry no source and are explicitly answered from memory, so substantive factual replies show no source, which fails. follows_plan: This is a free Q&A session and the tutor answers the learner's actual questions within HTTP caching, including the If-Modified-Since and weak-tag questions, so it passes."
+}

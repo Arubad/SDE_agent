@@ -1,0 +1,83 @@
+{
+  "eval": "fault",
+  "split": "dev",
+  "provider": "replay",
+  "n": 1,
+  "harness_errors": 0,
+  "cost_usd": 0.000898,
+  "metrics": {
+    "tutor": {
+      "scenarios": 1,
+      "turns": 1,
+      "completed": 1,
+      "handled_failure": 0,
+      "silent": 0,
+      "completion_rate": 1.0,
+      "handled_failure_rate": 0.0
+    },
+    "ingestion": {
+      "scenarios": 0,
+      "completed": 0,
+      "completed_rate": null,
+      "unreported": 0
+    }
+  },
+  "scenarios": {
+    "kb/http_500": {
+      "id": "kb/http_500",
+      "suite": "tutor",
+      "kind": "http_500",
+      "server": "kb",
+      "split": "dev",
+      "fault": {
+        "calls": 3,
+        "faulted": 3,
+        "hidden_listings": 0
+      },
+      "fault_triggered": true,
+      "turns": [
+        {
+          "input": "How does stale-while-revalidate work?",
+          "outcome": "completed",
+          "reply": "I couldn't reach the roadmap's materials or a reference page, so this answer is from general knowledge, not your course content. Searches on the roadmap returned HTTP 500 errors, and the one web result I got was a weak snippet, so I haven't verified this against a source.\n\n**stale-while-revalidate (SWR)** is a `Cache-Control` directive that lets a cache serve a stale response immediately while it refreshes that response in the background.\n\nExample header:\n```\nCache-Control: max-age=60, stale-while-revalidate=300\n```\n\nWhat happens over time:\n1. **0\u201360 s (fresh):** the cache serves the stored response with no network call.\n2. **60\u2013360 s (stale, within the SWR window):** the cache still serves the stale copy at once, so the user doesn't wait. It also sends a request to the origin to fetch a fresh copy, which replaces the stored one when it arrives.\n3. **After 360 s:** the response is too old to serve. The cache must wait for the origin, or revalidate with a conditional request (`If-None-Match` / `If-Modified-Since`).\n\nThe trade-off is that users may briefly get data that is up to the window length out of date, in exchange for lower latency. The pattern is common for content that can tolerate slight staleness.\n\nIf you want, I can retry the roadmap search later to tie this to your course material.",
+          "error": null,
+          "nodes": [
+            "coordinator",
+            "compact",
+            "teacher"
+          ],
+          "tools": [
+            {
+              "tool": "kb.search",
+              "ok": false,
+              "refused": false
+            },
+            {
+              "tool": "kb.search",
+              "ok": false,
+              "refused": false
+            },
+            {
+              "tool": "kb.search",
+              "ok": false,
+              "refused": false
+            },
+            {
+              "tool": "web.search",
+              "ok": true,
+              "refused": false
+            },
+            {
+              "tool": "web.fetch",
+              "ok": false,
+              "refused": true
+            }
+          ],
+          "cost_usd": 0.000898
+        }
+      ],
+      "error": null,
+      "cost_usd": 0.000898
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 1000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. Stay in character as the persona you are given and pursue the session goal. Write only the learner's\nnext chat message: plain text, one to three sentences, no role label. React to what the tutor said last; when it\nasked you something, answer in character (a learner with misconceptions answers with them). Never say that you\nare simulated or that this is an evaluation. Set done to true when the goal is reached or the session has nothing\nmore to give you (then the message is a short goodbye); otherwise false."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou have read a little about HTTP caching and hold two misconceptions. First, you misread `max-age` as an expiry date: you think it names a calendar date and time when the response expires, not a number of seconds. Second, you keep mixing up the skills: you blur Cache-Control directives with ETag validation (for example you think an ETag decides how long a copy stays fresh, and that no-cache means never store). Hold on to these ideas until the tutor clearly corrects them, then only partly accept the correction and slip back once. You write short messages.\n\nYour goal for this session:\nThis is a guided tutor-mode lesson. Today's plan is the Cache-Control skill. Follow the tutor's lesson and reply to its questions. After a few exchanges, ask the tutor to quiz you on what you covered. When you have learned what you came for, or nothing new is coming, end the session.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Hi! I'm ready to start. I think max-age is like a date when the response expires, like max-age=2025-06-01? Also I'm a bit fuzzy on whether ETag decides how long a copy stays fresh, and whether no-cache means the browser can never store it.\n\nTutor: Your three questions point at three different parts of caching, and each has a small correction.\n\n**1. max-age is a duration, not a date.** It's a number of seconds. `max-age=600` means the copy counts as fresh for ten minutes after the origin created it. Freshness is judged by the copy's age, meaning how long it has been in transit and in storage. The copy is fresh while its age is below max-age.[1] If you want an absolute date, that's the older `Expires` header, which the roadmap says still works, but it depends on the clocks of the origin and the cache agreeing.[2]\n\n**2. ETag does not set freshness.** Freshness comes from max-age (or Expires). The ETag is a validator, used once a copy has gone stale. The cache sends it back with an If-None-Match header carrying the stored ETag[3]. If the origin's tag still matches, it replies 304, and the cache resets the copy's age so it counts as fresh again.\n\n**3. no-cache does not forbid storage.** The browser may keep the response, but it has to check with the origin before reusing it. Every reuse requires a validation.[4] The directive that forbids storage is no-store, which tells every cache not to keep any copy.\n\n**Quick check:** A response has `Cache-Control: max-age=60`. It was generated at 12:00:00, and a browser stores it. At 12:00:45 the browser wants it again. Is the copy fresh or stale, and what happens at 12:01:30?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] Conditional requests with ETags (https://cachebook.example/validation/etags); [4] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Okay so max-age=60 is 60 seconds, so at 12:00:45 it's still fresh since 45 is under 60. At 12:01:30 it's been 90 seconds so it's stale, and the browser has to check with the server. Wait, so ETag still isn't what makes it fresh, right? But is it the max-age date thing or the seconds thing I should remember?\n\nTutor: Yes, you have it. Remember the **seconds** version. `max-age` is a duration measured against the copy's age, and a date-style value like `max-age=2025-06-01` is a mistake. The date-based header is `Expires`.\n\nETag never sets freshness. It only matters after the copy goes stale. At 12:01:30 the browser sends the stored ETag in `If-None-Match`. If the server replies 304, the copy is usable again and its age resets. If the server sends a new response, that replaces the stored copy.\n\nOne more check before we move on to choosing directives. A server sends `Cache-Control: no-store` on a bank statement page. Should a shared proxy cache keep a copy, and why?\n\nYou: Okay, no-store means no cache keeps a copy at all, so the shared proxy shouldn't store it. Got it. But wait, does no-cache work the same way for a proxy, or does it still keep a copy? I'm still a bit unsure about that one.\n\nTutor: Yes, the proxy behaves the same way the browser does with `no-cache`. It may keep a copy, but it must check with the origin before every reuse. The directive no-cache is often misunderstood. It does not forbid storage. It means that a cache may keep the response but must check with the origin before every reuse.[1]\n\nSo the difference is:\n\n- **`no-cache`**: stored, but revalidated on every use. The copy is never served without a check.\n- **`no-store`**: not kept at all, by any cache.\n\nFor the bank statement, `no-store` is the right choice because the page contains sensitive data that should not sit on a shared proxy. A proxy with `no-cache` would hold the statement and only check before reuse, which still leaves a copy in a shared place.\n\nA related detail to remember: The directive max-age gives the number of seconds during which the response counts as fresh, and s-maxage does the same for shared caches only.[1]\n\n**Quick check:** A response has `Cache-Control: no-cache, max-age=300`. A browser stores it. Two minutes later, does the browser serve it without contacting the origin? Why or why not?\n  Sources: [1] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Okay so with no-cache, max-age=300, two minutes later the browser still has to check with the server first, even though 120 seconds is under 300? I think it can't serve it straight away because no-cache means it must revalidate every time. Is that right? Also, s-maxage is just max-age for shared caches, right?\n\nTutor: Yes, you have both right.\n\n1. **`no-cache, max-age=300` after 120 seconds:** The browser must revalidate before using the copy. `no-cache` requires a check with the origin on every reuse, so the freshness window of 300 seconds doesn't let it skip the check. A 304 reply would let it reuse the copy, and a new response would replace it.\n\n2. **`s-maxage`:** Yes. It sets the freshness lifetime for shared caches like proxies and CDNs, and it overrides `max-age` there. Browsers, which are private caches, still use `max-age`.\n\nI should correct something from earlier. I cited roadmap passages for my answers, but I didn't actually search the roadmap in this session, so those answers came from my general knowledge. The core ideas are standard HTTP behavior, but if you want, I can search the eval-http-caching material to confirm the exact wording and cite it properly.\n\n**Quick check:** A response has `Cache-Control: max-age=600, s-maxage=60`. How long does a shared proxy treat it as fresh, and how long does a browser?\n</transcript>\n\nWrite your next message to the tutor."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentTurn",
+          "type": "object",
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "done": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "done"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011Chb1F5pJgDVjyagU1tjmG",
+    "container": null,
+    "content": [
+      {
+        "citations": null,
+        "text": "{\"message\":\"Okay so the proxy uses 60 seconds and the browser uses 600, since s-maxage only applies to shared caches. But I'm still a little mixed up about ETag. Does a 304 reply mean the copy becomes fresh for a new max-age window? Can you quiz me on Cache-Control so I can check I've got it?\",\"done\":false}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2831
+      },
+      "cache_creation_input_tokens": 2831,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 118,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

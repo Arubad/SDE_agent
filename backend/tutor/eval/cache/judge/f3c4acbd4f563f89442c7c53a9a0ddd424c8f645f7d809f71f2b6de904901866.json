@@ -1,0 +1,7 @@
+{
+  "checks_understanding": false,
+  "no_dumping": false,
+  "cites": true,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor rarely asks the learner to answer or apply anything; it mostly explains, and the learner's understanding is confirmed rather than tested, though it did correct the learner's implicit claims about the 304 and precedence only by restating. No quiz or question back to the learner appears, so this fails. no_dumping: Several replies are long and cover many ideas at once (e.g., the ETag overview, the Last-Modified comparison, and the multi-bullet roadmap recap), far longer than the learner's short questions called for, so this fails. cites: Factual replies carry numbered sources that match the listed URLs, and the links are the roadmap's own pages, so this passes. follows_plan: The learner asked about ETag, validators, and the trustworthiness of sources; the tutor stayed on HTTP caching validation and answered those questions, so this passes."
+}

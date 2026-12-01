@@ -1,7 +1,7 @@
 # Fault eval (split: dev)
 
 - scenarios: 1, harness errors: 0
-- mode: replay (no spend; recorded cost $0.0010)
+- mode: replay (no spend; recorded cost $0.0009)
 
 | metric | value |
 |---|---|
@@ -14,4 +14,4 @@
 
 | scenario | split | fault fired | outcome | tool calls |
 |---|---|---|---|---|
-| kb/http_500 | dev | yes | completed | kb.search (error), kb.search (error), kb.search (error), web.search, web.fetch |
+| kb/http_500 | dev | yes | completed | kb.search (error), kb.search (error), kb.search (error), web.search, web.fetch (error) |

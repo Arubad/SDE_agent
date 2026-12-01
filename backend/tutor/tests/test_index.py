@@ -135,3 +135,15 @@ def test_video_duration_ends_last_chapter(engine, clean, index):
     with session_scope(engine) as s:
         rows = s.scalars(select(Section).where(Section.document_id == d.id).order_by(Section.ord)).all()
     assert [(r.start_s, r.end_s) for r in rows] == [(0.0, 60.0), (60.0, 150.0)]
+
+
+def test_embedded_qdrant_breaks_score_ties_the_same_way_on_every_machine():
+    # Embedded Qdrant ranks with numpy's default argsort, which is not stable and orders ties differently on
+    # x86 (SIMD sort) and arm64; replayed evals then send different passages to the model on CI than on a Mac.
+    # Importing the index module makes that sort stable: tied points come back in reverse insertion order.
+    from qdrant_client import models as qm
+    client = QdrantClient(":memory:")
+    client.create_collection("ties", vectors_config=qm.VectorParams(size=4, distance=qm.Distance.COSINE))
+    client.upsert("ties", points=[qm.PointStruct(id=i, vector=[1.0, 0.0, 0.0, 0.0]) for i in range(40)])
+    ids = [p.id for p in client.query_points("ties", query=[1.0, 0.0, 0.0, 0.0], limit=40).points]
+    assert ids == list(range(39, -1, -1))

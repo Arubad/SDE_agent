@@ -1,0 +1,7 @@
+{
+  "checks_understanding": false,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor never asks the learner to answer, explain or apply anything; it only explains and confirms the learner's restatements, so no quiz or check-question appears, though it does correct the learner's early max-age-as-date misconception in the first reply. no_dumping: Replies are fairly long and often cover several facts (freshness, ETag, validators, directives) at once, especially the first and second replies, which is more than a free Q&A learner's short questions called for. cites: Most factual replies carry numbered Sources, but several replies make factual claims (e.g. stale-while-revalidate, must-revalidate, resolution of one second, 304 header refresh) with citations that are reused or loosely matched, and the tutor's own illustrative wire example is disclosed as non-roadmap. follows_plan: This is a free Q&A session and the tutor stays on HTTP caching and answers the learner's questions about max-age, ETag, Last-Modified, no-cache and 304 handling, so it keeps to the asked topics."
+}

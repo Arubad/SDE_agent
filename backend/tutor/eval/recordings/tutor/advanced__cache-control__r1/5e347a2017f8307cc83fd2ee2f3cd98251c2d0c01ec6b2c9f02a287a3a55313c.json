@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChaU2ayGX2F3ZkHwp3tbC",
+    "id": "msg_011Chb1Gwhhr9eRCHMdoTLXv",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\":\"Skip the basics, I know max-age is relative to the response Date/Age. Start with the shared cache angle: if a response has both max-age=60 and s-maxage=300, what does a CDN use, and does must-revalidate change that?\",\"done\":false}",
+        "text": "{\"message\": \"Skip the basics, I know max-age and no-store. Start with the freshness calc: if a response has s-maxage=60 and max-age=300, and it sits in a shared proxy, what's the effective freshness lifetime there, and does must-revalidate change anything once it goes stale?\", \"done\": false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 0,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 86,
+      "output_tokens": 103,
       "output_tokens_details": {
         "thinking_tokens": 0
       },

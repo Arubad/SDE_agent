@@ -1,0 +1,94 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. The tutor has given you a quiz. Answer every question as your persona would, in character (a learner\nwith misconceptions answers with them; a beginner may get some wrong). For a multiple-choice question, answer with\nthe exact text of the option you pick; for a short-answer question, write one or two sentences."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou have read a little about HTTP caching and hold two misconceptions. First, you misread `max-age` as an expiry date: you think it names a calendar date and time when the response expires, not a number of seconds. Second, you keep mixing up the skills: you blur Cache-Control directives with ETag validation (for example you think an ETag decides how long a copy stays fresh, and that no-cache means never store). Hold on to these ideas until the tutor clearly corrects them, then only partly accept the correction and slip back once. You write short messages.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Hi! I'm ready to start. I think max-age is like a date when the response expires, like max-age=2025-06-01? Also I'm a bit fuzzy on whether ETag decides how long a copy stays fresh, and whether no-cache means the browser can never store it.\n\nTutor: Your three questions point at three different parts of caching, and each has a small correction.\n\n**1. max-age is a duration, not a date.** It's a number of seconds. `max-age=600` means the copy counts as fresh for ten minutes after the origin created it. Freshness is judged by the copy's age, meaning how long it has been in transit and in storage. The copy is fresh while its age is below max-age.[1] If you want an absolute date, that's the older `Expires` header, which the roadmap says still works, but it depends on the clocks of the origin and the cache agreeing.[2]\n\n**2. ETag does not set freshness.** Freshness comes from max-age (or Expires). The ETag is a validator, used once a copy has gone stale. The cache sends it back with an If-None-Match header carrying the stored ETag[3]. If the origin's tag still matches, it replies 304, and the cache resets the copy's age so it counts as fresh again.\n\n**3. no-cache does not forbid storage.** The browser may keep the response, but it has to check with the origin before reusing it. Every reuse requires a validation.[4] The directive that forbids storage is no-store, which tells every cache not to keep any copy.\n\n**Quick check:** A response has `Cache-Control: max-age=60`. It was generated at 12:00:00, and a browser stores it. At 12:00:45 the browser wants it again. Is the copy fresh or stale, and what happens at 12:01:30?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [3] Conditional requests with ETags (https://cachebook.example/validation/etags); [4] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Okay so max-age=60 is 60 seconds, so at 12:00:45 it's still fresh since 45 is under 60. At 12:01:30 it's been 90 seconds so it's stale, and the browser has to check with the server. Wait, so ETag still isn't what makes it fresh, right? But is it the max-age date thing or the seconds thing I should remember?\n\nTutor: Yes, you have it. Remember the **seconds** version. `max-age` is a duration measured against the copy's age, and a date-style value like `max-age=2025-06-01` is a mistake. The date-based header is `Expires`.\n\nETag never sets freshness. It only matters after the copy goes stale. At 12:01:30 the browser sends the stored ETag in `If-None-Match`. If the server replies 304, the copy is usable again and its age resets. If the server sends a new response, that replaces the stored copy.\n\nOne more check before we move on to choosing directives. A server sends `Cache-Control: no-store` on a bank statement page. Should a shared proxy cache keep a copy, and why?\n\nYou: Okay, no-store means no cache keeps a copy at all, so the shared proxy shouldn't store it. Got it. But wait, does no-cache work the same way for a proxy, or does it still keep a copy? I'm still a bit unsure about that one.\n\nTutor: Yes, the proxy behaves the same way the browser does with `no-cache`. It may keep a copy, but it must check with the origin before every reuse. The directive no-cache is often misunderstood. It does not forbid storage. It means that a cache may keep the response but must check with the origin before every reuse.[1]\n\nSo the difference is:\n\n- **`no-cache`**: stored, but revalidated on every use. The copy is never served without a check.\n- **`no-store`**: not kept at all, by any cache.\n\nFor the bank statement, `no-store` is the right choice because the page contains sensitive data that should not sit on a shared proxy. A proxy with `no-cache` would hold the statement and only check before reuse, which still leaves a copy in a shared place.\n\nA related detail to remember: The directive max-age gives the number of seconds during which the response counts as fresh, and s-maxage does the same for shared caches only.[1]\n\n**Quick check:** A response has `Cache-Control: no-cache, max-age=300`. A browser stores it. Two minutes later, does the browser serve it without contacting the origin? Why or why not?\n  Sources: [1] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Okay so with no-cache, max-age=300, two minutes later the browser still has to check with the server first, even though 120 seconds is under 300? I think it can't serve it straight away because no-cache means it must revalidate every time. Is that right? Also, s-maxage is just max-age for shared caches, right?\n\nTutor: Yes, you have both right.\n\n1. **`no-cache, max-age=300` after 120 seconds:** The browser must revalidate before using the copy. `no-cache` requires a check with the origin on every reuse, so the freshness window of 300 seconds doesn't let it skip the check. A 304 reply would let it reuse the copy, and a new response would replace it.\n\n2. **`s-maxage`:** Yes. It sets the freshness lifetime for shared caches like proxies and CDNs, and it overrides `max-age` there. Browsers, which are private caches, still use `max-age`.\n\nI should correct something from earlier. I cited roadmap passages for my answers, but I didn't actually search the roadmap in this session, so those answers came from my general knowledge. The core ideas are standard HTTP behavior, but if you want, I can search the eval-http-caching material to confirm the exact wording and cite it properly.\n\n**Quick check:** A response has `Cache-Control: max-age=600, s-maxage=60`. How long does a shared proxy treat it as fresh, and how long does a browser?\n\nYou: Okay so the proxy uses 60 seconds and the browser uses 600, since s-maxage only applies to shared caches. But I'm still a little mixed up about ETag. Does a 304 reply mean the copy becomes fresh for a new max-age window? Can you quiz me on Cache-Control so I can check I've got it?\n\n[quiz] Quiz on cache-control:\nq1 (mcq): A response carries Cache-Control: max-age=60 and Expires set to a date one hour ahead. Which freshness lifetime do caches use? Options: 60 seconds, because max-age takes precedence over Expires | One hour, because Expires is an absolute date | Zero seconds, because the two headers conflict | It is heuristic, because both headers are present\nq2 (mcq): An origin sends Cache-Control: s-maxage=3600, max-age=60. A browser (private cache) and a CDN (shared cache) both receive it. What lifetimes apply? Options: Browser 60 seconds, CDN 3600 seconds | Browser 3600 seconds, CDN 60 seconds | Both 3600 seconds | Both 60 seconds\nq3 (short): Explain why no-cache does not prevent a cache from storing a response, and what it does require before reuse.\n</transcript>\n\nAnswer the quiz."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentQuizAnswers",
+          "type": "object",
+          "properties": {
+            "answers": {
+              "type": "object",
+              "properties": {
+                "q1": {
+                  "type": "string"
+                },
+                "q2": {
+                  "type": "string"
+                },
+                "q3": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q1",
+                "q2",
+                "q3"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "answers"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011Chb1FVV62knCRf77Zfwx5",
+    "container": null,
+    "content": [
+      {
+        "signature": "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",
+        "thinking": "",
+        "type": "thinking"
+      },
+      {
+        "citations": null,
+        "text": "{\"answers\":{\"q1\":\"One hour, because Expires is an absolute date\",\"q2\":\"Browser 60 seconds, CDN 3600 seconds\",\"q3\":\"no-cache means the cache basically shouldn't keep the copy, so it has to ask the server every time before reusing it. I think it's mostly about not storing it and checking each time.\"}}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 3169
+      },
+      "cache_creation_input_tokens": 3169,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 586,
+      "output_tokens_details": {
+        "thinking_tokens": 472
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

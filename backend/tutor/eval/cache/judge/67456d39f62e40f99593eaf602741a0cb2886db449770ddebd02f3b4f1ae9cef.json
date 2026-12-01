@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": false,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor repeatedly asks quick-check questions and a quiz, grades q1 (score 0) and q3 (partial) with the correct answer and explanation, and corrects the learner's misunderstandings such as the no-cache storage point. Pass. no_dumping: Replies are fairly long and several cover multiple ideas (e.g., the first reply covers max-age, Expires, ETag, and no-cache at once, and the 304 reply bundles several points plus a correction), though each is focused on the learner's questions. Borderline; the first tutor reply lists all three corrections together, which is more than one idea, so this leans fail. cites: The early replies cite roadmap sources, but the tutor later admits those answers were not from a roadmap search, and the 304 answer is explicitly from general knowledge without a source; the tutor disclosed this honestly and pointed to RFC 9111, so substantive uncited factual claims remain. Fail. follows_plan: The lesson stays on Cache-Control freshness and directives, the planned skill, and answers the learner's questions about ETag, no-cache, and s-maxage within that topic. Pass."
+}

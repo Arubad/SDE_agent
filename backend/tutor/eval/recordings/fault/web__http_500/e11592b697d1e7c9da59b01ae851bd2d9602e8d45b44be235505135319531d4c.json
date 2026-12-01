@@ -242,34 +242,34 @@
     }
   },
   "response": {
-    "id": "msg_011ChZvFfUX4upQry4Bp2Fu4",
+    "id": "msg_011Chb1yxMYLSwiS3w8TBA9x",
     "container": null,
     "content": [
       {
-        "signature": "CAQSpAUKEAgUGAI4AUIIdGhpbmtpbmcSDAw+AOUOoRN1BKPynRoMqF9JFnTErK6VyvVnIjDV4XEPGuGlJVdcYPBC8ZM0gL8ffhDeeRh2fwyEHEWWDdmFmnC4MHNQpHSSm1Qiw+EqwQSvccolKTjmsHsoRPwprcVf4cSWD2QWEs4QhTsAy8Z8kYmO03BsPNOr3JyLxMQxHcpVi4LLhsdh+5elKOGZjKCxkMNyJrzDEdkmmmmriVLeQPC5LrcYRk8j1uKhSCTWWnJMF/5fnkxnsqtAV9gva8JfjSMkHA7zymdHJyf0lnv5sZ+DpA5loX0zPvfSwOodJ1ZPCz8LTjgP6gTooOeUFm7Zuch+3sWtGCvbgwiTzPaE06llijwTfRhwPAJdOP5sn+n/qP19ecYagM0CJMX2FoUKURoYLb1UOZEt+btpCI2EH3sgK3ZyfpJLcQDK3P471hzQFlaKvdhqRaDqN1Qjv4LF4ofFNMqCcCRD7hFKC+wAWJa+84Q/oOd+u7N9Z+07zNuOM9UZZbZyEVmsCPGvFeywSKYy98WjSTMpBboLJuQGz0wb5RuW/umHnT6AVxrFYOa1UEwYGLBrDUJCO2tvaU4YoixDanmpLlQs8QyuVoezSN+U4AtWDmBzuE5eQ8XLo20gnehXfMTgxuB7vUJGWQR0LVzh2gwUTD2QY550dGID6Eqmd5T5Vk/VPkEABTLscr7USTGgJK1blwjvY3W5r268DtP1r1wgcPNG6Yop9F1ScY7+4MO9r+avJeYPTQ2cJU+AOkCVyQRO0Y59LzduB3eGhXKpEK2dNA4eq/G10zQmcFRw0JA86YFsb5rjwI9+G6gHeHvvbBcQug+G9oj9K2EFJOL3Tu8ht3TWrjsA2Q5qZuc33kHZM4KpohKT3qkXaXYxGAE=",
+        "signature": "CAQSnwUKEAgUGAI4AUIIdGhpbmtpbmcSDJeiRmkAEJ92F5sywBoM2Q7CnsbAR4k3E7izIjD0UiHk1qROW6DvKGOsGIrGa6fddPZ3Lk+BznzaNl+dSWGVAo3nzkFOtjDSF8DaMbQqvATofk2Rl1w3R7hyfP85/nyFmjjJMRXJ8LV9iahvkZwgQuym9B4lpRVhcvoX2P3wGDpP3GMgaNKPx7QuoDEp64Cydf/z9IZiXmsnV46PFhPigRPlpXEEzIZhgipfBCqiJMwWmbxb8AzfyjnElfc0NzNk2CMI71azQDJohwNmP2/PCOEx/QTZ5WmVfkvmdr26rmkfgT8NwlhoDIMG5mkOBHhaIv4T8CK5FYOU3Y4ZeWdBcQAykQWzgLtiTUR8dTwcWe6amVHpHehAH5MjpgtZUcHbjP8S3zzBdTUPT/O6FiEifFjonia7K6LwEqmRxQpzClyj9d2o4IR5vPLPCr0od2NHKvdhhQXEJjNpiWe7VUKlJjjpEznsDbC4x2EoRrEgSXqvRCQVLWE6w4kYCjzhNI80Nh+cYl6bfeirGFO0fUdA1RMGalsAz3Zd4qFSD+38HRC+towszPFULvh1MNMH5Oesg2tuOKXuFINIUcDRrW//y3yDZ+E64Vf9DG5ATeGxpMfgseHPSRDaGaeohvauPYaSBXpUgJvjBel2doyquBSoqh5hO+ayHzfvqLW5QPRcQ2DdHD7cRz9envOUrILVgotsKV3bUkpTgNszka1CwzZxIO9Bpf3XYKdJCYIF/1ZVT1sJS133+ZxYUvyD4ddqBEhWo9+Isn8/gowSZ+DGaWD6Nci53KFTtSiI7SKWMRmggqWIiXtqUWPdoFmF6v+qafW/io/Sk+DuzP005zZBAtM18zR3fDM0kbVfsZPEPRgB",
         "thinking": "",
         "type": "thinking"
       },
       {
-        "id": "toolu_01CBXonayHN3mLUGfxjd4q4y",
+        "id": "toolu_013cG32Y62i4gJmuqZJbymi8",
         "caller": {
           "type": "direct"
         },
         "input": {
           "roadmap": "eval-http-caching",
-          "query": "stale-while-revalidate when to use and when to avoid"
+          "query": "stale-while-revalidate"
         },
         "name": "kb__search",
         "type": "tool_use",
         "toolset_name": null
       },
       {
-        "id": "toolu_01GXnSUF1PkpcuCC27toeCm7",
+        "id": "toolu_01VGypYM18iu12iAAtEqsYnt",
         "caller": {
           "type": "direct"
         },
         "input": {
-          "query": "stale-while-revalidate HTTP Cache-Control best practice when to use"
+          "query": "stale-while-revalidate Cache-Control when to use and when to avoid"
         },
         "name": "web__search",
         "type": "tool_use",
@@ -292,9 +292,9 @@
       "cache_read_input_tokens": 2377,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 203,
+      "output_tokens": 190,
       "output_tokens_details": {
-        "thinking_tokens": 39
+        "thinking_tokens": 36
       },
       "server_tool_use": null,
       "service_tier": "standard",

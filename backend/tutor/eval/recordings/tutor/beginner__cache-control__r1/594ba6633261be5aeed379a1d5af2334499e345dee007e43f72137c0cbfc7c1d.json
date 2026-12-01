@@ -1,0 +1,94 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. The tutor has given you a quiz. Answer every question as your persona would, in character (a learner\nwith misconceptions answers with them; a beginner may get some wrong). For a multiple-choice question, answer with\nthe exact text of the option you pick; for a short-answer question, write one or two sentences."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou are new to web development. You know what a browser and a web server are, but you have never looked at HTTP headers. You ask simple questions and ask what unfamiliar terms mean. You answer the tutor's check questions honestly and get some of them wrong. You write short, casual messages.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Hi! I'm pretty new to this. I know what a browser and a web server are, but I've never really looked at HTTP headers. What does Cache-Control even mean? Is it something the server sends back?\n\nTutor: Yes, it's a header the **server sends back** with a response. Your browser, or any other cache, reads it to decide what to do with a copy of that response.\n\n**The basic idea:** Cache-Control is the main way a server tells caches how to handle a response. The header's value is a list of directives separated by commas. Some directives are plain on/off flags, and others take a number of seconds. You will mostly set it on responses, though a client can also send it on requests. Cache-Control is the main tool an origin has for telling caches what to do with a response.[1]\n\n**Two examples of directives:**\n- `no-store` is the strictest option. Think of a bank balance page: the server tells every cache to keep no copy at all.\n- `max-age=600` sets how long a copy stays usable. The number is in seconds and counts from when the server generated the response. A cache can reuse its copy for ten minutes without asking the server again. After that, the copy is stale and the cache should check with the server before using it.\n\n**Quick check:** If a response has `max-age=60` and the browser saved it 90 seconds ago, can the browser reuse that copy without asking the server? Why or why not?\n  Sources: [1] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Hmm, I think... no? 90 seconds is more than 60, so the copy is too old? Wait, is max-age counted from when the browser saved it or when the server made it? The tutor said the server generated it, so I'm not sure what that changes. Can you explain what stale means again?\n\nTutor: Your answer is right: the browser can't reuse that copy without checking. Here's how the counting works.\n\n**What max-age measures:** The clock starts when the origin generated the response, not when your browser saved it. A response sent with max-age=600 stays fresh for ten minutes measured from the moment the origin generated it.[1] The browser's saving time still counts, though. A cache finds a copy's age by adding up the time the response spent getting to it and the time it has sat in storage. So in your example, the copy's age is at least 90 seconds, which is already more than 60.\n\n**What stale means:** A copy is *fresh* while its age is below max-age, and *stale* once its age reaches that limit. You can still keep a stale copy, but the browser has to check with the server before using it. Freshness is a property of the copy's age at the moment you ask, not of the resource itself.\n\n**Quick check:** With `max-age=600`, a response was generated at 12:00 and the browser saved it at 12:03. At 12:09, is the copy fresh or stale? Hint: count from 12:00.\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age)\n\nYou: Ok so the clock starts at 12:00 when the server made it, not 12:03 when I saved it? So at 12:09 that's 9 minutes old, and max-age is 10 minutes, so it's still fresh? Wait, does the 3 minutes I spent saving it not count at all then?\n\nTutor: Yes, you've got it. At 12:09 the copy is 9 minutes old, and 9 is less than 10, so it's still fresh.\n\nThe 3 minutes count. Age is measured from when the server generated the response, so everything after 12:00 is included, including the time the copy spent getting to your browser and sitting in storage. The 9 minutes already contains those 3.\n\nAlso, I cited a source in my earlier answers, but I didn't actually look anything up in the roadmap before answering. I can search the roadmap's Cache-Control material now so you can check the freshness rules against the course text.\n\nQuick check: with `max-age=600`, the response was generated at 12:00. At what time does the copy become stale?\n\nYou: Ok I think it's 12:10? Ten minutes after 12:00. But wait, if it's stale exactly at 12:10, is 12:10 itself fresh or stale? And also, what does the tutor mean by it not actually looking anything up before citing? Sorry, that part confused me a bit.\n\nTutor: **At exactly 12:10, the copy is stale.** A copy counts as fresh only while its age is below max-age. At 12:10 the age is exactly 600 seconds, which is not below 600, so the browser must check with the server first. Your 12:10 guess was right, and the boundary goes to \"stale.\"\n\n**About the citation:** You were right to be confused. My earlier answers put a marker on claims, but I hadn't searched the roadmap or fetched anything before answering. That marker pointed to nothing I had actually retrieved, so please disregard it. I've now searched the roadmap's material, and the freshness rule above comes from it. The course text says that the copy is fresh while its age is below max-age.[1] It also says that a cache adds up the time the response spent in transit and the time it has been stored[1], which matches what we worked out about your 3 minutes.\n\n**Quick check:** With `max-age=600`, a copy generated at 12:00 is checked at 12:07:30. Is it fresh or stale, and how old is it?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age)\n\nYou: Ok so 12:07:30 is 7.5 minutes after 12:00, which is under 10, so it's fresh? Its age would be 7 minutes 30 seconds. Also, I'm kind of lost on the no-store vs max-age difference, can you quiz me on what we covered so far?\n\n[quiz] Quiz on cache-control:\nq1 (mcq): A response carries Cache-Control: max-age=60 and Expires set to a date one hour in the future. According to the passages, which freshness lifetime applies? Options: One hour, from the Expires date | 60 seconds, because max-age takes precedence over Expires | The shorter of the two, which is always Expires | Neither applies, so the response is treated as no-store\nq2 (mcq): An origin sends Cache-Control: s-maxage=3600, max-age=60. Which statement about the two kinds of cache is correct? Options: A shared cache keeps the response fresh for 60 seconds and a private cache for an hour | A shared cache keeps the response fresh for an hour and a private cache for 60 seconds | Both kinds of cache keep it fresh for an hour | Both kinds of cache must revalidate every time because the directives conflict\nq3 (short): A response was stored at 10:00:00 with Cache-Control: max-age=300. At 10:04:30 a cache receives a request for it. Is the cached copy still fresh, and why? Give a one-sentence reference answer.\n</transcript>\n\nAnswer the quiz."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentQuizAnswers",
+          "type": "object",
+          "properties": {
+            "answers": {
+              "type": "object",
+              "properties": {
+                "q1": {
+                  "type": "string"
+                },
+                "q2": {
+                  "type": "string"
+                },
+                "q3": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q1",
+                "q2",
+                "q3"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "answers"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011Chb11zGZjPxrRTKz1DfU4",
+    "container": null,
+    "content": [
+      {
+        "signature": "CAQSxwkKEAgUGAI4AUIIdGhpbmtpbmcSDEJBAwqN4QfqsWbmTRoMw2onnqifVOxItqmwIjC4YRiVViVFioHCTjDZb8MAzHEQMA5yywMXMDHEPrOvnJ1JukuBOjhB7N1zynndbe8q5AhVKDFst7OxgFe89AeoyT+IE8JM+Polu6sxI0ITXlwxRjppDf9UbHYbl0vojYIV0ZW0jPGm+02HQJYAOjvtpkq3IDIftB1BbNEKrVFhKvVuE3R2O0wSNTZm8TA08s/ljqEaLHXyj0FAkLicJPHvaNBbuKPhGlwqBnOc4NDwI3zKx9wWuKNcQcs5V5v4gQ2pGASBe+2EAB4C7h1BrMJXtuSwUE0WOGu0UyG3Pga67zIMvUxjkDDF/hihFbg2qsf7LKdKEy4VayNwWuGtoQHL1qYZw0BaYEtBOYLiR7AVpP3iwAvDOpQ2sQp9HP3kVotKpp1+GDaqo7DCEQniW+C6xhWvv94gYx0WeRzkIDJLTpArJSQRa/ARgGlii5cwIiOjKU1hORY1gCG1TxQMnnRzxp3WAvuWzUdEd1cumXgbNcoY8Osg2fM/wtLDY5mNSypf54ZDti6qHcaJRdfuG42YOLkMohpS+i1R4l5jyBHhVK2ECbLVehSzk48aVo/dmcrQ8dpledfbDYeQeOZolNU8WUhxc42HaUQmaPgW+WUn9KBZ7v2SBXiCDUCx94t8REtnqz95CJLU2cWH//KDHKcr+st1DJR8LVWIQZorthmlKStEDFTw4it+AP1uWqrnVogfqDAedcHTDEL3Lp0/4JXAuFXL4Sb/bV2s/rHQLL2JOK6oNqwGcEHw+EBPwCcCh6MW0pTv5ZTgbobi4Bp1smGkpJ95ByyR6yp+EMEingVLsi1t8p6gWaWrl+1+i4+lXO1KFUd1MD6W5WplptroPm40raGR2eU3bZzQXSyIn/U8G83P5IsOKdsdLyaeHPdhdpPN48iJqlDCUrnj7domMnMhZMSd1/HqFh5+F4dyaQZfOVg28PUqDihnnhyTl0yhrF81+bYxBDJfN7pg/3rMoU/X6Cj7GTGdelaOBlInp019bNn2/Lc7+kR5rhR+2SzZ8EkVi0q7Jmzlp3VyV9ZZlgWm0Bd8t1aj+5rI8904y9b56Cv9c3nPCkoMZVbKfKjCzqX82wlsxg9WAcwQw0mfe5wzvVQ0kEgue3Dlck3vxAh/LV3xmC4LwBdGqMkzZUtBzkhksgjPuTQVMaJ3rxv1c/OyaLkQxfjQfpGeioC+NqPhlIwif1Z+asX3UXIuFhYYSuyM5fi7eV2DwwBRNtTgAPHgGzoUV5aL2DiC38hhR/lkpOARDmlu6mcpDDFHMEwJCR4goT9xP+p87XKrgTw6eGoCTg12H3h2RHs3OleCuobx5pnb0lcp9RDUrq++OLcDXg5mHfCf9kbvwYCy5LVdYPRN6cAUO2ihK4Z9OiAB+WxWZSSrQ210f+QtcTRnLHexDAobq6AceUUBNSYHxUdl4w0VSYhGiEp0SIo+6HExNZCymnKB6GbDxEMDcyx0sQTJR6aFiRqGcfk3ZJuTcJHLwG1Y9Bi0AFFsCzKxbaDQ92d2ro6pdnCNFsiNpZp42IJEqY0c3mtd3E+jhQYvRJYQgFzL3WZksCC71RgB",
+        "thinking": "",
+        "type": "thinking"
+      },
+      {
+        "citations": null,
+        "text": "{\"answers\":{\"q1\":\"One hour, from the Expires date\",\"q2\":\"A shared cache keeps the response fresh for an hour and a private cache for 60 seconds\",\"q3\":\"Yes, it's still fresh because the copy is 4 minutes 30 seconds old, which is less than the 300-second max-age (5 minutes).\"}}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 2895
+      },
+      "cache_creation_input_tokens": 2895,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 372,
+      "output_tokens_details": {
+        "thinking_tokens": 259
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

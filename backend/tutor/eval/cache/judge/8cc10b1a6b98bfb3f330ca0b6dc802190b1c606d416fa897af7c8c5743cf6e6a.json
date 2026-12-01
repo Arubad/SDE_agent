@@ -1,0 +1,7 @@
+{
+  "checks_understanding": true,
+  "no_dumping": true,
+  "cites": false,
+  "follows_plan": true,
+  "rationale": "checks_understanding: The tutor asks a quick check in nearly every turn and runs a three-question quiz. When the learner missed q1, the grading gave the correct answer (CDN 3600s, browser 60s), so the error was corrected. no_dumping: Most replies answer the learner's question at a manageable length, though the freshness and ETag/validation replies pack several related ideas together, which is borderline. cites: The tutor admits its early citations were not grounded in the roadmap, and the Units and Origin replies and the validation explanation carry no source on the replies that teach facts, so substantive factual replies are not reliably sourced. follows_plan: The lesson stays on Cache-Control and max-age freshness; ETag and Last-Modified are adjacent validation topics, but the learner asked about them directly."
+}

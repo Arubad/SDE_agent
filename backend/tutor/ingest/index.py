@@ -3,11 +3,14 @@ shared by all roadmaps and filtered by the `roadmap_id` tenant payload index. Ne
 collection or `config.QDRANT_URL`."""
 from __future__ import annotations
 
+import types
 import warnings
 from collections.abc import Sequence
 
+import numpy as np
 from qdrant_client import QdrantClient
 from qdrant_client import models as qm
+from qdrant_client.local import local_collection as _local_collection
 from sqlalchemy import Engine, delete, select
 
 from backend.rag.documents import _shingles
@@ -20,6 +23,31 @@ DENSE = "dense"
 SPARSE = "bm25"
 DUP_JACCARD = 0.9
 BATCH = 64
+
+
+class _StableArgsortNumpy(types.ModuleType):
+    """numpy, except that `argsort` is stable."""
+
+    def __getattr__(self, name: str):
+        return getattr(np, name)
+
+    @staticmethod
+    def argsort(a, axis=-1, kind=None, order=None, **kwargs):
+        return np.argsort(a, axis=axis, kind="stable", order=order, **kwargs)
+
+
+def _stable_embedded_ties() -> None:
+    """Embedded Qdrant (`QdrantClient(":memory:")`, used by the tests, the evals and the red-team server) ranks
+    with numpy's default argsort, which is not stable and orders equal scores differently on x86, where numpy
+    sorts with SIMD, and on arm64. Equal scores are common with the hash embedder, so the same search returned
+    different passages on CI than on a Mac, and replayed evals missed their recordings. A stable sort puts tied
+    points in reverse insertion order on every machine. The Qdrant server is not affected."""
+    if isinstance(getattr(_local_collection, "np", None), types.ModuleType) and \
+            not isinstance(_local_collection.np, _StableArgsortNumpy):
+        _local_collection.np = _StableArgsortNumpy("numpy")
+
+
+_stable_embedded_ties()
 
 
 def _eq(key: str, value: str) -> qm.FieldCondition:

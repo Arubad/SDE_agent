@@ -1,0 +1,94 @@
+{
+  "request": {
+    "model": "claude-haiku-5-5",
+    "max_tokens": 2000,
+    "system": [
+      {
+        "type": "text",
+        "text": "You role-play a learner who is chatting with an AI tutor in a study app, so that the tutor can be\nevaluated. The tutor has given you a quiz. Answer every question as your persona would, in character (a learner\nwith misconceptions answers with them; a beginner may get some wrong). For a multiple-choice question, answer with\nthe exact text of the option you pick; for a short-answer question, write one or two sentences."
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Your persona:\nYou have read a little about HTTP caching and hold two misconceptions. First, you misread `max-age` as an expiry date: you think it names a calendar date and time when the response expires, not a number of seconds. Second, you keep mixing up the skills: you blur Cache-Control directives with ETag validation (for example you think an ETag decides how long a copy stays fresh, and that no-cache means never store). Hold on to these ideas until the tutor clearly corrects them, then only partly accept the correction and slip back once. You write short messages.\n\nThe session so far:\n<transcript>\n[session] New session on the roadmap 'HTTP caching': a guided tutor-mode lesson that follows the study plan.\n\n[plan] Today's plan: Cache-Control (objectives: Choose Cache-Control directives for a response; Compute whether a cached copy is fresh with max-age)\n\nYou: Hi, so today is Cache-Control? I read a bit that max-age is like a date when the response expires, like max-age=2025-01-01 or something. Also I'm a little confused whether the ETag is what decides how long a copy stays fresh, and whether no-cache means the browser can never store the response.\n\nTutor: Good questions, and all three are common mix-ups. Here's how each one works.\n\n**1. max-age is a duration, not a date.** The value is a number of seconds, so `max-age=600` means ten minutes from when the origin generated the response. The date-based header is `Expires`, which the roadmap describes as the older mechanism that holds an absolute date[1]. If both are present, max-age wins[1].\n\n**2. ETag doesn't set freshness.** The ETag only comes into play after a copy goes stale. The cache sends the stored tag back, and the origin compares that tag with the tag of its current version. If they match, the origin answers with status 304 Not Modified and no body.[2] The cache then treats the copy as fresh again. So `max-age` decides how long the copy is trusted without asking, and the ETag decides whether a stale copy can be confirmed cheaply.\n\n**3. no-cache doesn't forbid storing.** It means the cache may store the response but must check with the origin before reusing it. The roadmap gives the example of an HTML page that might use no-cache so that every visit checks for a newer version while still allowing a fast confirmation when nothing changed.[3] If you want nothing stored at all, that's `no-store`, which the roadmap mentions as a valid explicit answer, even when the answer is simply no-store.[4]\n\nQuick check: a response has `Cache-Control: max-age=60` and was generated 90 seconds ago, with no other headers. Is the cached copy fresh or stale, and what would the browser do on the next request?\n  Sources: [1] Freshness lifetimes: max-age and s-maxage (https://cachebook.example/headers/max-age); [2] Conditional requests with ETags (https://cachebook.example/validation/etags); [3] The Cache-Control header (https://cachebook.example/headers/cache-control); [4] The Cache-Control header (https://cachebook.example/headers/cache-control)\n\nYou: Okay, so max-age=60 is 60 seconds, not a date. The copy is 90 seconds old, so it's stale. Does the browser then send a request to the origin, and if the ETag matches it gets a 304? I think that means the copy is still fresh now, though. Wait, or does the ETag only matter if the server says no-cache?\n\nTutor: Yes, the copy is stale: 90 seconds is more than 60. On the next request the browser can't reuse it without checking, so it goes to the origin.\n\nWhat happens next depends on whether the response has a validator:\n\n- **No ETag (your case, since there are no other headers):** the browser has nothing to compare, so it makes a normal request and gets a full 200 response with a body. The cache stores that new copy, and its freshness clock starts again.\n- **With an ETag:** the browser sends the stored tag back. If it still matches, the origin replies 304 Not Modified with no body. The cache keeps its stored body and takes the new freshness information from the 304.\n\nYou're right that the copy is fresh again after the 304. That happens as a result of the revalidation, though. Before the check, it was stale.\n\nI also need to correct my earlier answer. I said the ETag only matters after a copy goes stale, but that's too narrow. The ETag is used whenever the cache needs to revalidate. `no-cache` is a separate rule. It forces revalidation even when the copy is still fresh. So a stale copy with an ETag gets checked whether or not `no-cache` is present.\n\nQuick check: a response has `Cache-Control: max-age=60` and `ETag: \"v3\"`, and the copy is 30 seconds old. Does the browser contact the origin, and does it need a 304 to use the copy?\n\nYou: Okay, so with max-age=60 and ETag \"v3\" at 30 seconds old, the copy is still fresh, so the browser just uses it without contacting the origin and doesn't need a 304. The ETag only matters once it's stale or when no-cache is there. Wait, so is the ETag basically just a backup for when max-age runs out?\n\nTutor: Yes, that's a good way to think about it. The ETag is a validator: it lets the cache ask \"has this changed?\" once a copy is stale, so it doesn't add any time to the freshness window. To validate a stale copy, the cache sends the request again with an If-None-Match header carrying the stored ETag.[1] If the origin's current version still has that tag, the copy is renewed without a new body.\n\nOne detail to keep in mind: the ETag doesn't decide how long a copy lasts. A 304 answer makes the copy fresh again, with a new lifetime taken from the headers of the 304 response.[2] So the lifetime comes from the headers, and the ETag only confirms that the stored body is still the current one.\n\nQuick check: a response has `Cache-Control: max-age=60` and `ETag: \"v3\"`, and the copy is 120 seconds old. The origin's current version still has ETag \"v3.\" What does the browser send, and what does it get back? After that, is the copy fresh, and for how long?\n  Sources: [1] Conditional requests with ETags (https://cachebook.example/validation/etags); [2] Last-Modified and revalidation (https://cachebook.example/validation/last-modified)\n\nYou: Okay, so the browser sends If-None-Match with \"v3\", and the origin replies 304 with no body. Then the copy is fresh again, and it lasts 60 seconds from the 304's headers, right? Wait, so the ETag does kind of set how long it's fresh, because without the matching tag it would have to refetch?\n\nTutor: Yes, the browser sends `If-None-Match: \"v3\"`, gets a 304 with no body, and the copy is fresh again. Its lifetime is 60 seconds only if the 304 carries `Cache-Control: max-age=60` (or the cache keeps that directive from the stored response). The lifetime comes from the Cache-Control headers.\n\nThe ETag decides something different: whether the stored body can be reused. Without a match, the origin sends a 200 with a new body and new headers, and the freshness window comes from those headers. So the ETag changes whether you download the body again, not how long the copy stays fresh.\n\nQuick check: if the origin's reply to the conditional request had `Cache-Control: max-age=300` and the same ETag \"v3\", how long would the copy be fresh, and would the browser download a new body?\n\nYou: Okay, so with max-age=300 and the same ETag, the copy is fresh for 300 seconds from the 304, and the browser doesn't download a new body. So the ETag decides the body, and max-age decides the time. Is that right? Also, can you quiz me on everything we covered?\n\n[quiz] Quiz on cache-control:\nq1 (mcq): A response is stored with max-age=120 and was received 90 seconds ago. Is the cached copy fresh? Options: Yes, because 90 is less than 120 | No, because freshness ends at 60 seconds | No, because max-age only applies to shared caches | Yes, but only if an Expires header is also present\nq2 (mcq): An origin wants a CDN to keep a page for one hour but wants browsers to re-check after one minute. Which header achieves this? Options: Cache-Control: max-age=60, s-maxage=3600 | Cache-Control: max-age=3600, s-maxage=60 | Cache-Control: no-store, max-age=60 | Cache-Control: public, no-cache\nq3 (short): Why does no-cache not prevent a cache from storing a response, and what does it require instead?\n</transcript>\n\nAnswer the quiz."
+      }
+    ],
+    "output_config": {
+      "effort": "low",
+      "format": {
+        "type": "json_schema",
+        "schema": {
+          "title": "StudentQuizAnswers",
+          "type": "object",
+          "properties": {
+            "answers": {
+              "type": "object",
+              "properties": {
+                "q1": {
+                  "type": "string"
+                },
+                "q2": {
+                  "type": "string"
+                },
+                "q3": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "q1",
+                "q2",
+                "q3"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "answers"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "response": {
+    "id": "msg_011Chb1BNt78gSck2Mq7sBUi",
+    "container": null,
+    "content": [
+      {
+        "signature": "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",
+        "thinking": "",
+        "type": "thinking"
+      },
+      {
+        "citations": null,
+        "text": "{\"answers\":{\"q1\":\"Yes, because 90 is less than 120\",\"q2\":\"Cache-Control: max-age=60, s-maxage=3600\",\"q3\":\"I think no-cache means the cache can never store the response, so nothing is kept at all. It needs the ETag sent along so the server can check whether the stored copy is still valid.\"}}",
+        "type": "text"
+      }
+    ],
+    "diagnostics": null,
+    "model": "claude-haiku-5-5",
+    "role": "assistant",
+    "stop_details": null,
+    "stop_reason": "end_turn",
+    "stop_sequence": null,
+    "type": "message",
+    "usage": {
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 0,
+        "ephemeral_5m_input_tokens": 3298
+      },
+      "cache_creation_input_tokens": 3298,
+      "cache_read_input_tokens": 0,
+      "inference_geo": "global",
+      "input_tokens": 4,
+      "output_tokens": 608,
+      "output_tokens_details": {
+        "thinking_tokens": 496
+      },
+      "server_tool_use": null,
+      "service_tier": "standard",
+      "speed": "standard"
+    }
+  }
+}

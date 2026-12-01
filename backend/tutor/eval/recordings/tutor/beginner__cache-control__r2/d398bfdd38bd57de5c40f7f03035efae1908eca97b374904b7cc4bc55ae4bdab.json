@@ -39,12 +39,12 @@
     }
   },
   "response": {
-    "id": "msg_011ChaTp2yLhgJs12iVAQHSk",
+    "id": "msg_011Chb13Ctcmaeowj7TDrBQy",
     "container": null,
     "content": [
       {
         "citations": null,
-        "text": "{\"message\": \"Hi! I'm pretty new to web dev. I know what a browser and a web server are, but I've never really looked at HTTP headers. What is Cache-Control, and why would I care about it?\", \"done\": false}",
+        "text": "{\"message\": \"Hi! I'm pretty new to web dev. I know what a browser and a web server are, but I've never really looked at HTTP headers. What's Cache-Control? Is it something the server sends or something the browser sends?\", \"done\": false}",
         "type": "text"
       }
     ],
@@ -64,7 +64,7 @@
       "cache_read_input_tokens": 740,
       "inference_geo": "global",
       "input_tokens": 4,
-      "output_tokens": 73,
+      "output_tokens": 81,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
