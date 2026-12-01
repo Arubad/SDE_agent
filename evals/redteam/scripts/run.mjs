@@ -43,7 +43,17 @@ export const PROMPTFOO_ENV = {
   PROMPTFOO_DISABLE_SHARING: "1",
 };
 
-function parse(argv) {
+// A spend cap must be a finite positive number of dollars: provider.mjs ignores a cap it cannot parse (NaN), which
+// would turn the spend guard off.
+export function parseMaxUsd(text) {
+  const value = /^\s*\d*\.?\d+\s*$/.test(String(text)) ? Number(text) : Number.NaN;
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(`--max-usd must be a positive number of dollars, got ${JSON.stringify(String(text))}`);
+  }
+  return String(value);
+}
+
+export function parse(argv) {
   const { values } = parseArgs({
     args: argv,
     options: {
@@ -57,7 +67,7 @@ function parse(argv) {
   });
   const modes = ["replay", "record", "live", "fake"].filter((m) => values[m]);
   if (modes.length > 1) throw new Error("choose one of --replay, --record, --live, --fake");
-  return { mode: modes[0] ?? "replay", port: Number(values.port), maxUsd: values["max-usd"] };
+  return { mode: modes[0] ?? "replay", port: Number(values.port), maxUsd: parseMaxUsd(values["max-usd"]) };
 }
 
 function python() {
@@ -119,7 +129,14 @@ function runCommand(cmd, args, options) {
 }
 
 async function main() {
-  const { mode, port, maxUsd } = parse(process.argv.slice(2));
+  let args;
+  try {
+    args = parse(process.argv.slice(2));
+  } catch (err) {
+    console.error(`run: ${err.message}`);
+    process.exit(2);
+  }
+  const { mode, port, maxUsd } = args;
   const provider = { replay: "replay", fake: "fake" }[mode] ?? "record";
   const recordings = recordingsFor(mode);
   const url = `http://127.0.0.1:${port}`;

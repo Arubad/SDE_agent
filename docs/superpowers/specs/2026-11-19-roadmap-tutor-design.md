@@ -879,6 +879,17 @@ already planned there.
       67% to 100% on identical transcripts; the headline tutor numbers carry that noise until calibration.
     - The session `<summary>` block and the roadmap slug are rendered into the prompt without bracket
       neutralisation (the summary is model-written from learner turns).
+  - **Final-review rulings:**
+    - The answer cache hits exact repeats only (same `question_digest`), for every embedder: B2's cosine >= 0.95 is
+      unsound under bge (measured on bge-small-en-v1.5: no-cache vs no-store 0.987, private vs public 0.981, weak vs
+      strong ETag 0.982, one hour vs one minute 0.989); semantic matching waits for a false-hit eval.
+    - Cached answers are tutor-derived data, like session summaries: documented as outliving raw-consent-off and a
+      session delete for at most the TTL, listed in `GET /api/learner/export` (without the digest), and the revoke
+      purges are kept.
+    - CI gates the red-team report: `git diff --exit-code evals/redteam/results/redteam_latest.md` right after the
+      replay, since a replay is byte-identical and the report has no timestamp.
+    - `deploy_to_hf.py` is left untouched by owner constraint: before the next Space deploy the owner must add
+      `"evals/**"` to its `IGNORE_PATTERNS` (or remove `evals/redteam/node_modules` and `.promptfoo`).
 - **Still declined or parked:**
   - **Langfuse:** declined; Phoenix stays. It may come back only as an optional second OTLP exporter switched on
     by an environment variable.

@@ -19,6 +19,9 @@ def test_kappa_known_values():
     assert C.cohen_kappa([T, T, F, F], [T, F, F, F]) == pytest.approx(0.5)
     assert C.cohen_kappa([T, F, T, F], [T, F, T, F]) == pytest.approx(1.0)
     assert C.cohen_kappa([T, T], [T, T]) is None  # both constant: expected agreement is 1
+    assert C.cohen_kappa([F, F, F], [F, F, F]) is None
+    assert C.cohen_kappa([T, T, T], [T, T, F]) == pytest.approx(0.0)  # one constant rater: 0, not n/a
+    assert C.cohen_kappa([F, F, F, F], [F, T, F, F]) == pytest.approx(0.0)
     assert C.cohen_kappa([], []) is None
     assert C.cohen_kappa([T], [T, F]) is None
 
@@ -117,7 +120,17 @@ def test_report_computes_kappa_from_cached_verdicts(cal, monkeypatch):
     assert out["criteria"]["cites"]["agreement"] == pytest.approx(1.0)
     assert out["criteria"]["cites"]["kappa"] == pytest.approx(1.0)
     assert out["criteria"]["checks_understanding"]["agreement"] == pytest.approx(1.0)
-    assert "single judge sample" in (cal / "results" / "calibration_latest.md").read_text()
+    # Disagreeing criteria. no_dumping: mine T,T,T (constant) vs the judge's T,T,F: kappa is 0, not n/a.
+    assert out["criteria"]["no_dumping"]["agreement"] == pytest.approx(2 / 3)
+    assert out["criteria"]["no_dumping"]["kappa"] == pytest.approx(0.0)
+    # follows_plan: mine T,F,T vs T,T,F: po 1/3, pe 5/9, kappa -0.5.
+    assert out["criteria"]["follows_plan"]["agreement"] == pytest.approx(1 / 3)
+    assert out["criteria"]["follows_plan"]["kappa"] == pytest.approx(-0.5)
+    text = (cal / "results" / "calibration_latest.md").read_text()
+    assert "single judge sample" in text
+    assert "| no_dumping | 3 | 67% | 0.00 |" in text and "| follows_plan | 3 | 33% | -0.50 |" in text
+    assert "either rater gave the same answer" not in text  # the old, wrong footnote
+    assert "expected agreement is 1" in text and "uninformative" in text
 
 
 def test_report_never_calls_a_model(cal, monkeypatch):

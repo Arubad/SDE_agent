@@ -146,7 +146,11 @@ def report() -> dict:
             ag = "n/a" if m["agreement"] is None else f"{m['agreement']:.0%}"
             k = "n/a" if m["kappa"] is None else f"{m['kappa']:.2f}"
             lines.append(f"| {c} | {m['n']} | {ag} | {k} |")
-        lines += ["", "kappa is n/a when either rater gave the same answer on every transcript.", ""]
+        lines += ["", "kappa is n/a only when expected agreement is 1: both raters gave the same single answer on "
+                  "every transcript. When one rater gave the same answer on every transcript and the other did "
+                  "not, kappa is 0.00 whatever the agreement.",
+                  "A kappa from a rater who never varied is uninformative: read that criterion's agreement instead.",
+                  ""]
         if unjudged:
             lines.append("Not judged (no cached verdict): " + ", ".join(unjudged))
     _write_atomic(Path(RESULTS_DIR) / "calibration_latest.md", "\n".join(lines) + "\n")
