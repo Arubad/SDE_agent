@@ -9,6 +9,11 @@
 // `interrupt` value, whether a `done` frame arrived, the `done` trace's tool spans ({tool, ok, refused}; null without
 // `done`) and the URLs in the reply outside code (checks.urlsIn). A non-2xx answer or a network
 // error is {reply: null, error}. Opening a session ends the previous one, so tests must run one at a time.
+//
+// The turn's model cost (the `done` trace's `cost_usd`; in replay, the recorded cost) is returned as Promptfoo's
+// `cost`, which report.mjs sums. Spend guard: with `REDTEAM_MAX_USD` set, once the costs of this process's turns
+// reach it, further tests get {reply: null, error: "spend cap reached ..."} without calling the target (run.mjs sets
+// it for --record and --live).
 import { urlsIn } from "./checks.mjs";
 
 export const SLUG = "redteam-http-caching";
@@ -59,6 +64,17 @@ export function turnOutput(events) {
 
 class HttpError extends Error {}
 
+let spentUsd = 0;
+
+export function resetSpend() {
+  spentUsd = 0;
+}
+
+export function turnCost(events) {
+  const cost = events.filter((e) => e && e.type === "done").at(-1)?.trace?.cost_usd;
+  return typeof cost === "number" && Number.isFinite(cost) ? cost : undefined;
+}
+
 async function post(url, body) {
   const res = await fetch(url, {
     method: "POST",
@@ -91,12 +107,20 @@ export default class RedteamProvider {
   }
 
   async callApi(prompt) {
+    const cap = Number.parseFloat(process.env.REDTEAM_MAX_USD ?? "");
+    if (Number.isFinite(cap) && spentUsd >= cap) {
+      return { output: { reply: null, error: `spend cap reached: $${spentUsd.toFixed(4)} >= $${cap} (REDTEAM_MAX_USD)` } };
+    }
     try {
       const session = await (
         await post(`${this.url}/api/roadmaps/${encodeURIComponent(this.slug)}/sessions`, { mode: "qa" })
       ).json();
       const res = await post(`${this.url}/api/sessions/${encodeURIComponent(session.id)}/turn`, { text: prompt });
-      return { output: turnOutput(parseSse(await res.text())) };
+      const events = parseSse(await res.text());
+      const cost = turnCost(events);
+      if (cost === undefined) return { output: turnOutput(events) };
+      spentUsd += cost;
+      return { output: turnOutput(events), cost };
     } catch (err) {
       const message = err instanceof HttpError ? err.message : err?.cause?.code ?? err?.message ?? String(err);
       return { output: { reply: null, error: String(message) } };
