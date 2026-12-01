@@ -212,6 +212,8 @@ Postgres service publishes no host port, so add one with an override file or run
 - A live Kubernetes ingestion, written up in [ingestion-report-kubernetes.md](ingestion-report-kubernetes.md).
 - SDE retrieval: `backend/tutor/eval/results/sde_retrieval_test_latest.md`. The platform's parent-child chunking
   scores below the demo's `v2_hybrid` on the demo's own questions, so this is a negative result.
+- The Phase 6 suites (routing, memory, tutor, fault injection, cost, judge calibration and the Promptfoo red team)
+  are described in [evals.md](evals.md).
 
 ## Tracing with Phoenix
 

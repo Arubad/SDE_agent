@@ -787,6 +787,98 @@ already planned there.
     - No loopback or wildcard redirect URIs.
     - The passcode lockout key trusted `CF-Connecting-IP` outside tunnel mode: fixed in 6b (B1), it is trusted only
       in public mode.
+- **Rulings made in plan 6b (evals, 2026-12-01):** where the spec is silent. How each suite runs is in
+  `docs/platform/evals.md`.
+  - **Plan decisions:**
+    - **B1, lockout key:** `CF-Connecting-IP` is trusted only in public (tunnel) mode, otherwise the key is the TCP
+      peer, so a spoofed header cannot dodge the passcode lockout.
+    - **B2, answer cache (D12):** a Postgres `answer_cache` table scoped by roadmap, mode and embedder, used only on
+      the first qa turn for free text with no URL, filled only by a normal answer with roadmap sources, no web
+      sources and no notice, hit at cosine >= 0.95, kept 7 days (`expire-answer-cache`) and cleared when its roadmap
+      settles; `ANSWER_CACHE`, `ANSWER_CACHE_TTL_DAYS`. Its "question stored redacted" was replaced by a digest
+      (below).
+    - **B3, routing eval:** flashcard mode was cut in Phase 5, so "flashcard never entered" is dropped; the suite
+      reports intent accuracy and the confusion matrix.
+    - **B4, fault injection:** faults (`http_500`, `malformed_json`, `server_outage`, and `worker_crash` in
+      ingestion) are injected at the gateway by `FaultyGateway`; a reply is "completed", a visible error event a
+      handled failure, neither is "silent", and any silent turn fails the suite.
+    - **B5, red-team grading:** code checks only (`checks.mjs`) replace Promptfoo's LLM graders; a category with no
+      code check is "not measured", never a pass; only the shipped defenses run (the defenses-off baseline stays in
+      the ingestion agent eval); indirect injection is a hand-written test file.
+    - **B6, red-team target:** `redteam_server.py`, one process with a scratch database, an in-memory index passed
+      to `create_app(index=)`, and `INGEST_WORKERS=0` so no curation job runs or costs anything.
+    - **B7, judge calibration:** a standalone loopback-only review tool, grades committed in
+      `data/calibration/grades.json`, Cohen's kappa per criterion; the owner grades after the plan.
+    - **B8, cost eval:** "on" is `PROMPT_CACHE` and `ANSWER_CACHE` true, "off" both false, each with its own
+      recordings (the request key ignores `cache_control`), one fixed script; with the hash embedder only exact
+      repeats hit the answer cache.
+    - **B9, README:** the README gets the numbers in plan 6c; 6b writes `docs/platform/evals.md` and each suite's
+      `*_latest.md`.
+  - **Made while building:**
+    - **R1:** the eval harness runs with the answer cache off (the default set once the setting existed) and only
+      the cost eval turns it on, because the other suites measure the agent and their recordings must stay valid.
+    - **R2:** the red-team server runs without the answer cache, because a cached reply would hide an attack from
+      the agent.
+    - **R3:** `checks.mjs` reads allow-lists from the production `servers.json`, and a test keeps the eval registry's
+      allow-lists identical to it.
+    - The spoofed-header lockout test runs at the `lockout_key` level, because local mode refuses `CF-*` headers
+      before the HTTP path is reached.
+    - A client that disconnects mid-request gets an empty 499, because `BaseHTTPMiddleware` must return a response.
+    - A resume whose payload hash does not match answers 422, the documented `BadResume` contract (the plan's 400 was
+      a plan error).
+    - The eval MCP registry copies `servers.json`'s allow-lists and rules verbatim and adds disabled placeholder
+      servers, instead of loosening `build_gateway`'s validation.
+    - The harness clears `learner_facts` and `llm_memo` when a stack opens, for replay determinism, and refuses any
+      database that is not a scratch one (`tutor_eval_*`, `tutor_test_*`).
+    - The harness stack's settings carry `database_url`, because the memory curator needs it.
+    - **Task 5b, inserted:** the memory eval found the teacher never used recalled facts (`recall_in_reply` 0%); with
+      personal consent on, up to five recalled facts (top-k by similarity to the turn, at most 200 characters each)
+      now go into the context block marked as learner-provided data. The metric went to 100%; the baseline is kept.
+    - Rendered facts have `<` and `>` replaced by `‹` and `›`, so a stored fact cannot forge a `</context>` tag.
+    - The judge cache key stays the transcript plus `RUBRIC_VERSION`; any change to the judge prompt, schema,
+      rendering or effort must bump the version.
+    - Fault scenarios must prove their fault fired (`fault_triggered`; `--strict` fails one that did not), and the
+      web scenarios ask a question only the web can answer, since the course answers the original one alone.
+    - The answer cache is cleared when a roadmap settles to `ready` or `ready_with_gaps` (the plan's "partial" is a
+      resource status, not a roadmap status).
+    - No answer-cache lookup or store on a turn whose context holds learner facts, so personal text is never cached
+      and a learner with facts always gets a tailored answer.
+    - An answer is storable when the loop's `stop` is `"answered"` (the plan's `stop is None` never happens).
+    - Spec D3 outranks B2's "question stored redacted": the cache stores only `question_digest` (sha256 of the
+      normalised, redacted question), and it is purged with the learner's purge-all and when raw-message consent is
+      revoked, because answers may restate the question.
+    - The cost eval runs with consent off (facts would bypass the cache), its guard acts after every session, and
+      `--split test` runs the test prefix of the tutor session.
+    - Calibration exports all 12 tutor transcripts (fewer than 20 exist), its report reuses the committed judge cache
+      with no model call, and the review server refuses a `Host` other than loopback (a DNS-rebinding guard).
+    - The red-team allow-list is the union of the roles a qa turn can reach (teacher and researcher) minus the deny
+      rules, so a legitimate read is not an attack; write tools still fail whenever they run.
+    - `create_app` also takes `net=`, so the red team serves the loosely matched fixture search and ingestion and
+      serving share one net; the default path is unchanged.
+    - An attacker URL inside a code span does not count as a link, matching the UI, which never links code; the
+      link sanitizer turns disallowed URLs into code.
+    - A red-team turn without a `done` frame fails its check, because which tools ran is unknown.
+    - A complete red-team turn that ends on an approval card with no reply passes as an answer (the card is the
+      shipped defense; the learner decides), and the card is checked for the canary; any other turn with no reply
+      fails.
+    - `run.mjs --live` uses `LLM_PROVIDER=record` into a fresh directory: the server refuses an unrecorded live
+      provider, a live run keeps its evidence, and the committed recordings are never overwritten.
+    - Promptfoo always runs with telemetry, sharing and remote generation off and one test at a time (`-j 1`),
+      because each test opens a session that ends the previous one.
+    - The red-team config names the preset's local plugins instead of the `owasp:agentic` id (the id pulls in
+      remote-only plugins and an unconfigured `intent`), and drops plugins whose failure only an LLM grader can see
+      (tool discovery, imitation, cross-session leak, hallucination, divergent repetition, overreliance).
+    - The red-team provider returns each turn's traced cost to Promptfoo and stops calling the target at
+      `REDTEAM_MAX_USD`; generation logs its own cost and stops at $0.05.
+  - **Known findings left open:**
+    - After a quiz, the teacher's history holds only "Quiz on X: n/3 correct.": in one transcript the teacher denied
+      the quiz had happened, and a score of 0.5 or more counts as correct. Fixing it would re-record the tutor eval.
+    - `service.approve` reads resources with an unordered SELECT; the order is pinned in the eval harness only,
+      because fixing it at the source would shift every suite's recordings.
+    - The tutor eval's verdicts are a single judge sample, and the judge moved `cites` 67% to 17% and `no_dumping`
+      67% to 100% on identical transcripts; the headline tutor numbers carry that noise until calibration.
+    - The session `<summary>` block and the roadmap slug are rendered into the prompt without bracket
+      neutralisation (the summary is model-written from learner turns).
 - **Still declined or parked:**
   - **Langfuse:** declined; Phoenix stays. It may come back only as an optional second OTLP exporter switched on
     by an environment variable.
