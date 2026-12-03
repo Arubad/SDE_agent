@@ -239,11 +239,42 @@ describe("Coordinator", () => {
   it("a queued summary from a previous demo cannot attach to or edit the next demo's message (R-P3-8)", async () => {
     const { cmd, st, calls } = setup();
     await cmd("request", { visitor: "A" });
+    await cmd("live", LIVE);
     await cmd("offline", { reason: "owner", spentUsd: 0, monthUsd: 0 });
     await cmd("request", { visitor: "B" });
     const s = st.store.get("state") as any;
     expect(s).toMatchObject({ demoNo: 2, requestNo: 2, tgMessageId: 103 });
     const silent = calls.filter((c) => c.fn === "send" && (c.args[1] as any).silent === true);
     expect(silent).toHaveLength(2);
+  });
+  it("offline while requested keeps the waiting visitor: summary edit, no buzz (R-P3-20)", async () => {
+    const { cmd, calls, st } = setup();
+    await cmd("request", { visitor: "A" });
+    const n = calls.length;
+    await cmd("offline", { reason: "error", spentUsd: 0, monthUsd: 0 });
+    expect(st.store.get("state")).toMatchObject({ phase: "requested", visitor: "A", tgMessageId: 101 });
+    expect(calls.slice(n)).toEqual([{ fn: "edit", args: [101, expect.stringContaining("./demo stopped before going live (error)")] }]);
+    expect(st.alarm).not.toBeNull();
+    await cmd("live", LIVE);
+    expect((await cmd("status", { visitor: "A" })).status).toBe("live");
+  });
+
+  it("a visitor joining a live demo buzzes the owner with a new number (R-P3-24)", async () => {
+    const { cmd, calls } = setup();
+    await cmd("live", LIVE);
+    expect((await cmd("status", { visitor: "B" })).status).toBe("open");
+    const r = await cmd("request", { visitor: "B" });
+    expect(r).toMatchObject({ status: "live", url: "u" });
+    expect(calls.filter((c) => c.fn === "send" && (c.args[1] as any).silent === false).map((c) => c.args[0]))
+      .toEqual(["Visitor arrived (#1); demo already live"]);
+  });
+
+  it("visitor left: the buzz and a final summary edit (R-P3-26)", async () => {
+    const { cmd, calls, advance, fire } = setup();
+    await cmd("request", { visitor: "A" });
+    advance(2 * 60_000);
+    await fire();
+    expect(calls.at(-2)).toEqual({ fn: "send", args: ["Visitor left before the demo (#1)", { silent: false }] });
+    expect(calls.at(-1)).toEqual({ fn: "edit", args: [101, expect.stringMatching(/visitor left before the demo$/)] });
   });
 });

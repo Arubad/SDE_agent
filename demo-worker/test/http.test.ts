@@ -118,7 +118,11 @@ function setup(opts: { secret?: string | null; tg?: TgImpl; makeNotifier?: (env:
     const res = await pub("/request", { ip });
     return { res, body: (await res.json()) as Record<string, any> };
   };
-  const reset = () => signed("/offline", '{"reason":"owner","spent_usd":0.0,"month_usd":0.0}');
+  // Back to idle: /offline alone keeps a waiting request (R-P3-20), so go live first.
+  const reset = async () => {
+    await signed("/live", PY_LIVE);
+    return signed("/offline", '{"reason":"owner","spent_usd":0.0,"month_usd":0.0}');
+  };
   const stateOf = () => st.store.get("state") as Record<string, any> | undefined;
   // Fires the alarm like a real DO: the schedule is cleared when it fires.
   const fire = async () => { st.alarm = null; await coord.alarm(); await coord.settled(); };
@@ -270,6 +274,13 @@ describe("signed routes", () => {
     expect(stateOf()).toEqual(before);
   });
 
+  it("offline while a visitor waits keeps the request (R-P3-20)", async () => {
+    const { request, signed, pub } = setup();
+    const { body } = await request();
+    expect((await signed("/offline", '{"reason":"error","spent_usd":0.0,"month_usd":0.0}')).status).toBe(200);
+    expect(await (await pub(`/status?visitor=${body.visitor}`)).json()).toMatchObject({ status: "requested" });
+  });
+
   it("progress lines are cut to 200 characters", async () => {
     const { request, signed, stateOf } = setup();
     await request();
@@ -338,6 +349,18 @@ describe("public routes", () => {
     const live = await (await pub(`/status?visitor=${a.body.visitor}`)).json() as any;
     expect(live).toMatchObject({ status: "live", url: "https://abc-def.trycloudflare.com/demo/redeem?t=Zm9v" });
     expect(await (await pub(`/status?visitor=${b.body.visitor}`)).json()).toEqual({ status: "busy" });
+  });
+
+  it("a demo that went live after the request was dropped is open, and a new request joins it (R-P3-19)", async () => {
+    const { request, pub, signed, stateOf } = setup();
+    const a = await request();
+    await pub("/event", { type: "text/plain", body: JSON.stringify({ visitor: a.body.visitor, type: "page_closed" }) });
+    expect(stateOf()!.phase).toBe("idle");
+    await signed("/live", PY_LIVE);
+    expect(await (await pub(`/status?visitor=${a.body.visitor}`)).json()).toEqual({ status: "open" });
+    expect(await (await pub("/status")).json()).toEqual({ status: "open" });
+    const b = await request();
+    expect(b.body).toMatchObject({ status: "live", url: "https://abc-def.trycloudflare.com/demo/redeem?t=Zm9v" });
   });
 
   it("sendBeacon text/plain event accepted", async () => {

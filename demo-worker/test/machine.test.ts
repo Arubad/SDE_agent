@@ -45,7 +45,7 @@ describe("demoNo (R-P3-8)", () => {
     expect(w.demoNo).toBe(1);
     expect(w.requestNo).toBe(0);
     expect(request(w, T, "v2").state.demoNo).toBe(1);
-    const ended = offline(r, T, { reason: "owner", spentUsd: 0, monthUsd: 0 }).state;
+    const ended = offline(live(r, T, { url: "u", signinDeadline: "d", budgetUsd: 1 }).state, T, { reason: "owner", spentUsd: 0, monthUsd: 0 }).state;
     expect(request(ended, T, "v3").state).toMatchObject({ demoNo: 2, requestNo: 2 });
   });
   it("holder requesting again gets its status, not busy", () => {
@@ -79,8 +79,17 @@ describe("status", () => {
   it("other visitors see busy while requested, idle when nobody holds", () => {
     expect(status(requested(), T, "v2").reply).toEqual({ status: "busy" });
     expect(status(idle, T, "v2").reply).toEqual({ status: "idle" });
+  });
+  it("a live demo nobody holds is reported as open (R-P3-19)", () => {
     const w = live(idle, T, { url: "u", signinDeadline: "d", budgetUsd: 1 }).state;
-    expect(status(w, T, "v2").reply).toEqual({ status: "idle" });
+    expect(status(w, T, "v2").reply).toEqual({ status: "open" });
+    expect(status(w, T, undefined).reply).toEqual({ status: "open" });
+    expect(status(w, T, "v2").reply.url).toBeUndefined();
+    // A visitor whose request was dropped sees open too, and is let in by requesting again.
+    const dropped = tick(requested(), T + 2 * MIN).state;
+    const w2 = live(dropped, T + 3 * MIN, { url: "u", signinDeadline: "d", budgetUsd: 1 }).state;
+    expect(status(w2, T + 3 * MIN, "v1").reply).toEqual({ status: "open" });
+    expect(request(w2, T + 3 * MIN, "v1b").reply.status).toBe("live");
   });
 });
 
@@ -99,11 +108,12 @@ describe("event", () => {
     expect(r.state).toEqual(s);
     expect(r.effects).toEqual([]);
   });
-  it("page_closed while requested abandons like tick", () => {
+  it("page_closed while requested abandons like tick, and finalises the summary (R-P3-26)", () => {
     const r = event(requested(), T + 10_000, "v1", "page_closed");
     expect(r.state.phase).toBe("idle");
     expect(r.state.requestNo).toBe(1);
-    expect(r.effects).toEqual([{ kind: "notify", text: "Visitor left before the demo (#1)" }]);
+    expect(r.effects).toEqual([{ kind: "notify", text: "Visitor left before the demo (#1)" }, { kind: "summary" }]);
+    expect(r.snapshot?.lines.at(-1)).toEqual({ at: T + 10_000, text: "visitor left before the demo" });
   });
 });
 
@@ -120,10 +130,9 @@ describe("owner transitions", () => {
   });
   it("live is idempotent (R-P3-2)", () => {
     const s = liveFor();
-    const again = live(s, T + 5 * MIN, { url: "u2", signinDeadline: "d2", budgetUsd: 3 });
+    const again = live(s, T + 5 * MIN, { url: "https://x.trycloudflare.com", signinDeadline: "d2", budgetUsd: 3 });
     expect(again.state.phase).toBe("live");
     expect(again.state.liveAt).toBe(s.liveAt);
-    expect(again.state.url).toBe("u2");
     expect(again.state.signinDeadline).toBe("d2");
     expect(again.state.budgetUsd).toBe(3);
     expect(again.state.lines).toEqual(s.lines);
@@ -132,6 +141,37 @@ describe("owner transitions", () => {
     const w2 = live(w, T + MIN, body);
     expect(w2.state).toEqual(w);
     expect(w2.effects).toEqual([]);
+  });
+  it("live with a different url while live resets liveAt: a restarted demo gets its own 60 min (R-P3-26)", () => {
+    const s = liveFor();
+    const restarted = live(s, T + 30 * MIN, { url: "https://y.trycloudflare.com", signinDeadline: "d2", budgetUsd: 1 });
+    expect(restarted.state).toMatchObject({ phase: "live", liveAt: T + 30 * MIN, url: "https://y.trycloudflare.com", signinDeadline: "d2" });
+    expect(restarted.state.lines).toEqual(s.lines);
+    expect(restarted.effects).toEqual([]);
+    expect(tick(restarted.state, T + 61 * MIN).state.phase).toBe("live");
+    expect(tick(restarted.state, T + 90 * MIN).state.phase).toBe("idle");
+    const w = live(idle, T, body).state;
+    expect(live(w, T + 20 * MIN, { ...body, url: "u2" }).state).toMatchObject({ phase: "live_waiting", liveAt: T + 20 * MIN, url: "u2" });
+  });
+  it("live_waiting -> live: a new request number and a buzz (R-P3-24)", () => {
+    const prev = offline(liveFor(), T + 2 * MIN, { reason: "owner", spentUsd: 0, monthUsd: 0 }).state; // requestNo 1
+    const w = live(prev, T + 3 * MIN, body).state;
+    const r = request(w, T + 4 * MIN, "v9");
+    expect(r.state.requestNo).toBe(2);
+    expect(r.effects).toEqual([{ kind: "notify", text: "Visitor arrived (#2); demo already live" }, { kind: "summary" }]);
+  });
+  it("offline while requested keeps the request and notes it (R-P3-20)", () => {
+    const s = requested();
+    const r = offline(s, T + MIN, { reason: "error", spentUsd: 0, monthUsd: 1 });
+    expect(r.state).toMatchObject({ phase: "requested", visitor: "v1", requestNo: 1, requestedAt: T, lastPollAt: T });
+    expect(texts(r.state).at(-1)).toBe("./demo stopped before going live (error)");
+    expect(r.effects).toEqual([{ kind: "summary" }]);
+    expect(r.snapshot).toBeUndefined();
+    expect(status(r.state, T + MIN, "v1").reply.status).toBe("requested");
+    expect(live(r.state, T + 2 * MIN, body).state.phase).toBe("live");
+    const retried = offline(r.state, T + MIN + 2000, { reason: "error", spentUsd: 0, monthUsd: 1 });
+    expect(retried.state).toEqual(r.state);
+    expect(retried.effects).toEqual([]);
   });
   it("progress appends the line", () => {
     const r = progress(liveFor(), T, "tunnel up");
@@ -163,7 +203,8 @@ describe("tick", () => {
     const r = tick(requested(), T + 2 * MIN);
     expect(r.state.phase).toBe("idle");
     expect(r.state.requestNo).toBe(1);
-    expect(r.effects).toEqual([{ kind: "notify", text: "Visitor left before the demo (#1)" }]);
+    expect(r.effects).toEqual([{ kind: "notify", text: "Visitor left before the demo (#1)" }, { kind: "summary" }]);
+    expect(r.snapshot?.lines.at(-1)?.text).toBe("visitor left before the demo");
   });
   it("not abandoned just under 2 min", () => {
     expect(tick(requested(), T + 2 * MIN - 1).state.phase).toBe("requested");
