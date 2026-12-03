@@ -229,3 +229,28 @@ def test_install_exhausts_the_budget_on_an_unpriced_model(engine, caplog):
         remove()
     assert _spent(engine)["budget_left_usd"] == 0.0
     assert "my-foundry-deployment" in caplog.text
+
+
+def test_budget_used_up_ends_the_demo(engine):
+    """Spec 4.6 (R-P2-17): when the budget is gone the demo is over, not just its model calls."""
+    ticket = _start(engine, budget_usd=0.25)
+    with session_scope(engine) as s:
+        raw_pass, _ = state.redeem(s, ticket, NOW)
+    later = NOW + timedelta(minutes=5)
+    with session_scope(engine) as s:
+        assert state.check_pass(s, raw_pass, later) == "ok"
+        assert state.status(s, later)["ended"] is False
+    state.record_spend(engine, 0.25)
+    with session_scope(engine) as s:
+        st = state.status(s, later)
+        assert st["ended"] is True and st["active"] is False and st["budget_left_usd"] == 0.0
+        assert state.check_pass(s, raw_pass, later) == "ended"
+        assert state.check_pass(s, "wrong", later) == "invalid"
+
+
+def test_status_carries_the_server_clock(engine):
+    with session_scope(engine) as s:
+        assert state.status(s, NOW)["now"] == NOW.isoformat()  # no demo row
+    _start(engine)
+    with session_scope(engine) as s:
+        assert state.status(s, NOW)["now"] == NOW.isoformat()

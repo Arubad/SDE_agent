@@ -255,16 +255,28 @@ def test_spa_stays_open(engine, tmp_path):
 
 # ---- the budget message --------------------------------------------------------------------------------------
 
-def test_budget_message_reaches_the_client(client, engine):
+def test_budget_message_reaches_the_client(client, engine, monkeypatch):
+    """A request admitted just before the money ran out: its model call is refused with the budget message."""
     pass_ = {"X-Access-Code": _signed_in(client, engine, budget_usd=0.10)["pass"]}
     r = client.post("/api/roadmaps", json={"slug": "k8s", "title": "K8s", "source_text": K8S}, headers=pass_)
     assert r.status_code == 201, r.text
     state.record_spend(engine, 0.10)
+    monkeypatch.setattr(state, "check_pass", lambda *a: "ok")  # the guard let it in before the spend landed
     n = len(fake_llm.requests)
     r = client.post("/api/roadmaps/k8s/parse", headers=pass_)
     assert r.status_code == 503 and "This demo's budget is used up." in r.text
     assert r.json() == {"error": "This demo's budget is used up."}
     assert len(fake_llm.requests) == n  # refused before any model call
+
+
+def test_budget_used_up_ends_the_demo_for_every_request(client, engine):
+    pass_ = {"X-Access-Code": _signed_in(client, engine, budget_usd=0.10)["pass"]}
+    st = client.get("/api/demo/status", headers=pass_).json()
+    assert st["ended"] is False and datetime.fromisoformat(st["now"]).tzinfo is not None
+    state.record_spend(engine, 0.10)
+    for method, path in (("GET", "/api/roadmaps"), ("GET", "/api/demo/status"), ("POST", "/api/roadmaps")):
+        r = client.request(method, path, headers=pass_, json={} if method == "POST" else None)
+        assert r.status_code == 410 and r.json() == {"error": "This demo has ended."}, path
 
 
 def test_second_roadmap_is_refused_with_the_demo_message(client, engine):

@@ -20,6 +20,8 @@ export interface DemoStatus {
   spent_usd: number;
   ended: boolean;
   budget_left_usd: number;
+  /** The server's clock (UTC ISO) when it answered; the banner counts down against it. */
+  now?: string;
 }
 
 /** A failed sign-in; `message` is what the visitor sees. */

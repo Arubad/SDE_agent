@@ -381,6 +381,37 @@ def test_up_end_reasons(demo_env):
         assert ledger_lines(demo_env.ledger)[0]["reason"] == reason
 
 
+def test_end_of_demo_grace_keeps_the_funnel_up(demo_env):
+    """After a time or budget end the visitor's page must still reach the api (and see the 410) for 45 s."""
+    for status, reason in ((st(redeemed=True, ends_at=T0 + 10, ended=True, spent=0.3), "time"),
+                           (st(redeemed=True, ends_at=T0 + 2700, spent=1.0, ended=True), "budget")):
+        demo_env.ledger.unlink(missing_ok=True)
+        world = World([status, dict(status, spent_usd=0.31 if reason == "time" else 1.0)])
+        during = []
+        world.on_sleep = lambda secs, w=world: during.append((secs, w.funnel_on, w.stack_up, list(w.events)))
+        assert call(world, ["up"]) == 0
+        assert world.sleeps == [host.END_GRACE_S] and host.END_GRACE_S == 45
+        secs, funnel_on, stack_up, events = during[0]
+        assert funnel_on and stack_up and "POST /offline" not in events and "funnel terminate" not in events
+        assert world.bodies("/offline")[0]["reason"] == reason
+        if reason == "time":  # the spend is read again after the grace
+            assert ledger_lines(demo_env.ledger)[-1]["spent_usd"] == pytest.approx(0.31)
+
+
+def test_no_grace_when_nobody_signed_in(demo_env):
+    world = World([st(ended=True)])
+    assert call(world, ["up"]) == 0
+    assert world.sleeps == []
+
+
+def test_ctrl_c_during_the_grace_keeps_the_end_reason(demo_env):
+    world = World([st(redeemed=True, ends_at=T0 + 2700, spent=1.0, ended=True)])
+    world.on_sleep = lambda _s: world.handlers[signal.SIGINT](signal.SIGINT, None)
+    assert call(world, ["up"]) == 0
+    assert world.bodies("/offline")[0]["reason"] == "budget"
+    assert ledger_lines(demo_env.ledger)[-1]["reason"] == "budget"
+
+
 def test_offline_carries_spend_and_month_total(demo_env):
     ledger.Ledger(demo_env.ledger).append(2.50, "time", T0)
     world = World([st(redeemed=True, ends_at=T0 + 10, ended=True, spent=0.42)])

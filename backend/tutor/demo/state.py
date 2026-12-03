@@ -80,21 +80,31 @@ def redeem(session: Session, ticket: str, now: datetime) -> tuple[str, datetime]
     return raw_pass, row.ends_at
 
 
+def _ended(row: DemoState, now: datetime) -> bool:
+    """Over: its 45 minutes are up, nobody signed in within the window, or the budget is used up (spec 4.6)."""
+    if float(row.spent_usd) >= float(row.budget_usd):
+        return True
+    return (now >= row.ends_at) if row.ends_at is not None else (now > row.signin_deadline)
+
+
 def check_pass(session: Session, raw: str | None, now: datetime) -> Literal["ok", "invalid", "ended"]:
     row = _row(session)
     if row is None or not raw or row.pass_sha256 is None or not hmac.compare_digest(row.pass_sha256, _hash(raw)):
         return "invalid"
-    return "ended" if row.ends_at is not None and now >= row.ends_at else "ok"
+    return "ended" if _ended(row, now) else "ok"
 
 
 def status(session: Session, now: datetime) -> dict:
+    """The demo's state; `now` is the server clock (the SPA counts down against it, not the visitor's clock)."""
     row = _row(session)
     if row is None:
         return {"active": False, "redeemed_at": None, "ends_at": None, "signin_deadline": None,
-                "budget_usd": None, "spent_usd": None, "ended": False, "budget_left_usd": None}
-    ended = (now >= row.ends_at) if row.ends_at is not None else (now > row.signin_deadline)
+                "budget_usd": None, "spent_usd": None, "ended": False, "budget_left_usd": None,
+                "now": now.isoformat()}
+    ended = _ended(row, now)
     budget, spent = float(row.budget_usd), float(row.spent_usd)
     return {
+        "now": now.isoformat(),
         "active": not ended,
         "redeemed_at": row.redeemed_at.isoformat() if row.redeemed_at else None,
         "ends_at": row.ends_at.isoformat() if row.ends_at else None,

@@ -244,7 +244,8 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, [refreshCount]);
 
-  useEffect(() => onDemoEnded(() => setEnded(true)), []);
+  const endDemo = useCallback(() => setEnded(true), []);
+  useEffect(() => onDemoEnded(endDemo), [endDemo]);
 
   const showPasscode = useCallback((err: ApiError) => {
     setLock({ error: err.status === 429 ? err.message : null });
@@ -327,7 +328,7 @@ export function App() {
           <HealthBadge health={health} />
         </nav>
       </header>
-      {demoMode && unlocked && <DemoBannerLive />}
+      {demoMode && unlocked && <DemoBannerLive onEnded={endDemo} />}
       <main className="page">
         {lock && demoMode ? (
           <DemoMessageScreen message="Use the link from the portfolio to start a demo." />

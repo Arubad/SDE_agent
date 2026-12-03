@@ -43,6 +43,7 @@ MONTH_CAP_USD = 10.00
 POLL_S = 15
 STATUS_FAILURES_MAX = 3  # consecutive unreadable `demo status` calls before the demo ends as an error
 FIVE_MINUTES_S = 300
+END_GRACE_S = 45  # after a time or budget end, the Funnel stays up this long so the visitor's page gets the 410
 TEARDOWN_STATUS_TIMEOUT_S = 15
 LOG_TAIL_LINES = 40  # of the demo api's logs, printed when `compose up` fails
 FINISHED = {"ready", "ready_with_gaps", "failed"}
@@ -106,6 +107,7 @@ class _Session:
         self.post_offline = True
         self.record = True
         self.tearing_down = False
+        self.ended_reason: str | None = None  # set once `demo status` says the demo is over
 
 
 class Host:
@@ -262,7 +264,7 @@ class Host:
         try:
             reason = self._run(s, public, seed)
         except (_OwnerStop, KeyboardInterrupt):
-            reason = "owner"
+            reason = s.ended_reason or "owner"  # a stop during the end-of-demo grace keeps the real reason
             self.log("Stopping (owner).")
         except Exception as e:  # noqa: BLE001 - every failure ends the demo through teardown
             reason = "error"
@@ -349,10 +351,22 @@ class Host:
                 reason = end_reason(st)
                 if reason:
                     self.log(f"The demo ended ({reason}).")
+                    s.ended_reason = reason
+                    if reason in ("time", "budget"):
+                        self._grace(s)
                     return reason
             if s.proc is not None and s.proc.poll() is not None:
                 raise DemoError("the Funnel process exited")
             self.sleep(POLL_S)
+
+    def _grace(self, s: _Session) -> None:
+        """Keep the Funnel and the stack up for END_GRACE_S so the visitor's next request gets "This demo has
+        ended." instead of a dead page, then read the spend again (jobs may have finished meanwhile)."""
+        self.log(f"Keeping the demo reachable for {END_GRACE_S} s so the visitor sees that it ended...")
+        self.sleep(END_GRACE_S)
+        st = self.read_status(s.secret, timeout=TEARDOWN_STATUS_TIMEOUT_S)
+        if st is not None and st.get("spent_usd") is not None:
+            s.spent = float(st["spent_usd"])
 
     def _milestones(self, s: _Session, st: dict, done: set[str]) -> None:
         lines: list[tuple[str, str]] = []
