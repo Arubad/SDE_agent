@@ -7,6 +7,7 @@
     python -m backend.tutor import-sde [--limit N]        import the demo SDE knowledge base as roadmap sde-mastery
     python -m backend.tutor mcp <server> [--no-workers]   serve one own MCP server (knowledge, learner, ingestion,
                                                           web) on stdio, for Claude Desktop / Claude Code
+    python -m backend.tutor demo export-seed|import-seed|start|status   live-demo seed and state (see `demo -h`)
     python -m backend.tutor mcp-check [--json]            connect to every registry server and report its health
 """
 from __future__ import annotations
@@ -77,6 +78,57 @@ def _command(args, settings) -> None:
     finally:
         ctx.gateway.stop()
         ctx.engine.dispose()
+
+
+def _demo(args, settings) -> None:
+    """`demo` commands. stdout carries only the command's output (a gzip stream for export-seed); logs go to stderr."""
+    import logging
+    from datetime import datetime, timezone
+
+    from backend.tutor.db import make_engine, migrate, session_scope
+    from backend.tutor.demo import seed, state
+
+    logging.basicConfig(stream=sys.stderr)
+    cmd = args.demo_command
+    if cmd == "start" and not settings.demo_mode:
+        print("demo start needs DEMO_MODE=true", file=sys.stderr)
+        sys.exit(2)
+    migrate(settings.database_url)
+    engine = make_engine(settings.database_url)
+    try:
+        if cmd in ("export-seed", "import-seed"):
+            from backend.tutor.ingest.embed import make_embedder
+            from backend.tutor.ingest.index import make_index
+
+            index = make_index(settings, make_embedder(settings))
+            try:
+                if cmd == "export-seed":
+                    counts = seed.export_seed(engine, index, args.slug, sys.stdout.buffer,
+                                              embedder=settings.embedder, exclude_urls=args.exclude_url)
+                else:
+                    counts = seed.import_seed(engine, index, sys.stdin.buffer, embedder=settings.embedder)
+            except seed.SeedRefused as e:
+                print(str(e), file=sys.stderr)
+                sys.exit(2)
+            sys.stdout.buffer.flush()
+            print(f"{cmd}: {json.dumps(counts)}", file=sys.stderr)
+        elif cmd == "start":
+            now = datetime.now(timezone.utc)
+            with session_scope(engine) as s:
+                ticket = state.start(s, budget_usd=args.budget, minutes=args.minutes,
+                                     signin_minutes=args.signin_minutes, seed_slug=args.seed_slug, now=now)
+                deadline = state.status(s, now)["signin_deadline"]
+            print(json.dumps({"ticket": ticket, "signin_deadline": deadline}))
+        else:
+            from backend.tutor.models import DemoState
+
+            with session_scope(engine) as s:
+                out = state.status(s, datetime.now(timezone.utc))
+                row = s.get(DemoState, 1)
+                out["roadmaps"] = seed.visitor_roadmaps(s, row.seed_slug if row else None)
+            print(json.dumps(out))
+    finally:
+        engine.dispose()
 
 
 def _import_sde(args, settings) -> None:
@@ -241,6 +293,19 @@ def main(argv: list[str] | None = None) -> None:
                      help="ingestion only: do not run the job workers in this process")
     check = sub.add_parser("mcp-check", help="connect to every registry server and print its health (always exit 0)")
     check.add_argument("--json", action="store_true", help="print a JSON list instead of one line per server")
+    demo = sub.add_parser("demo", help="live-demo seed and state commands")
+    dsub = demo.add_subparsers(dest="demo_command", required=True)
+    exp = dsub.add_parser("export-seed", help="write a roadmap's seed (gzip JSON lines) to stdout")
+    exp.add_argument("--slug", required=True)
+    exp.add_argument("--exclude-url", action="append", default=[], metavar="PREFIX",
+                     help="drop documents whose URL starts with PREFIX (repeatable)")
+    dsub.add_parser("import-seed", help="read a seed from stdin into an empty database and Qdrant")
+    dstart = dsub.add_parser("start", help="begin a demo and print its sign-in ticket as JSON")
+    dstart.add_argument("--budget", type=float, required=True, metavar="USD")
+    dstart.add_argument("--minutes", type=int, default=45)
+    dstart.add_argument("--signin-minutes", type=int, default=10)
+    dstart.add_argument("--seed-slug", required=True)
+    dsub.add_parser("status", help="print the demo state and the visitor's roadmaps as JSON")
     args = parser.parse_args(argv)
     protocol = _protect_stdout() if args.command == "mcp" else None
     settings = load_settings()
@@ -249,6 +314,9 @@ def main(argv: list[str] | None = None) -> None:
         from backend.tutor.db import create_database_if_missing
 
         create_database_if_missing(settings.database_url)
+    if args.command == "demo":
+        _demo(args, settings)
+        return
     if args.command == "import-sde":
         _import_sde(args, settings)
         return
