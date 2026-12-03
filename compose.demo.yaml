@@ -3,6 +3,8 @@
 # The project name gives it its own pgdata / qdrant_data volumes. The owner's stack is untouched.
 services:
   api:
+    # Own image tag: a demo build must not retag the owner's roadmap-tutor-api:local.
+    image: roadmap-tutor-demo-api:local
     env_file: !override
       - path: backend/.env.demo
         required: true

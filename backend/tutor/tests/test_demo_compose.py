@@ -48,6 +48,8 @@ def test_demo_compose_overrides():
     assert "RoadmapTutor/notes" not in str(_value(api["volumes"]))
     assert api["volumes"].tag == "!override"
     assert api["volumes"].value == ["whisper_models:/home/tutor/.cache/huggingface"]
+    assert api["image"] == "roadmap-tutor-demo-api:local"
+    assert api["image"] != base["api"]["image"]
     assert api["env_file"].tag == "!override"
     env_file = api["env_file"].value
     assert [e["path"] if isinstance(e, dict) else e for e in env_file] == ["backend/.env.demo"]
