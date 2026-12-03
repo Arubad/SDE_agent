@@ -53,24 +53,27 @@ class WorkerClient:
         if not self.enabled:
             return True
         url = self.base_url + path
-        signed_path = urlsplit(url).path
-        body = json.dumps(payload, separators=(",", ":")).encode()
         problem = ""
         for attempt in range(len(RETRY_DELAYS) + 1):
             if attempt:
                 self.sleep(RETRY_DELAYS[attempt - 1])
-            ts = int(self.clock())
-            headers = {"Content-Type": "application/json", "X-Demo-Timestamp": str(ts),
-                       "X-Demo-Signature": sign(self._secret, ts, "POST", signed_path, body)}
             try:
+                signed_path = urlsplit(url).path
+                body = json.dumps(payload, separators=(",", ":")).encode()
+                ts = int(self.clock())
+                headers = {"Content-Type": "application/json", "X-Demo-Timestamp": str(ts),
+                           "X-Demo-Signature": sign(self._secret, ts, "POST", signed_path, body)}
                 resp = self.http.post(url, content=body, headers=headers)
-            except httpx.HTTPError as e:
+            except Exception as e:  # noqa: BLE001 - httpx.InvalidURL, ValueError, transport errors: never raise
                 problem = type(e).__name__
                 continue
             if 200 <= resp.status_code < 300:
                 return True
             problem = f"HTTP {resp.status_code}"
-        # The body is never logged: /live carries the visitor's ticket.
-        print(f"{RED}Worker {path} failed after {len(RETRY_DELAYS) + 1} attempts ({problem}){RESET}",
-              file=sys.stderr)
+        # Only the path and an error type: never the body (/live carries the visitor's ticket) nor the secret.
+        try:
+            print(f"{RED}Worker {path} failed after {len(RETRY_DELAYS) + 1} attempts ({problem}){RESET}",
+                  file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass
         return False

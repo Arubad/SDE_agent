@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import secrets
@@ -39,6 +40,7 @@ MONTH_CAP_USD = 10.00
 POLL_S = 15
 STATUS_FAILURES_MAX = 3  # consecutive unreadable `demo status` calls before the demo ends as an error
 FIVE_MINUTES_S = 300
+TEARDOWN_STATUS_TIMEOUT_S = 15
 FINISHED = {"ready", "ready_with_gaps", "failed"}
 
 DEMO_COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "compose.demo.yaml", "-p", "roadmap-tutor-demo"]
@@ -104,17 +106,22 @@ class Host:
         self._previous: dict = {}
 
     # --- output -------------------------------------------------------------------------------------------------
+    # Output never raises: after SIGHUP the tty is gone and writes fail (EIO), and teardown must still run.
     @staticmethod
-    def log(msg: str) -> None:
-        print(msg, file=sys.stderr, flush=True)
+    def emit(msg: str, stream=None) -> None:
+        try:
+            print(msg, file=stream if stream is not None else sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass
 
-    @staticmethod
-    def red(msg: str) -> None:
-        print(f"{RED}{msg}{RESET}", file=sys.stderr, flush=True)
+    def log(self, msg: str) -> None:
+        self.emit(msg)
 
-    @staticmethod
-    def warn(msg: str) -> None:
-        print(f"{YELLOW}{msg}{RESET}", file=sys.stderr, flush=True)
+    def red(self, msg: str) -> None:
+        self.emit(f"{RED}{msg}{RESET}")
+
+    def warn(self, msg: str) -> None:
+        self.emit(f"{YELLOW}{msg}{RESET}")
 
     # --- externals ----------------------------------------------------------------------------------------------
     def http(self) -> httpx.Client:
@@ -137,9 +144,11 @@ class Host:
         return self.compose(["exec", "-T", "api", *DEMO_CLI, *args], secret=secret, capture_output=True, text=True,
                             **kw)
 
-    def stack_up(self, secret: str) -> bool | None:
+    def stack_up(self, secret: str, *, stopped_too: bool = False) -> bool | None:
+        """Is there a demo api container (running, or any with `stopped_too`)? None when Compose cannot say."""
+        args = ["ps", "-a", "-q", "api"] if stopped_too else ["ps", "-q", "api"]
         try:
-            r = self.compose(["ps", "-q", "api"], secret=secret, capture_output=True, text=True, timeout=60)
+            r = self.compose(args, secret=secret, capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.SubprocessError):
             return None
         return bool(r.stdout.strip()) if r.returncode == 0 else None
@@ -153,9 +162,9 @@ class Host:
             return None
         return bool(_SERVES_PORT.search(r.stdout or ""))
 
-    def read_status(self, secret: str) -> dict | None:
+    def read_status(self, secret: str, *, timeout: float = 120) -> dict | None:
         try:
-            r = self.demo_cli(["status"], secret=secret, timeout=120)
+            r = self.demo_cli(["status"], secret=secret, timeout=timeout)
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode != 0:
@@ -201,7 +210,7 @@ class Host:
         if total >= MONTH_CAP_USD:
             self.red(f"This month's demo spend is ${total:.2f}, the cap is ${MONTH_CAP_USD:.2f}. Not starting.")
             return 2
-        budget = round(min(PER_DEMO_USD, MONTH_CAP_USD - total), 2)
+        budget = floor_cents(min(PER_DEMO_USD, MONTH_CAP_USD - total))
         if budget <= 0:
             self.red("Less than a cent of this month's demo budget is left. Not starting.")
             return 2
@@ -226,22 +235,20 @@ class Host:
         worker = self._worker(env)
         s = _Session(worker=worker, ledger=ledger, secret=os.environ.get("SEARXNG_SECRET") or secrets.token_hex(32),
                      budget=budget)
-        if self.stack_up(s.secret) is True or self.funnel_serving() is True:
-            self.red(f"A demo stack is already up or port {PORT} is on the Funnel: run ./demo down first.")
+        if self.stack_up(s.secret, stopped_too=True) is True or self.funnel_serving() is True:
+            self.red(f"A demo container exists or port {PORT} is on the Funnel: run ./demo down first.")
             return 2
 
         reason, code = "error", 0
         self.install_signals(s)
         try:
             reason = self._run(s, public, seed)
-        except _OwnerStop:
+        except (_OwnerStop, KeyboardInterrupt):
+            reason = "owner"
             self.log("Stopping (owner).")
-            reason = "owner"
-        except KeyboardInterrupt:
-            reason = "owner"
         except Exception as e:  # noqa: BLE001 - every failure ends the demo through teardown
-            self.red(f"The demo failed: {e}")
             reason = "error"
+            self.red(f"The demo failed: {e}")
         finally:
             s.tearing_down = True
             if reason == "error":
@@ -273,6 +280,7 @@ class Host:
             raise DemoError("demo start printed no ticket") from e
 
         self.log(f"Opening the Funnel on port {PORT}...")
+        s.funnel_check = True  # a signal between Popen returning and the assignment still turns the Funnel off
         s.proc = self.popen(["tailscale", "funnel", str(PORT)], stdin=subprocess.DEVNULL)
         self._wait_for_funnel(s)
 
@@ -282,7 +290,7 @@ class Host:
                 self.log("Live. The waiting page has the visitor link.")
         else:
             self.log("No Worker configured (DEMO_WORKER_URL / DEMO_SHARED_SECRET). The visitor link:")
-            print(url, flush=True)
+            self.emit(url, sys.stdout)
         self.log(f"Sign-in window closes at {deadline}. Budget ${s.budget:.2f}. Ctrl-C ends the demo.")
         return self._watch(s)
 
@@ -348,7 +356,10 @@ class Host:
         """Offline, Funnel off, Compose down, ledger: each step attempted; a failed one is red and makes it 1."""
         s.tearing_down = True
         failed = False
-        spent = self._final_spent(s, reason)
+        try:
+            spent = self._final_spent(s, reason)
+        except Exception:  # noqa: BLE001 - never skip the steps below
+            spent = s.spent if s.spent is not None else (s.budget if s.demo_started else 0.0)
         try:
             month = s.ledger.month_total(month_key(self.clock())) + spent
         except (ValueError, OSError):
@@ -390,7 +401,7 @@ class Host:
         """A fresh read after a signal or an error; else the loop's last read. When a started demo's spend cannot be
         read at all, the whole budget is recorded, never less."""
         if s.stack_started and reason in ("owner", "error"):
-            st = self.read_status(s.secret)
+            st = self.read_status(s.secret, timeout=TEARDOWN_STATUS_TIMEOUT_S)
             if st is not None and st.get("spent_usd") is not None:
                 return float(st["spent_usd"])
         if s.spent is not None:
@@ -409,7 +420,10 @@ class Host:
                     s.proc.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     s.proc.kill()
-                    s.proc.wait(timeout=5)
+                    try:
+                        s.proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass  # confirm with `funnel status` and fall back to `off` below
         serving = None
         for i in range(attempts):
             serving = self.funnel_serving()
@@ -433,13 +447,16 @@ class Host:
         s.tearing_down = True
         self.install_signals(s)
         try:
-            stack = self.stack_up(secret) is True
+            stack = self.stack_up(secret, stopped_too=True) is True  # a stopped container may hold a spend
             funnel = self.funnel_serving() is True
             s.funnel_check = funnel
             s.post_offline = s.record = stack or funnel
-            if stack:
-                st = self.read_status(secret)
-                s.spent = float(st.get("spent_usd") or 0.0) if st else 0.0
+            if stack:  # read before `compose down -v` deletes the volume
+                st = self.read_status(secret, timeout=TEARDOWN_STATUS_TIMEOUT_S)
+                if st is None:
+                    s.spent = PER_DEMO_USD  # unreadable: record the whole per-demo budget, never less
+                else:
+                    s.spent = float(st.get("spent_usd") or 0.0)
             if not (stack or funnel):
                 self.log("Nothing of the demo is running.")
             return self.teardown(s, "owner")
@@ -508,6 +525,12 @@ def end_reason(st: dict) -> str | None:
     if st.get("ended"):
         return "time" if st.get("redeemed_at") else "no_signin"
     return None
+
+
+def floor_cents(usd: float) -> float:
+    """Round down to whole cents (a budget never exceeds what is left). The inner round() absorbs float noise:
+    10 - 9.40 is 0.5999999999999996, which is 60 cents."""
+    return math.floor(round(usd * 100, 6)) / 100
 
 
 def _tail(text: str | None, n: int = 400) -> str:

@@ -81,10 +81,12 @@ def kind(argv) -> str:
 class World:
     """The host machine as the script sees it: Compose, the Funnel, the clock and the Worker."""
 
-    def __init__(self, statuses=(), *, stack_up=False, funnel_on=False, worker_status=None):
+    def __init__(self, statuses=(), *, stack_up=False, stack_stopped=False, funnel_on=False, worker_status=None):
         self.events: list[str] = []
         self.argv: list[list[str]] = []
         self.envs: list[dict | None] = []
+        self.kws: list[tuple[str, dict]] = []  # (kind, kwargs) of every `run` call
+        self.stack_stopped = stack_stopped  # a demo api container that exists but is not running
         self.statuses = list(statuses)
         self.stack_up, self.funnel_on = stack_up, funnel_on
         self.now = T0
@@ -103,14 +105,15 @@ class World:
         self.events.append(k)
         self.argv.append(list(argv))
         self.envs.append(kw.get("env"))
+        self.kws.append((k, kw))
         rc = self.fail.get(k, 0)
         out = ""
         if k == "compose up" and rc == 0:
             self.stack_up = True
         elif k == "compose down" and rc == 0:
-            self.stack_up = False
+            self.stack_up = self.stack_stopped = False
         elif k == "compose ps":
-            out = "c0ffee\n" if self.stack_up else ""
+            out = "c0ffee\n" if self.stack_up or ("-a" in argv and self.stack_stopped) else ""
         elif k == "funnel status":
             out = (f"{PUBLIC} (Funnel on)\n|-- / proxy http://127.0.0.1:8100\n" if self.funnel_on
                    else "No serve config\n")
@@ -242,6 +245,23 @@ def test_worker_retries_three_times_with_backoff(capsys):
     assert world.sleeps == [1, 2, 4]
     err = capsys.readouterr().err
     assert "/offline" in err and SECRET not in err
+
+
+def test_post_never_raises(capsys):
+    world = World()
+    bad_url = worker_client.WorkerClient("https://[::1", SECRET, world.client(), clock=world.clock, sleep=world.sleep)
+    assert bad_url.offline("owner", 0.1, 0.2) is False  # the URL cannot even be split: ValueError
+
+    for exc in (httpx.InvalidURL("bad url"), RuntimeError("transport bug")):  # neither is an httpx.HTTPError
+        def explode(_request, exc=exc):
+            raise exc
+
+        broken = worker_client.WorkerClient(WORKER, SECRET, httpx.Client(transport=httpx.MockTransport(explode)),
+                                            clock=world.clock, sleep=world.sleep)
+        assert broken.live(url=f"{PUBLIC}/#demo={TICKET}", signin_deadline="d", budget_usd=1.0) is False
+    err = capsys.readouterr().err
+    assert "ValueError" in err and "InvalidURL" in err and "RuntimeError" in err
+    assert SECRET not in err and TICKET not in err
 
 
 def test_worker_disabled_without_url_or_secret():
@@ -597,11 +617,116 @@ def test_down_tears_down_a_running_demo(demo_env):
     assert world.stack_up is False and world.funnel_on is False
 
 
-def test_down_records_zero_when_status_unreadable(demo_env):
+def test_down_records_the_per_demo_budget_when_status_unreadable(demo_env):
     world = World(stack_up=True)
     world.fail["status"] = 1
     assert call(world, ["down"]) == 0
-    assert ledger_lines(demo_env.ledger)[-1]["spent_usd"] == 0.0
+    assert ledger_lines(demo_env.ledger)[-1]["spent_usd"] == pytest.approx(host.PER_DEMO_USD)
+
+
+def test_down_counts_a_stopped_container_and_records_the_budget(demo_env):
+    world = World(stack_stopped=True)  # `ps -q` sees nothing, `ps -a -q` sees the container
+    assert call(world, ["down"]) == 0
+    ps = next(a for a in world.argv if kind(a) == "compose ps")
+    assert ps[8:] == ["ps", "-a", "-q", "api"]
+    # the spend is read before `compose down -v` deletes the volume, with the short teardown timeout
+    assert world.events.index("status") < world.events.index("compose down")
+    assert [kw["timeout"] for k, kw in world.kws if k == "status"] == [15]
+    (line,) = ledger_lines(demo_env.ledger)
+    assert line["spent_usd"] == pytest.approx(host.PER_DEMO_USD) and line["reason"] == "owner"
+    assert world.bodies("/offline")[0]["spent_usd"] == pytest.approx(host.PER_DEMO_USD)
+
+
+def test_down_with_no_container_and_no_funnel_records_nothing(demo_env):
+    world = World()
+    assert call(world, ["down"]) == 0
+    assert not demo_env.ledger.exists() and world.http == []
+
+
+def test_up_refuses_when_a_stopped_demo_container_exists(demo_env):
+    world = World(stack_stopped=True)
+    assert call(world, ["up"]) == 2
+    assert "compose up" not in world.events and "compose down" not in world.events
+
+
+class _BrokenStream:
+    """A hung-up tty: every write fails with EIO."""
+
+    def write(self, _s):
+        raise OSError(5, "Input/output error")
+
+    def flush(self):
+        raise OSError(5, "Input/output error")
+
+
+def test_teardown_survives_output_failing_after_sighup(demo_env, monkeypatch):
+    world = World([st()], worker_status={"/offline": 500})
+
+    def hang_up(_s):
+        if world.sleeps == [15]:  # the first loop sleep: the terminal closes, output starts failing
+            monkeypatch.setattr("sys.stderr", _BrokenStream())
+            monkeypatch.setattr("sys.stdout", _BrokenStream())
+            world.handlers[signal.SIGHUP](signal.SIGHUP, None)
+
+    world.on_sleep = hang_up
+    code = call(world, ["up"])
+    monkeypatch.undo()
+    assert code == 1  # /offline failed (and its red line could not even be printed)
+    assert len(world.bodies("/offline")) == 4
+    assert world.bodies("/offline")[0]["reason"] == "owner"
+    assert "funnel terminate" in world.events and "compose down" in world.events
+    assert ledger_lines(demo_env.ledger)[-1]["reason"] == "owner"
+
+
+def test_teardown_spend_read_uses_a_short_timeout(demo_env):
+    world = World([st()])
+    world.on_sleep = lambda _s: world.handlers[signal.SIGHUP](signal.SIGHUP, None)
+    call(world, ["up"])
+    assert [kw["timeout"] for k, kw in world.kws if k == "status"] == [120, 15]  # the loop, the teardown read
+
+
+def test_signal_right_after_funnel_popen_still_turns_the_funnel_off(demo_env):
+    world = World([st()])
+    orig = world.popen
+
+    def popen(argv, **kw):
+        orig(argv, **kw)  # the Funnel is up ...
+        world.handlers[signal.SIGTERM](signal.SIGTERM, None)  # ... and a signal lands before s.proc is set
+
+    world.popen = popen
+    assert call(world, ["up"]) == 0
+    assert "funnel off" in world.events and world.funnel_on is False
+    assert world.bodies("/offline")[0]["reason"] == "owner"
+
+
+def test_funnel_child_that_ignores_kill_still_falls_back_to_off(demo_env):
+    world = World([st(ended=True)])
+    orig = world.popen
+
+    def popen(argv, **kw):
+        proc = orig(argv, **kw)
+        proc.terminate = lambda: world.events.append("funnel terminate")
+        proc.kill = lambda: world.events.append("funnel kill")
+
+        def wait(timeout=None):
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+        proc.wait = wait
+        return proc
+
+    world.popen = popen
+    assert call(world, ["up"]) == 0
+    assert world.events.index("funnel kill") < world.events.index("funnel off") < world.events.index("compose down")
+    assert world.funnel_on is False
+
+
+def test_budget_floors_to_cents(demo_env):
+    ledger.Ledger(demo_env.ledger).append(9.004, "time", T0)  # 0.996 left: round() would give 1.00
+    world = World([st(ended=True)])
+    call(world, ["up"])
+    start = next(a for a in world.argv if kind(a) == "start")
+    assert start[start.index("--budget") + 1] == "0.99"
+    assert host.floor_cents(10 - 9.40) == 0.60
 
 
 # --- snapshot and status ----------------------------------------------------------------------------------------
