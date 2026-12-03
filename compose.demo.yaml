@@ -1,0 +1,26 @@
+# Demo overlay: a second, separate stack for the live demo.
+#   docker compose -f compose.yaml -f compose.demo.yaml -p roadmap-tutor-demo up -d
+# The project name gives it its own pgdata / qdrant_data volumes. The owner's stack is untouched.
+services:
+  api:
+    env_file: !override
+      - path: backend/.env.demo
+        required: true
+    ports: !override
+      - "127.0.0.1:8100:8000"
+    # No host notes folder is mounted in the demo.
+    volumes: !override
+      - whisper_models:/home/tutor/.cache/huggingface
+    environment:
+      DEMO_MODE: "true"
+      NOTES_EXPORT: "false"
+
+  # Nothing but the api is reachable from the host.
+  qdrant:
+    ports: !reset []
+  searxng:
+    ports: !reset []
+  playwright-mcp:
+    ports: !reset []
+  phoenix:
+    ports: !reset []

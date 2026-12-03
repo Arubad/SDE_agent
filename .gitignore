@@ -11,6 +11,7 @@ __pycache__/
 
 # Secrets & Environment variables
 backend/.env
+backend/.env.demo
 .env
 *.env
 
