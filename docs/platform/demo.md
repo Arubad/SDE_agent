@@ -110,8 +110,8 @@ From `demo-worker/` (run `npm install` first):
    ```
 
    Generate the shared secret with `openssl rand -hex 32` and keep it for the next step.
-6. `npm run deploy`. If it complains about skipped install scripts, run `npm approve-scripts` in `demo-worker/` and
-   deploy again.
+6. `npm run deploy`. If it complains about skipped install scripts, run `npm approve-scripts` in `demo-worker/` for the
+   packages npm names (or `--all`), then deploy again.
 7. Put the printed `https://<your-worker>.workers.dev` address into `demo.env` as `DEMO_WORKER_URL`, and the same
    secret value as `DEMO_SHARED_SECRET`.
 
@@ -120,6 +120,13 @@ From `demo-worker/` (run `npm install` first):
 In the portfolio repo, set `WORKER_URL` (and `VIDEO_ID`, see [below](#changing-the-video-or-the-copy)) at the top of
 the script in `demo/roadmap-tutor/index.html`. Review the change yourself, then push. Until `WORKER_URL` is set the
 page makes no network calls and shows its "can't be reached" message.
+
+### 6. The demo seed
+
+With your own stack running (`docker compose up -d --wait`) and the Kubernetes roadmap ingested, run
+`./demo snapshot` once. `./demo up` refuses to start without the seed it writes. Which off-topic GitHub READMEs to
+leave out with `--exclude-url PREFIX` is your decision: look through the roadmap's documents and pick the prefixes
+you don't want a visitor to see. See [Commands](#commands).
 
 ## Commands
 
@@ -177,8 +184,8 @@ start (nothing was started).
 
 The first `./demo up` builds the demo image, with local Whisper, while nobody is waiting. That takes a while and the
 visitor's page is waiting on you. Run `./demo up` once privately before you advertise the card, then press Ctrl+C. The image stays cached for the next run.
-Whisper models download again on every demo,
-because the demo's volumes are deleted.
+
+Whisper models download again on every demo, because the demo's volumes are deleted.
 
 ## Limits and what a visitor can do
 
@@ -272,9 +279,16 @@ Checks for you to do, once, with the real setup:
    `$0.00 spent`. If it stays at $0, the model name the API returns isn't priced: add an alias for it in
    `PRICE_TABLE_JSON` in `demo.env` (a JSON object of model name to `input`, `output`, `cache_read`,
    `cache_write_5m`, `cache_write_1h` USD per million tokens; see `backend/core/cost.py`).
-3. **No stray keys.** While a demo runs, `docker inspect` the demo api container and read only the variable **names**
-   in its environment (don't paste values anywhere). `PREMIUM_PASSCODE` and `GEMINI_API_KEY` must not be there. Find the container with
-   `docker compose -p roadmap-tutor-demo ps -q api`.
+3. **No stray keys.** While a demo runs, list the variable **names** in the demo api container's environment.
+   This prints names only, never values (a plain `docker inspect` would print the API keys):
+
+   ```bash
+   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' \
+     $(docker ps -q --filter label=com.docker.compose.project=roadmap-tutor-demo \
+                    --filter label=com.docker.compose.service=api) | cut -d= -f1
+   ```
+
+   `PREMIUM_PASSCODE` and `GEMINI_API_KEY` must not be in the list.
 4. **Redeem works through Funnel.** Open the printed link from another network: you should land signed in with no
    `413` ("Request body too large.").
 5. **Funnel on and off.** `tailscale funnel status` lists port 8100 while the demo runs and nothing afterwards, and
