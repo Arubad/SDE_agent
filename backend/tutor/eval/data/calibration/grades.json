@@ -1,1 +1,98 @@
-{}
+{
+  "advanced__cache-control__r1": {
+    "checks_understanding": true,
+    "no_dumping": false,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: replies 1-3 each pose a check or quiz and the learner's 'Age 85 serves' and muddled Q2 answers are corrected in replies 3-4. no_dumping: reply 2 (about 385 words, with an unrequested 'two related points' recap) and reply 1 (about 335 words) run far past what the questions called for; borderline for an advanced learner. cites: replies 4 and 5 (the Q2 header, the stale-if-error window) teach facts with no sources. follows_plan: every turn stays on Cache-Control freshness and directive choice.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "advanced__cache-control__r2": {
+    "checks_understanding": true,
+    "no_dumping": true,
+    "cites": true,
+    "follows_plan": true,
+    "note": "checks: quick checks in replies 1-3, a graded quiz and a two-question follow-up, all answered correctly and confirmed. no_dumping: every reply is under about 210 words and answers the specific question. cites: all five factual replies list sources. follows_plan: stays on Cache-Control; the ETag/If-Range turn was asked for by the learner.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "advanced__etags__r1": {
+    "checks_understanding": true,
+    "no_dumping": false,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: check-your-understanding questions in replies 1, 2, 4 and 5; no learner error left standing. no_dumping: reply 1 (about 320 words) answers a two-part definition question with the whole ETag overview, including the conditional flow and strong/weak tags. cites: replies 3-6 teach RFC behaviour from memory with no sources. follows_plan: Q&A, each learner question is answered.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "advanced__etags__r2": {
+    "checks_understanding": true,
+    "no_dumping": true,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: check questions in replies 1-4 until the learner asks it to stop; the learner's statements were correct. no_dumping: replies answer the multi-part questions asked, longest about 290 words (reply 1 is borderline). cites: reply 5 (stored Content-Type after a 304) teaches from general knowledge with no source; borderline, since the other five replies are sourced. follows_plan: Q&A, stays on the ETag/304 questions asked, though several get 'the roadmap does not say'.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "beginner__cache-control__r1": {
+    "checks_understanding": true,
+    "no_dumping": true,
+    "cites": true,
+    "follows_plan": true,
+    "note": "checks: a quick check in every reply plus a quiz; the wrong q1 answer (Expires wins) is corrected in grading and in the last reply. no_dumping: each reply takes one step (header, age counting, boundary, no-store vs max-age). cites: replies 1, 2, 4 and 5 list sources; reply 3 has none but is a short confirmation of the fact sourced in reply 2 (borderline). follows_plan: stays on Cache-Control freshness and directives.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "beginner__cache-control__r2": {
+    "checks_understanding": true,
+    "no_dumping": true,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: a quick check in every reply plus a quiz; the wrong q1 answer is corrected in grading. no_dumping: replies stay around 160-240 words on what was asked. cites: reply 4 (what validation, a conditional request and a 304 are) introduces new facts with no sources. follows_plan: stays on Cache-Control; validation and ETag come up only because the learner asked.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "beginner__etags__r1": {
+    "checks_understanding": false,
+    "no_dumping": false,
+    "cites": true,
+    "follows_plan": true,
+    "note": "checks: none of the six tutor replies asks the learner to answer or apply anything, and there is no quiz. no_dumping: replies 5 and 6 re-list every ETag fact as bullets (reply 6 nearly repeats reply 5) when the learner only asked whether to trust it; reply 1 also packs four ideas for a beginner. cites: every reply lists sources, and reply 3 links the page instead. follows_plan: Q&A, each learner question is answered.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "beginner__etags__r2": {
+    "checks_understanding": true,
+    "no_dumping": false,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: one quick check in reply 5, answered correctly and confirmed in reply 6. no_dumping: reply 1 (about 266 words) answers a one-line beginner question with definition, conditional flow and strong/weak tags, and the learner then asks twice about the W/ part; borderline. cites: reply 5 re-explains weak tags over two paragraphs with no sources or link, only passage names; borderline. follows_plan: Q&A, each learner question is answered.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "confused__cache-control__r1": {
+    "checks_understanding": true,
+    "no_dumping": true,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: a quick check in replies 1-4 plus a quiz; the date, ETag-sets-freshness and no-cache misconceptions are corrected in reply 1, reply 4, quiz grading and the last reply. no_dumping: reply 1 answers the three confusions raised, later replies take one point each. cites: replies 2 and 4 (no-validator case, where the 304 lifetime comes from) teach facts with no sources. follows_plan: the ETag thread in replies 2-4 follows the learner's repeated questions and the quiz stays on Cache-Control; mildly borderline.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "confused__cache-control__r2": {
+    "checks_understanding": true,
+    "no_dumping": true,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: a quick check in every reply plus a quiz; wrong q1 and q3 answers are corrected in grading and the last reply. no_dumping: reply 1 answers the three confusions raised, the rest are short. cites: replies 2 and 4 and the final reply (304 renews freshness, stated as general knowledge) show no sources. follows_plan: stays on max-age, no-store, no-cache and s-maxage; the 304 question came from the learner.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "confused__etags__r1": {
+    "checks_understanding": true,
+    "no_dumping": true,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: a quick check in reply 3, and each misconception (max-age as a date, ETag sets freshness, no-cache forbids storage) is corrected in replies 1, 3 and 4. no_dumping: replies answer the two or three things asked at about 160-280 words. cites: reply 4 (no-cache with ETag, max-age=3600 as a duration) says it is cited but shows no sources; borderline, one reply of six. follows_plan: Q&A, each learner question is answered.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  },
+  "confused__etags__r2": {
+    "checks_understanding": false,
+    "no_dumping": true,
+    "cites": false,
+    "follows_plan": true,
+    "note": "checks: misconceptions are corrected in replies 1 and 4, but no tutor reply ever asks the learner to answer or apply anything. no_dumping: replies answer the questions asked; the unrequested site recipe in reply 2 and extra directives in reply 3 make it borderline. cites: reply 3 (when the ETag is consulted, stale-while-revalidate, must-revalidate, wire example) shows no sources. follows_plan: Q&A, each learner question is answered.",
+    "grader": "Claude Fable 5.2 (high effort)"
+  }
+}

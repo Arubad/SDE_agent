@@ -138,7 +138,29 @@ How far the tutor eval's rubric judge agrees with a human, as Cohen's kappa per 
    throughout); if just one rater never varied, kappa is 0.00 whatever the agreement, which says nothing, so read
    that criterion's agreement instead.
 
-Until the owner grades the transcripts, the report says "no grades yet".
+A grade saved from the page belongs to the owner. A grade written by a model carries a `grader` field, and the
+report names every grader and says when the grades are not all a human's.
+
+**Current result (2026-12-03): model-graded, not hand-graded.** The owner chose to have Claude Fable 5.2 (high
+effort) grade the 12 transcripts instead of grading them by hand. It saw the same blind view the page shows and
+never the judge's verdicts. So these numbers say how far two models agree, not how far the judge agrees with a
+person:
+
+| criterion | Fable passes | judge passes | agreement | kappa |
+|---|---|---|---|---|
+| checks_understanding | 10 / 12 | 10 / 12 | 100% | 1.00 |
+| no_dumping | 8 / 12 | 5 / 12 | 75% | 0.53 |
+| cites | 3 / 12 | 4 / 12 | 75% | 0.40 |
+| follows_plan | 12 / 12 | 12 / 12 | 100% | n/a (both always pass) |
+
+- **Where they disagree:** all 6 disagreements are on `no_dumping` and `cites`.
+  - On `no_dumping`, the judge is the stricter one: it failed 3 long replies that Fable passed.
+  - On `cites`, each one turns on whether a single unsourced reply should fail the whole transcript.
+- **Both rate citing as poor:** 3 and 4 passes out of 12. The low `cites` rate is real, not judge noise.
+- **How far to trust each criterion:** read `checks_understanding` at face value. Treat `no_dumping` and `cites` as
+  rough. `follows_plan` says little, because every transcript passed.
+- **Hand grades replace these:** grading on the page later saves the owner's grade over Fable's, one transcript at
+  a time.
 
 ## Red team
 
@@ -246,7 +268,8 @@ Until the owner grades the transcripts, the report says "no grades yet".
 
 - **Tutor eval: one judge sample.** Each verdict is a single judge call. On identical transcripts the judge moved
   `cites` from 67% to 17% and `no_dumping` from 67% to 100% between rubric versions, so read a criterion's rate as
-  "roughly", and wait for the calibration kappas before trusting small differences.
+  "roughly". The model-graded calibration below backs `checks_understanding` and `follows_plan`, and only partly
+  backs `no_dumping` and `cites` (kappa 0.53 and 0.40).
 - **Tutor and cost re-recorded on 2026-12-01.** The teacher now drops `[n]` markers the model typed itself
   ([tutor.md](tutor.md#sources)). Recorded replies had them in 7 of 12 tutor dialogues and one cost session, so
   those recordings no longer replayed and both suites were recorded again. New dialogues mean new judge samples:
@@ -258,7 +281,8 @@ Until the owner grades the transcripts, the report says "no grades yet".
   way on every machine (`ingest/index.py`), and both suites were recorded under that order and replayed on macOS
   arm64 and Linux x86. On the test split `cites` went 50% → 17%, `no_dumping` 67% → 50% and `follows_plan`
   83% → 100%: judge noise again, with no tutor code changed.
-- **Calibration covers 12 transcripts,** not the spec's ~20, and has no grades until the owner grades them.
+- **Calibration covers 12 transcripts,** not the spec's ~20. **It is graded by a model** (Claude Fable 5.2), not
+  by hand, so it measures agreement between two models, not the judge's accuracy against a person.
 - **Answer-cache hits are exact repeats,** with every embedder (see Cost, and "Answer cache" in
   [tutor.md](tutor.md#answer-cache) for why a semantic match is deferred).
 - **Small test splits.** Memory has three test scenarios and the tutor eval six test dialogues: a single scenario

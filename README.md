@@ -419,8 +419,10 @@ re-recorded is in [docs/platform/evals.md](docs/platform/evals.md). Numbers are 
 - Tutor ([tutor_test_latest.md](backend/tutor/eval/results/tutor_test_latest.md)): simulated beginner, confused and
   advanced students hold 6 sessions, and a rubric judge grades each one. It checks understanding in 100%, completes
   100%, follows the plan in 100%, avoids dumping information in 50% and cites its sources in 17%. **Read these as
-  rough:** each verdict is a single judge sample, and the judge's agreement with hand grades is not measured yet
-  ([calibration](backend/tutor/eval/results/calibration_latest.md)).
+  rough:** each verdict is a single judge sample. In a blind second grading by a stronger model (Claude Fable 5.2,
+  not a human), the two models agree fully on checking understanding (kappa 1.00) and only partly on dumping
+  (0.53) and citing (0.40) ([calibration](backend/tutor/eval/results/calibration_latest.md)). Both rate citing as
+  poor, so that weakness is real.
 - Fault injection ([fault_all_latest.md](backend/tutor/eval/results/fault_all_latest.md)): 8 faults (HTTP 500s,
   malformed tool JSON and server outages on the knowledge and web servers, a worker crash mid-ingestion, a browser
   outage), each confirmed to have fired. Every tutor turn still answered and said what failed; no turn went silent.

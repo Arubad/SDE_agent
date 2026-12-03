@@ -133,15 +133,24 @@ def report() -> dict:
         theirs = [bool(verdicts[t][c]) for t in ids]
         crit[c] = {"n": len(ids), "kappa": cohen_kappa(mine, theirs),
                    "agreement": (sum(x == y for x, y in zip(mine, theirs)) / len(ids)) if ids else None}
+    # A grade saved from the review page has no `grader`: it is the owner's. Grades written by a model carry one.
+    graders: dict[str, int] = {}
+    for t in graded:
+        name = str(grades[t].get("grader") or "owner")
+        graders[name] = graders.get(name, 0) + 1
     out = {"graded": len(graded), "judged": len(verdicts), "unjudged": unjudged, "rubric_version": RUBRIC_VERSION,
-           "criteria": crit}
+           "graders": graders, "criteria": crit}
     lines = ["# Judge calibration", "", f"Rubric version {RUBRIC_VERSION}. Verdicts are a single judge sample.", ""]
     if not graded:
         lines.append(f"Status: no grades yet. Grade the {len(transcripts)} exported transcripts with "
                      "`python -m backend.tutor.eval.calibration serve`.")
     else:
-        lines += [f"{len(graded)} transcripts graded, {len(verdicts)} with a cached judge verdict.", "",
-                  "| criterion | n | agreement | kappa |", "|---|---|---|---|"]
+        lines += [f"{len(graded)} transcripts graded, {len(verdicts)} with a cached judge verdict.",
+                  "Graded by: " + ", ".join(f"{g} ({n})" for g, n in sorted(graders.items())) + "."]
+        if set(graders) != {"owner"}:
+            lines.append("These grades are not all by a human: where a model graded, the kappas measure how far two "
+                         "models agree, not how far the judge agrees with a person.")
+        lines += ["", "| criterion | n | agreement | kappa |", "|---|---|---|---|"]
         for c, m in crit.items():
             ag = "n/a" if m["agreement"] is None else f"{m['agreement']:.0%}"
             k = "n/a" if m["kappa"] is None else f"{m['kappa']:.2f}"

@@ -133,6 +133,25 @@ def test_report_computes_kappa_from_cached_verdicts(cal, monkeypatch):
     assert "expected agreement is 1" in text and "uninformative" in text
 
 
+def test_report_names_who_graded_and_flags_model_grades(cal):
+    ids = sorted(p.stem for p in C.TRANSCRIPTS_DIR.glob("*.json"))
+    model = {**dict.fromkeys(CRITERIA, True), "grader": "Claude Fable 5.2 (high effort)"}
+    C.GRADES_PATH.write_text(json.dumps({ids[0]: model, ids[1]: model, ids[2]: dict.fromkeys(CRITERIA, True)}))
+    out = C.report()
+    assert out["graders"] == {"Claude Fable 5.2 (high effort)": 2, "owner": 1}
+    text = (cal / "results" / "calibration_latest.md").read_text()
+    assert "Graded by: Claude Fable 5.2 (high effort) (2), owner (1)." in text
+    assert "not all by a human" in text
+
+
+def test_report_by_the_owner_alone_has_no_model_warning(cal):
+    ids = sorted(p.stem for p in C.TRANSCRIPTS_DIR.glob("*.json"))
+    C.GRADES_PATH.write_text(json.dumps({i: dict.fromkeys(CRITERIA, True) for i in ids}))
+    C.report()
+    text = (cal / "results" / "calibration_latest.md").read_text()
+    assert "Graded by: owner (3)." in text and "not all by a human" not in text
+
+
 def test_report_never_calls_a_model(cal, monkeypatch):
     """A verdict missing from the cache is reported as unjudged; under replay no Foundry client is ever built."""
     from backend.core import llm
