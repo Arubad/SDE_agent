@@ -79,8 +79,11 @@ def _plural(n: int, one: str, many: str | None = None) -> str:
 
 
 def _subject(session: Session, job: Job) -> str:
-    """The resource's URL, else its title; else the payload's URL; else the job type's label."""
+    """The payload's own URL (a child page carries its page URL), else the resource's URL, else its title; else
+    the job type's label."""
     p = job.payload or {}
+    if p.get("url"):
+        return p["url"]
     try:
         for key, model in (("resource_id", Resource), ("document_id", Document)):
             if p.get(key):
@@ -89,7 +92,7 @@ def _subject(session: Session, job: Job) -> str:
                     return row.url or row.title
     except Exception:
         log.exception("feed subject lookup failed for job %s", job.id)
-    return p.get("url") or LABELS.get(job.type, job.type)
+    return LABELS.get(job.type, job.type)
 
 
 def _skipped(subject: str, code: str) -> str:

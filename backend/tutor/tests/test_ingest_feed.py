@@ -136,10 +136,13 @@ def test_describe_names_the_resource(engine, rid):
         by_title = feed.describe(
             s, _job("pdf", rid, {"resource_id": str(untitled.id)}), "done", {"pages": 2}, None)
         by_url = feed.describe(
-            s, _job("fetch_page", rid, {"resource_id": str(rid_res), "url": "https://other.test/"}),
+            s, _job("fetch_page", rid, {"resource_id": str(rid_res)}), "done", {"words": 10}, None)
+        child = feed.describe(
+            s, _job("fetch_page", rid, {"resource_id": str(rid_res), "url": URL + "child/", "depth": 1}),
             "done", {"words": 10}, None)
         bare = feed.describe(s, _job("fetch_page", rid, {}), "done", {"words": 10}, None)
     assert by_url[1].startswith(URL)
+    assert child[1].startswith(URL + "child/")  # the child page, not the root resource
     assert by_title[1].startswith("A book")
     assert bare[1].startswith("page")
 
