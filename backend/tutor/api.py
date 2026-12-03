@@ -399,12 +399,18 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
             cursor = 0
 
         def snapshot(after_id: int) -> tuple[list[dict], dict] | None:
-            with session_scope(eng) as session:  # steps and snapshot together: no step after its `done`
+            with session_scope(eng) as session:
                 r = get_roadmap_by_slug(session, slug)
                 if r is None:
                     return None
+                # Status first, then the steps: a terminal status here means every line written before it is
+                # visible to the steps read (READ COMMITTED), so `done` never leaves a line unsent.
+                session.refresh(r)
+                status = r.status
                 steps = feed.events_after(session, r.id, after_id, FEED_BATCH)
-                return steps, service.progress(session, r)
+                snap = service.progress(session, r)
+                snap["status"] = status  # the earlier read, not a newer one
+                return steps, snap
 
         first = await run_in_threadpool(snapshot, cursor)
         if first is None:

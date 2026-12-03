@@ -298,6 +298,29 @@ def test_progress_has_spent_usd(client, engine):
     assert frames[-1][2]["spent_usd"] == 0.0143
 
 
+def test_events_no_step_lost_between_steps_read_and_status(client, engine, monkeypatch):
+    """A line and the terminal status that commit right after the steps are read must not yield `done` with the
+    line unsent: the status is read before the steps, so `done` needs a later tick, which delivers the line."""
+    from backend.tutor.ingest import feed
+
+    slug = _create(client)
+    rid, _ = _seed_feed(engine, slug, 1)
+    real, fired = feed.events_after, []
+
+    def racing(session, roadmap_id, after_id=0, limit=500):
+        rows = real(session, roadmap_id, after_id, limit)
+        if not fired:
+            fired.append(1)
+            feed.emit(engine, rid, "page", "late line")
+            _set_status(engine, slug, "ready")
+        return rows
+
+    monkeypatch.setattr(feed, "events_after", racing)
+    frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[1] == "done")
+    texts = [f[2]["text"] for f in frames if f[1] == "step"]
+    assert texts == ["line 1", "late line"] and frames[-1][1] == "done"
+
+
 def test_events_unknown_roadmap_404(client):
     assert client.get("/api/roadmaps/nope/events").status_code == 404
 
