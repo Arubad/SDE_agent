@@ -39,6 +39,7 @@ IGNORE_PATTERNS = [
     "docs/superpowers/**",
     "docs/platform/**",
     "backend/eval/recordings/**",
+    "evals/**",                    # the platform's red-team suite (and its local node_modules)
 ]
 
 

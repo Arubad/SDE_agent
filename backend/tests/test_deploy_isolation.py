@@ -36,6 +36,8 @@ IGNORED = [
     "docs/superpowers/plans/plan.md",
     "docs/platform/running-locally.md",
     "backend/eval/recordings/case-01.json",
+    "evals/redteam/promptfooconfig.yaml",
+    "evals/redteam/node_modules/promptfoo/package.json",
 ]
 SHIPPED = [
     "app.py",
