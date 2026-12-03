@@ -1,6 +1,6 @@
 // Server-sent events over `fetch`: EventSource cannot send the X-Access-Code header.
-import { ApiError, errorMessage, isAuthError, Unauthorized } from "./api";
-import { clearCode, getCode } from "./storage";
+import { ApiError, failResponse, isAuthError } from "./api";
+import { getCode } from "./storage";
 
 export type EventHandler = (name: string, data: unknown) => void;
 
@@ -79,12 +79,7 @@ export async function streamEvents(
     throw err;
   }
   if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    if (res.status === 401) {
-      clearCode();
-      throw new Unauthorized(errorMessage(res.status, body));
-    }
-    throw new ApiError(res.status, errorMessage(res.status, body));
+    failResponse(res.status, await res.json().catch(() => null));
   }
   if (!res.body) throw new ApiError(res.status, "The server sent no event stream.");
 

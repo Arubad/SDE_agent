@@ -1,5 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { ApiError, createRoadmap, getHealth, type Health, isAuthError, listRoadmaps, type Roadmap } from "./api";
+import { ApiError, createRoadmap, getHealth, type Health, isAuthError, listRoadmaps, onDemoEnded, type Roadmap } from "./api";
+import { DemoBannerLive, DemoMessageScreen } from "./DemoBanner";
+import { redeemFromHash } from "./demo";
 import { statusText } from "./format";
 import { ConsentDialog } from "./ConsentDialog";
 import { getLearnerSettings } from "./memoryApi";
@@ -206,6 +208,9 @@ function RoadmapList({ roadmaps, onOpen }: { roadmaps: Roadmap[]; onOpen: (slug:
   );
 }
 
+// StrictMode runs effects twice in development; a ticket is single use, so redeem once and share the result.
+let redeeming: ReturnType<typeof redeemFromHash> | null = null;
+
 export function App() {
   const [health, setHealth] = useState<HealthState>(null);
   const [roadmaps, setRoadmaps] = useState<Roadmap[] | null>(null);
@@ -218,6 +223,11 @@ export function App() {
   const [onApprovals, setOnApprovals] = useState(() => window.location.hash === APPROVALS_HASH);
   const [pendingCount, setPendingCount] = useState(0);
   const [askConsent, setAskConsent] = useState(false);
+  const [ended, setEnded] = useState(false);
+  // Set when the portfolio link was followed (even a failed one), before /api/health says so.
+  const [redeemError, setRedeemError] = useState<string | null>(null);
+  const [linkSeen, setLinkSeen] = useState(false);
+  const demoMode = linkSeen || (health !== null && health !== "down" && health.demo_mode === true);
   const unlocked = roadmaps !== null && lock === null;
   // The nav's pending count: once on load, again on every hash change. A failure leaves the old count.
   const refreshCount = useCallback(() => {
@@ -233,6 +243,8 @@ export function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [refreshCount]);
+
+  useEffect(() => onDemoEnded(() => setEnded(true)), []);
 
   const showPasscode = useCallback((err: ApiError) => {
     setLock({ error: err.status === 429 ? err.message : null });
@@ -264,9 +276,41 @@ export function App() {
   }, [unlocked, refreshCount]);
 
   useEffect(() => {
-    getHealth().then(setHealth, () => setHealth("down"));
-    void load();
+    let cancelled = false;
+    void (async () => {
+      // A demo link signs in first, so the requests below already carry the pass.
+      if (/^#demo=/.test(window.location.hash)) setLinkSeen(true);
+      try {
+        redeeming ??= redeemFromHash();
+        await redeeming;
+      } catch (err) {
+        if (cancelled) return;
+        setRedeemError(messageOf(err));
+        return;
+      }
+      if (cancelled) return;
+      getHealth().then(setHealth, () => setHealth("down"));
+      void load();
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
+
+  if (ended) {
+    return (
+      <main className="page">
+        <DemoMessageScreen message="This demo has ended. Thanks for trying it!" />
+      </main>
+    );
+  }
+  if (redeemError !== null) {
+    return (
+      <main className="page">
+        <DemoMessageScreen message={redeemError} />
+      </main>
+    );
+  }
 
   return (
     <>
@@ -283,8 +327,13 @@ export function App() {
           <HealthBadge health={health} />
         </nav>
       </header>
+      {demoMode && unlocked && <DemoBannerLive />}
       <main className="page">
-        {lock ? (
+        {lock && demoMode ? (
+          <DemoMessageScreen message="Use the link from the portfolio to start a demo." />
+        ) : lock && health === null ? (
+          <p className="muted">Loading…</p>
+        ) : lock ? (
           <PasscodeScreen
             initialError={lock.error}
             onUnlocked={(list) => {

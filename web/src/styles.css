@@ -1152,3 +1152,19 @@ thead th {
   font-size: 0.85rem;
   margin-bottom: 8px;
 }
+
+.demo-banner {
+  padding: 0.4rem 1rem;
+  text-align: center;
+  font-size: 0.9rem;
+  background: #e8f0fe;
+  color: #1a3d7c;
+}
+.demo-banner-amber {
+  background: #fff1cc;
+  color: #7a4b00;
+}
+.demo-banner-ended {
+  background: #fde2e2;
+  color: #8a1c1c;
+}

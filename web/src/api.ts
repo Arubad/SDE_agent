@@ -1,6 +1,7 @@
 import { clearCode, getCode, setCode } from "./storage";
 
 export interface Health {
+  demo_mode?: boolean;
   status: "ok" | "degraded";
   db: "ok" | "down";
   llm_provider: string;
@@ -39,6 +40,25 @@ export class Unauthorized extends ApiError {
   }
 }
 
+const demoEndedListeners = new Set<() => void>();
+
+/** Calls `fn` whenever any API request or stream gets a 410 (the demo has ended). Returns an unsubscribe. */
+export function onDemoEnded(fn: () => void): () => void {
+  demoEndedListeners.add(fn);
+  return () => void demoEndedListeners.delete(fn);
+}
+
+/** The one place a non-2xx response becomes an error: a 401 drops the stored code, a 410 tells the App the demo ended. */
+export function failResponse(status: number, body: unknown): never {
+  const message = errorMessage(status, body);
+  if (status === 401) {
+    clearCode();
+    throw new Unauthorized(message);
+  }
+  if (status === 410) demoEndedListeners.forEach((fn) => fn());
+  throw new ApiError(status, message);
+}
+
 /** 401 (no or wrong passcode) and 429 (passcode lockout) both send the learner to the passcode screen. */
 export function isAuthError(err: unknown): err is ApiError {
   return err instanceof ApiError && (err.status === 401 || err.status === 429);
@@ -64,13 +84,7 @@ export async function request<T>(path: string, init: RequestInit = {}, candidate
 
   const res = await fetch(path, { ...init, headers });
   const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    if (res.status === 401) {
-      clearCode();
-      throw new Unauthorized(errorMessage(res.status, body));
-    }
-    throw new ApiError(res.status, errorMessage(res.status, body));
-  }
+  if (!res.ok) failResponse(res.status, body);
   if (candidateCode) setCode(candidateCode);
   return body as T;
 }
@@ -83,12 +97,7 @@ export async function downloadFile(path: string, filename: string): Promise<void
   if (code) headers.set("X-Access-Code", code);
   const res = await fetch(path, { headers });
   if (!res.ok) {
-    const body: unknown = await res.json().catch(() => null);
-    if (res.status === 401) {
-      clearCode();
-      throw new Unauthorized(errorMessage(res.status, body));
-    }
-    throw new ApiError(res.status, errorMessage(res.status, body));
+    failResponse(res.status, await res.json().catch(() => null));
   }
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

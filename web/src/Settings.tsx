@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, checkServer, isAuthError, listServers, type ServerHealth, setServerEnabled } from "./api";
+import { ApiError, checkServer, getHealth, isAuthError, listServers, type ServerHealth, setServerEnabled } from "./api";
 import { serverStateLabel } from "./format";
 import { type Grant, listGrants, revokeGrant } from "./oauthApi";
 
@@ -142,6 +142,9 @@ export function Settings({ onUnauthorized, onBack }: { onUnauthorized: (err: Api
   }, [fail]);
 
   const refreshGrants = useCallback(async () => {
+    // Visitors of the demo have no connected apps: hide the section.
+    const health = await getHealth().catch(() => null);
+    if (health?.demo_mode === true) return setGrants(null);
     const result = await loadGrants();
     if (result !== null && "error" in result) setGrantError(result.error);
     else setGrants(result);
