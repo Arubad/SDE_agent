@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 
 Handler = Callable[["JobContext", Job], "dict | None"]
 SettledHook = Callable[[uuid.UUID], None]
+# (engine, job, status, result, error): status is done|retry|dead; called once per settled attempt, never on a lost lease
+JobHook = Callable[[Engine, Job, str, "dict | None", "str | None"], None]
 POLL_S = 1.0
 REQUEUE_EVERY_S = 60.0
 # A roadmap still `ingesting`/`finalizing` with no queued or running job, whose last job changed longer ago than
@@ -152,6 +154,7 @@ def run_one(
     tracer_provider=None,
     roadmap_id: uuid.UUID | None = None,
     heartbeat_s: float = HEARTBEAT_S,
+    on_job: JobHook | None = None,
 ) -> bool:
     if not handlers:
         return False
@@ -160,6 +163,8 @@ def run_one(
         return False
     trace = start_trace(f"job:{job.type}")
     status = "done"
+    result = None
+    error = None
     stop = threading.Event()
     beat = None  # heartbeat_s <= 0 means no heartbeat (a non-positive wait would busy-loop)
     if heartbeat_s > 0:
@@ -179,9 +184,17 @@ def run_one(
             if not queue.complete(ctx.engine, job.id, result, worker_id=worker_id):
                 status = None  # lease lost: another worker owns the job now
         except PermanentError as e:
-            status = queue.fail(ctx.engine, job.id, f"{type(e).__name__}: {e}", retryable=False, worker_id=worker_id)
+            error = f"{type(e).__name__}: {e}"
+            status = queue.fail(ctx.engine, job.id, error, retryable=False, worker_id=worker_id)
         except Exception as e:  # RetryableError and anything else
-            status = queue.fail(ctx.engine, job.id, f"{type(e).__name__}: {e}", retryable=True, worker_id=worker_id)
+            error = f"{type(e).__name__}: {e}"
+            status = queue.fail(ctx.engine, job.id, error, retryable=True, worker_id=worker_id)
+        if on_job is not None and status is not None:
+            try:
+                on_job(ctx.engine, job, "done" if status == "done" else "dead" if status == "dead" else "retry",
+                       result if status == "done" else None, None if status == "done" else error)
+            except Exception:
+                log.exception("job hook failed for job %s", job.id)
         if status in ("done", "dead"):
             _maybe_settle(ctx.engine, job.roadmap_id, on_settled)
     finally:
@@ -203,20 +216,22 @@ def run_until_idle(
     max_jobs: int = 10_000,
     on_settled: SettledHook | None = None,
     worker_id: str | None = None,
+    on_job: JobHook | None = None,
 ) -> int:
     """Run claimable jobs until none are due (jobs backing off in the future are not waited for)."""
     worker_id = worker_id or f"inline-{process_tag()}"
     n = 0
-    while n < max_jobs and run_one(ctx, handlers, worker_id, on_settled=on_settled, roadmap_id=roadmap_id):
+    while n < max_jobs and run_one(ctx, handlers, worker_id, on_settled=on_settled, roadmap_id=roadmap_id,
+                                   on_job=on_job):
         n += 1
     return n
 
 
 class WorkerPool:
     def __init__(self, ctx: JobContext, handlers: dict[str, Handler], n: int,
-                 on_settled: SettledHook | None = None, tracer_provider=None):
+                 on_settled: SettledHook | None = None, tracer_provider=None, on_job: JobHook | None = None):
         self.ctx, self.handlers, self.n = ctx, handlers, n
-        self.on_settled, self.tracer_provider = on_settled, tracer_provider
+        self.on_settled, self.tracer_provider, self.on_job = on_settled, tracer_provider, on_job
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         tag = process_tag()
@@ -246,7 +261,7 @@ class WorkerPool:
                     reap_and_settle(self.ctx.engine, self.on_settled)
                     sweep_stuck(self.ctx.engine, self.on_settled)
                 if run_one(self.ctx, self.handlers, worker_id, on_settled=self.on_settled,
-                           tracer_provider=self.tracer_provider):
+                           tracer_provider=self.tracer_provider, on_job=self.on_job):
                     continue
             except Exception:
                 log.exception("worker %s loop error", worker_id)

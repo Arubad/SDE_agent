@@ -24,7 +24,7 @@ from backend.core.llm import LLMUnavailable
 from backend.core.trace import start_trace
 from backend.tutor.db import make_engine, migrate, session_scope
 from backend.tutor.models import Resource, Roadmap
-from backend.tutor.ingest import service
+from backend.tutor.ingest import feed, service
 from backend.tutor.ingest.embed import make_embedder
 from backend.tutor.ingest.index import PlatformIndex, make_index
 from backend.tutor.ingest.net import Net, make_net
@@ -176,7 +176,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
                 ctx = JobContext(engine=app.state.engine, net=app.state.net, settings=settings, index=index,
                                  gateway=app.state.gateway, embedder=embedder)
                 app.state.worker_pool = WorkerPool(ctx, handlers, settings.ingest_workers, on_settled=on_settled,
-                                                   tracer_provider=app.state.tracer_provider)
+                                                   tracer_provider=app.state.tracer_provider,
+                                                   on_job=feed.job_hook)
                 app.state.worker_pool.start()
                 stack.callback(app.state.worker_pool.stop)
             app.state.tutor_runtime = None  # None: every tutor route answers 503

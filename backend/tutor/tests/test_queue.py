@@ -511,3 +511,25 @@ def test_heartbeat_errors_are_logged_and_the_loop_continues(engine, rid, ctx, mo
         run_one(ctx, {"t": handler}, "w1", roadmap_id=rid, heartbeat_s=0.02)
     assert _get(engine, jid).status == "done"
     assert any("heartbeat" in r.getMessage() for r in caplog.records)
+
+
+def test_on_job_hook_gets_each_settled_status(engine, rid, ctx, fake_clock):
+    _add(engine, rid, type="flaky")
+    calls = []
+    seen = {"n": 0}
+
+    def flaky(c, j):
+        seen["n"] += 1
+        if seen["n"] == 1:
+            raise RetryableError("timeout")
+        return {"x": 1}
+
+    def spy(eng, job, status, result, error):
+        calls.append((eng, job.type, status, result, error))
+
+    run_until_idle(ctx, {"flaky": flaky}, roadmap_id=rid, on_job=spy)
+    fake_clock["now"] += timedelta(seconds=1000)  # past the retry backoff
+    run_until_idle(ctx, {"flaky": flaky}, roadmap_id=rid, on_job=spy)
+    assert [c[2] for c in calls] == ["retry", "done"]
+    assert calls[0][4] == "RetryableError: timeout" and calls[0][3] is None
+    assert calls[1][3] == {"x": 1} and calls[1][4] is None and calls[1][0] is engine

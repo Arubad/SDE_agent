@@ -114,6 +114,7 @@ def _mcp(args, settings, protocol) -> None:
     (`build_gateway`, as the API's workers have; stopped on exit) so they render `needs_browser` pages too."""
     from backend.tutor.db import make_engine, migrate
     from backend.tutor.ingest.embed import make_embedder
+    from backend.tutor.ingest import feed
     from backend.tutor.ingest.handlers import HANDLERS, settled_hook
     from backend.tutor.ingest.index import make_index
     from backend.tutor.ingest.net import make_net
@@ -136,7 +137,7 @@ def _mcp(args, settings, protocol) -> None:
             gateway.start()  # a loop thread only: no server is contacted before its first use
             ctx = JobContext(engine=engine, net=net, settings=settings, index=index, gateway=gateway)
             pool = WorkerPool(ctx, HANDLERS, settings.ingest_workers, on_settled=on_settled,
-                              tracer_provider=provider)
+                              tracer_provider=provider, on_job=feed.job_hook)
             pool.start()
         sys.stdout = protocol  # the MCP stdio transport writes to sys.stdout
         try:

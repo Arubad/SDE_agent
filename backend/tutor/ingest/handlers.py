@@ -42,6 +42,7 @@ from backend.tutor.tutor import answer_cache
 from backend.tutor.tutor.curator import curate_session
 from backend.tutor.ingest.discover import _repo as parse_repo
 from backend.tutor.ingest.discover import discover, parse_youtube
+from backend.tutor.ingest import feed
 from backend.tutor.ingest.embed import HashEmbedder
 from backend.tutor.ingest.extract import extract_page
 from backend.tutor.ingest.fetch import PRIVATE_ADDRESS, FetchResult
@@ -679,14 +680,15 @@ def ingest_roadmap(ctx, roadmap_id, *, until_idle: bool = True, workers: int = 0
     on_settled = settled_hook(ctx.engine, ctx.settings)
     if until_idle:
         for _ in range(ctx.settings.ingest_agent_recovery_rounds + 2):  # settle() may start a recovery round
-            worker.run_until_idle(ctx, HANDLERS, roadmap_id=roadmap_id, on_settled=on_settled)
+            worker.run_until_idle(ctx, HANDLERS, roadmap_id=roadmap_id, on_settled=on_settled,
+                                  on_job=feed.job_hook)
             settle(ctx.engine, roadmap_id, ctx.settings)
             with Session(ctx.engine) as s:
                 if not s.execute(select(Job.id).where(Job.roadmap_id == roadmap_id, Job.status == "queued",
                                                       Job.not_before <= queue.clock()).limit(1)).first():
                     break
     else:
-        pool = worker.WorkerPool(ctx, HANDLERS, max(1, workers), on_settled=on_settled)
+        pool = worker.WorkerPool(ctx, HANDLERS, max(1, workers), on_settled=on_settled, on_job=feed.job_hook)
         pool.start()
         deadline = None if timeout_s is None else time.monotonic() + timeout_s
         try:
