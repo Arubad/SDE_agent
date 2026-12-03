@@ -26,11 +26,16 @@ export class Coordinator {
     let cmd: Command;
     try { cmd = (await request.json()) as Command; } catch { return json({ error: "bad json" }, 400); }
     const a = cmd.args ?? {};
+    const badVisitor = (required: boolean) =>
+      a.visitor === undefined ? required : typeof a.visitor !== "string" || a.visitor === "";
     let fn: (s: State, now: number) => Result;
     switch (cmd.op) {
-      case "request": fn = (s, n) => m.request(s, n, String(a.visitor)); break;
-      case "status": fn = (s, n) => m.status(s, n, a.visitor === undefined ? undefined : String(a.visitor)); break;
-      case "event": fn = (s, n) => m.event(s, n, String(a.visitor), a.type); break;
+      case "request": if (badVisitor(true)) return json({ error: "bad visitor" }, 400); fn = (s, n) => m.request(s, n, String(a.visitor)); break;
+      case "status": if (badVisitor(false)) return json({ error: "bad visitor" }, 400); fn = (s, n) => m.status(s, n, a.visitor === undefined ? undefined : String(a.visitor)); break;
+      case "event":
+        if (badVisitor(true)) return json({ error: "bad visitor" }, 400);
+        if (typeof a.type !== "string" || !Object.hasOwn(m.EVENT_TEXT, a.type)) return json({ error: "bad event type" }, 400);
+        fn = (s, n) => m.event(s, n, String(a.visitor), a.type); break;
       case "live": fn = (s, n) => m.live(s, n, { url: a.url, signinDeadline: a.signinDeadline, budgetUsd: a.budgetUsd }); break;
       case "progress": fn = (s, n) => m.progress(s, n, String(a.line)); break;
       case "offline": fn = (s, n) => m.offline(s, n, { reason: String(a.reason), spentUsd: Number(a.spentUsd), monthUsd: Number(a.monthUsd) }); break;
@@ -48,9 +53,14 @@ export class Coordinator {
       const now = this.clock();
       const s = ((await this.state.storage.get<State>(KEY)) ?? m.initialState());
       const r = fn(s, now);
-      await this.state.storage.put(KEY, r.state);
-      if (r.state.phase === "idle") await this.state.storage.deleteAlarm();
-      else await this.state.storage.setAlarm(now + ALARM_MS);
+      const changed = JSON.stringify(r.state) !== JSON.stringify(s);
+      if (changed) await this.state.storage.put(KEY, r.state);
+      if (r.state.phase === "idle") {
+        if (changed) await this.state.storage.deleteAlarm();
+      } else if ((await this.state.storage.getAlarm()) === null) {
+        // Only arm when none is scheduled: re-arming on every poll would push tick out forever.
+        await this.state.storage.setAlarm(now + ALARM_MS);
+      }
       return r;
     });
     if (result.effects.length) {
@@ -76,16 +86,17 @@ export class Coordinator {
     if (e.kind === "notify") { await n.send(e.text, { silent: false }); return; }
     const text = formatSummary(snap);
     let id = snap.tgMessageId;
-    if (id === undefined && !ended) {
+    if (!ended) {
       const cur = await this.state.storage.get<State>(KEY);
-      if (cur && cur.requestNo === snap.requestNo && cur.phase !== "idle") id = cur.tgMessageId;
+      if (!cur || cur.demoNo !== snap.demoNo || cur.phase === "idle") return; // stale: that demo is over
+      id = cur.tgMessageId;
     }
     if (id !== undefined) { await n.edit(id, text); return; }
     const sent = await n.send(text, { silent: true });
     if (sent === null || ended) return;
     await this.state.blockConcurrencyWhile(async () => {
       const cur = await this.state.storage.get<State>(KEY);
-      if (cur && cur.requestNo === snap.requestNo && cur.phase !== "idle" && cur.tgMessageId === undefined) {
+      if (cur && cur.demoNo === snap.demoNo && cur.phase !== "idle" && cur.tgMessageId === undefined) {
         await this.state.storage.put(KEY, { ...cur, tgMessageId: sent });
       }
     });

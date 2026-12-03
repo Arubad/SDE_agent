@@ -37,6 +37,27 @@ describe("request", () => {
   });
 });
 
+describe("demoNo (R-P3-8)", () => {
+  it("increments on idle->requested and idle->live_waiting, not on live_waiting->live", () => {
+    const r = request(idle, T, "v1").state;
+    expect(r.demoNo).toBe(1);
+    const w = live(idle, T, { url: "u", signinDeadline: "d", budgetUsd: 1 }).state;
+    expect(w.demoNo).toBe(1);
+    expect(w.requestNo).toBe(0);
+    expect(request(w, T, "v2").state.demoNo).toBe(1);
+    const ended = offline(r, T, { reason: "owner", spentUsd: 0, monthUsd: 0 }).state;
+    expect(request(ended, T, "v3").state).toMatchObject({ demoNo: 2, requestNo: 2 });
+  });
+  it("holder requesting again gets its status, not busy", () => {
+    const r = request(requested(), T + 5000, "v1");
+    expect(r.reply).toEqual({ status: "requested", requestedAt: T, elapsedS: 5 });
+    expect(r.effects).toEqual([]);
+    expect(r.state.lastPollAt).toBe(T + 5000);
+    expect(request(liveFor(), T + 2 * MIN, "v1").reply.status).toBe("live");
+    expect(request(liveFor(), T + 2 * MIN, "v1").reply.url).toBe("https://x.trycloudflare.com");
+  });
+});
+
 describe("status", () => {
   it("updates lastPollAt for the visitor only", () => {
     expect(status(requested(), T + 5000, "v1").state.lastPollAt).toBe(T + 5000);
@@ -125,7 +146,7 @@ describe("owner transitions", () => {
   });
   it("offline resets and keeps requestNo", () => {
     const r = offline(liveFor(), T, { reason: "budget", spentUsd: 1.234, monthUsd: 3.5 });
-    expect(r.state).toEqual({ phase: "idle", requestNo: 1, lines: [] });
+    expect(r.state).toEqual({ phase: "idle", requestNo: 1, demoNo: 1, lines: [] });
     expect(r.effects).toEqual([{ kind: "summary" }]);
     expect(r.snapshot?.lines.at(-1)?.text).toBe("demo ended: budget · spent $1.23 · month $3.50 of $10");
   });

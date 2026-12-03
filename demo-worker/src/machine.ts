@@ -3,7 +3,7 @@
 export type Phase = "idle" | "requested" | "live" | "live_waiting";
 export type Line = { at: number; text: string };
 export type State = {
-  phase: Phase; requestNo: number; visitor?: string; requestedAt?: number; lastPollAt?: number;
+  phase: Phase; requestNo: number; demoNo: number; visitor?: string; requestedAt?: number; lastPollAt?: number;
   liveAt?: number; url?: string; signinDeadline?: string; budgetUsd?: number;
   tgMessageId?: number; lines: Line[];
 };
@@ -23,15 +23,17 @@ export const ABANDON_MS = 2 * 60_000;
 export const EXPIRE_MS = 30 * 60_000;
 export const LIVE_MAX_MS = 60 * 60_000;
 
-export const initialState = (): State => ({ phase: "idle", requestNo: 0, lines: [] });
+// requestNo is the visitor-facing request number; demoNo counts demos (idle -> requested or live_waiting)
+// and is used only to tell a stale queued effect from the current demo.
+export const initialState = (): State => ({ phase: "idle", requestNo: 0, demoNo: 0, lines: [] });
 
 const withLine = (s: State, now: number, text: string): State => ({
   ...s, lines: [...s.lines, { at: now, text }].slice(-MAX_LINES),
 });
-const reset = (s: State): State => ({ phase: "idle", requestNo: s.requestNo, lines: [] });
+const reset = (s: State): State => ({ phase: "idle", requestNo: s.requestNo, demoNo: s.demoNo, lines: [] });
 const ok = (state: State): Result => ({ state, reply: { ok: true }, effects: [] });
 
-const EVENT_TEXT: Record<EventType, string> = {
+export const EVENT_TEXT: Record<EventType, string> = {
   video_started: "started the walkthrough video",
   video_finished: "finished the walkthrough video",
   page_closed: "closed the page",
@@ -47,12 +49,16 @@ export function request(s: State, now: number, visitor: string): Result {
   if (s.phase === "idle") {
     const requestNo = s.requestNo + 1;
     const state = withLine(
-      { phase: "requested", requestNo, visitor, requestedAt: now, lastPollAt: now, lines: [] },
+      { phase: "requested", requestNo, demoNo: s.demoNo + 1, visitor, requestedAt: now, lastPollAt: now, lines: [] },
       now, "requested: run ./demo up within 10 min");
     return {
       state, reply: { status: "requested", requestedAt: now, elapsedS: 0 },
       effects: [{ kind: "notify", text: `Live demo request #${requestNo}` }, { kind: "summary" }],
     };
+  }
+  if (s.visitor === visitor && (s.phase === "requested" || s.phase === "live")) {
+    const r = status(s, now, visitor);
+    return { ...r, reply: { ...r.reply } };
   }
   if (s.phase === "live_waiting") {
     const state = withLine({ ...s, phase: "live", visitor, requestedAt: now, lastPollAt: now }, now, "visitor arrived; demo already live");
@@ -85,7 +91,7 @@ export function live(s: State, now: number, body: LiveBody): Result {
     return ok({ ...s, url: body.url, signinDeadline: body.signinDeadline, budgetUsd: body.budgetUsd });
   }
   const base = { ...s, liveAt: now, url: body.url, signinDeadline: body.signinDeadline, budgetUsd: body.budgetUsd };
-  const next: State = s.phase === "requested" ? { ...base, phase: "live" } : { ...base, phase: "live_waiting", lines: [] };
+  const next: State = s.phase === "requested" ? { ...base, phase: "live" } : { ...base, phase: "live_waiting", demoNo: s.demoNo + 1, lines: [] };
   return { state: withLine(next, now, "demo live (you ran ./demo up)"), reply: { ok: true }, effects: [{ kind: "summary" }] };
 }
 

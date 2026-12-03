@@ -18,6 +18,7 @@ function fakeState() {
       async get(k: string) { await Promise.resolve(); return store.get(k); },
       async put(k: string, v: unknown) { await Promise.resolve(); store.set(k, structuredClone(v)); },
       async setAlarm(t: number) { st.alarm = t; },
+      async getAlarm() { return st.alarm; },
       async deleteAlarm() { st.alarm = null; },
     },
   };
@@ -50,15 +51,29 @@ function setup(opts: { throwing?: boolean } = {}) {
     const res = await c.fetch(new Request("https://do/", { method: "POST", body: JSON.stringify({ op, args }) }));
     return (await res.json()) as Record<string, any>;
   };
-  return { st, c, calls, cmd, advance: (ms: number) => { now += ms; } };
+  const advance = (ms: number) => { now += ms; };
+  // Fires the alarm like a real DO: the schedule is cleared when it fires.
+  const fire = async () => { st.alarm = null; await c.alarm(); };
+  // Drive time forward in steps, firing the alarm whenever it is due, calling poll() each step.
+  const drive = async (ms: number, step: number, poll?: () => Promise<unknown>) => {
+    const end = now + ms;
+    while (now < end) {
+      advance(step);
+      if (st.alarm !== null && now >= st.alarm) await fire();
+      if (poll) await poll();
+    }
+  };
+  return { st, c, calls, cmd, advance, fire, drive, elapsed: () => now - 1_700_000_000_000 };
 }
 const LIVE = { url: "u", signinDeadline: "d", budgetUsd: 2 };
 
 describe("Coordinator", () => {
   it("two requests race: one requested, one busy, one notify", async () => {
-    const { cmd, calls } = setup();
+    const { cmd, calls, st } = setup();
     const [a, b] = await Promise.all([cmd("request", { visitor: "A" }), cmd("request", { visitor: "B" })]);
     expect([a.status, b.status].sort()).toEqual(["busy", "requested"]);
+    const winner = a.status === "requested" ? "A" : "B";
+    expect(st.store.get("state")).toMatchObject({ visitor: winner, requestNo: 1, demoNo: 1 });
     const notifies = calls.filter((c) => c.fn === "send" && (c.args[1] as any).silent === false);
     expect(notifies).toHaveLength(1);
     expect(notifies[0].args[0]).toBe("Live demo request #1");
@@ -94,19 +109,19 @@ describe("Coordinator", () => {
     expect(st.alarm).toBe(1_700_000_000_000 + 60_000);
     advance(1000);
     await cmd("live", LIVE);
-    expect(st.alarm).toBe(1_700_000_001_000 + 60_000);
+    expect(st.alarm).toBe(1_700_000_000_000 + 60_000); // not pushed back by later commands
     await cmd("offline", { reason: "owner", spentUsd: 0, monthUsd: 0 });
     expect(st.alarm).toBeNull();
   });
 
   it("alarm runs tick and re-arms", async () => {
-    const { cmd, c, st, advance, calls } = setup();
+    const { cmd, st, advance, fire, calls } = setup();
     await cmd("request", { visitor: "A" });
     advance(60_000);
-    await c.alarm();
+    await fire();
     expect(st.alarm).toBe(1_700_000_000_000 + 120_000);
     advance(60_000);
-    await c.alarm();
+    await fire();
     expect((st.store.get("state") as any).phase).toBe("idle");
     expect(st.alarm).toBeNull();
     expect(calls.some((x) => x.args[0] === "Visitor left before the demo (#1)")).toBe(true);
@@ -132,7 +147,7 @@ describe("Coordinator", () => {
     await cmd("offline", { reason: "owner", spentUsd: 0, monthUsd: 0 });
     await cmd("progress", { line: "x" });
     expect(calls).toHaveLength(0);
-    expect((st.store.get("state") as any).phase).toBe("idle");
+    expect(st.store.get("state")).toBeUndefined();
     await cmd("request", { visitor: "A" });
     await cmd("live", LIVE);
     const before = calls.length;
@@ -156,5 +171,73 @@ describe("Coordinator", () => {
     const { c } = setup();
     const res = await c.fetch(new Request("https://do/", { method: "POST", body: JSON.stringify({ op: "nope" }) }));
     expect(res.status).toBe(400);
+  });
+
+  it("another visitor polling every 10 s doesn't stop abandonment at 2-3 min", async () => {
+    const { cmd, st, drive, calls } = setup();
+    await cmd("request", { visitor: "A" });
+    await drive(3 * 60_000, 10_000, () => cmd("status", { visitor: "B" }));
+    expect((st.store.get("state") as any).phase).toBe("idle");
+    expect(calls.some((x) => x.args[0] === "Visitor left before the demo (#1)")).toBe(true);
+  });
+
+  it("the requester polling every 30 s still expires at 30-31 min", async () => {
+    const { cmd, st, drive } = setup();
+    await cmd("request", { visitor: "A" });
+    await drive(29 * 60_000, 30_000, () => cmd("status", { visitor: "A" }));
+    expect((st.store.get("state") as any).phase).toBe("requested");
+    await drive(2 * 60_000, 30_000, () => cmd("status", { visitor: "A" }));
+    expect((st.store.get("state") as any).phase).toBe("idle");
+  });
+
+  it("live clears at 60-61 min while polled", async () => {
+    const { cmd, st, drive } = setup();
+    await cmd("request", { visitor: "A" });
+    await cmd("live", LIVE);
+    const poll = () => Promise.all([cmd("status", { visitor: "A" }), cmd("status", { visitor: "B" })]);
+    await drive(59 * 60_000, 10_000, poll);
+    expect((st.store.get("state") as any).phase).toBe("live");
+    await drive(3 * 60_000, 10_000, poll);
+    expect((st.store.get("state") as any).phase).toBe("idle");
+  });
+
+  it("skips storage writes for unchanged transitions", async () => {
+    const { cmd, st } = setup();
+    let puts = 0;
+    const orig = st.storage.put;
+    st.storage.put = async (k, v) => { puts++; return orig(k, v); };
+    await cmd("status", { visitor: "B" });
+    await cmd("progress", { line: "x" });
+    expect(puts).toBe(0);
+    await cmd("request", { visitor: "A" });
+    const after = puts;
+    await cmd("status", { visitor: "B" });
+    expect(puts).toBe(after);
+  });
+
+  it("validates input with 400 and leaves state alone", async () => {
+    const { c, st } = setup();
+    const post = (body: unknown) => c.fetch(new Request("https://do/", { method: "POST", body: JSON.stringify(body) })).then((r) => r.status);
+    expect(await post({ op: "request", args: {} })).toBe(400);
+    expect(await post({ op: "request", args: { visitor: "" } })).toBe(400);
+    expect(await post({ op: "request", args: { visitor: 5 } })).toBe(400);
+    expect(await post({ op: "status", args: { visitor: 5 } })).toBe(400);
+    expect(await post({ op: "event", args: { visitor: "", type: "video_started" } })).toBe(400);
+    for (const type of [undefined, "nope", "constructor", "toString", "__proto__", 3]) {
+      expect(await post({ op: "event", args: { visitor: "A", type } })).toBe(400);
+    }
+    expect(await post({ op: "status", args: {} })).toBe(200);
+    expect(st.store.size).toBe(0);
+  });
+
+  it("a queued summary from a previous demo cannot attach to or edit the next demo's message (R-P3-8)", async () => {
+    const { cmd, st, calls } = setup();
+    await cmd("request", { visitor: "A" });
+    await cmd("offline", { reason: "owner", spentUsd: 0, monthUsd: 0 });
+    await cmd("request", { visitor: "B" });
+    const s = st.store.get("state") as any;
+    expect(s).toMatchObject({ demoNo: 2, requestNo: 2, tgMessageId: 103 });
+    const silent = calls.filter((c) => c.fn === "send" && (c.args[1] as any).silent === true);
+    expect(silent).toHaveLength(2);
   });
 });
