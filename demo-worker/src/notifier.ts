@@ -3,7 +3,7 @@ export interface Notifier {
   edit(messageId: number, text: string): Promise<void>;
 }
 
-// Placeholder until the real Telegram client (Task 3) replaces it.
+// Used when the Telegram secrets aren't set (see telegram.makeNotifier).
 export const noopNotifier: Notifier = {
   async send() { return null; },
   async edit() {},

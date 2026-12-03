@@ -1,8 +1,10 @@
 import type { Env } from "./env";
 import * as m from "./machine";
 import type { Effect, Result, State } from "./machine";
-import { noopNotifier, type Notifier } from "./notifier";
+import type { Notifier } from "./notifier";
 import { formatSummary } from "./summary";
+import { makeNotifier } from "./telegram";
+import { allow, MAX_WINDOW_S } from "./limits";
 
 const KEY = "state";
 const ALARM_MS = 60_000;
@@ -19,7 +21,7 @@ export class Coordinator {
   }
 
   protected makeNotifier(env: Env): Notifier {
-    return this.opts.makeNotifier ? this.opts.makeNotifier(env) : noopNotifier;
+    return this.opts.makeNotifier ? this.opts.makeNotifier(env) : makeNotifier(env);
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -28,6 +30,7 @@ export class Coordinator {
     const a = cmd.args ?? {};
     const badVisitor = (required: boolean) =>
       a.visitor === undefined ? required : typeof a.visitor !== "string" || a.visitor === "";
+    if (cmd.op === "limit") return this.limit(a);
     let fn: (s: State, now: number) => Result;
     switch (cmd.op) {
       case "request": if (badVisitor(true)) return json({ error: "bad visitor" }, 400); fn = (s, n) => m.request(s, n, String(a.visitor)); break;
@@ -42,6 +45,17 @@ export class Coordinator {
       default: return json({ error: "unknown op" }, 400);
     }
     return json(await this.run(fn));
+  }
+
+  // Rate-limit counters share this object's storage (prefix "limit:") and its lock, so counts never race.
+  private async limit(a: Record<string, any>): Promise<Response> {
+    const { key, max, windowS } = a;
+    if (typeof key !== "string" || key === "" || key.length > 512) return json({ error: "bad key" }, 400);
+    if (!Number.isInteger(max) || max < 1) return json({ error: "bad max" }, 400);
+    if (!Number.isInteger(windowS) || windowS < 1 || windowS > MAX_WINDOW_S) return json({ error: "bad window" }, 400);
+    const allowed = await this.state.blockConcurrencyWhile(() =>
+      allow(this.state.storage, key, max, windowS, Math.floor(this.clock() / 1000)));
+    return json({ allowed });
   }
 
   async alarm(): Promise<void> {
@@ -84,7 +98,7 @@ export class Coordinator {
 
   private async runEffect(n: Notifier, e: Effect, snap: State, ended: boolean): Promise<void> {
     if (e.kind === "notify") { await n.send(e.text, { silent: false }); return; }
-    const text = formatSummary(snap);
+    const text = formatSummary(snap, this.env.OWNER_TZ);
     let id = snap.tgMessageId;
     if (!ended) {
       const cur = await this.state.storage.get<State>(KEY);

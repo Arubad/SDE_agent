@@ -1,7 +1,10 @@
+import type { Env } from "./env";
+import { handle } from "./http";
+
 export { Coordinator } from "./coordinator";
 
 export default {
-  async fetch(): Promise<Response> {
-    return new Response("not found", { status: 404 });
+  async fetch(request: Request, env: Env): Promise<Response> {
+    return handle(request, env);
   },
 };
