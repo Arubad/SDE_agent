@@ -93,7 +93,8 @@ def _demo(args, settings) -> None:
     if cmd == "start" and not settings.demo_mode:
         print("demo start needs DEMO_MODE=true", file=sys.stderr)
         sys.exit(2)
-    migrate(settings.database_url)
+    if cmd != "export-seed":  # the export is read-only on the source: no migration, no DDL
+        migrate(settings.database_url)
     engine = make_engine(settings.database_url)
     try:
         if cmd in ("export-seed", "import-seed"):

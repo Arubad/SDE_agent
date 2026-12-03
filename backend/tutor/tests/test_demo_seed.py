@@ -163,3 +163,54 @@ def test_status_lists_visitor_roadmaps(db_url, engine, clean, monkeypatch, capsy
     out = json.loads(capsys.readouterr().out)
     assert out["active"] is True and out["budget_usd"] == 1.0
     assert out["roadmaps"] == [{"slug": "mine", "title": "Mine", "status": "draft", "resources": 1, "chunks": 0}]
+
+
+def test_import_stores_sql_null_for_missing_json(engine, clean):
+    idx = _index()
+    _build(engine, idx)
+    with session_scope(engine) as s:
+        s.execute(text("UPDATE sections SET quiz = NULL"))
+        s.execute(text("UPDATE roadmaps SET spec = NULL"))
+        nulls = s.scalar(text("SELECT count(*) FROM sections WHERE quiz IS NULL"))
+        total = s.scalar(text("SELECT count(*) FROM sections"))
+    stream = _export(engine, idx)
+    with session_scope(engine) as s:
+        s.execute(delete(Roadmap))
+    seed.import_seed(engine, _index(), stream, embedder="hash")
+    with session_scope(engine) as s:
+        assert s.scalar(text("SELECT count(*) FROM sections WHERE quiz IS NULL")) == nulls == total > 0
+        assert s.scalar(text("SELECT count(*) FROM roadmaps WHERE spec IS NULL")) == 1
+
+
+def test_export_is_read_only_and_creates_nothing(engine, clean):
+    idx = _index()
+    _build(engine, idx)
+    fresh = PlatformIndex(QdrantClient(":memory:"), "absent", HashEmbedder())
+    stream = _export(engine, fresh)
+    items = [json.loads(x) for x in gzip.decompress(stream.getvalue()).splitlines()]
+    assert not [i for i in items if i.get("table") == "qdrant"]
+    assert not fresh.client.collection_exists("absent")
+    # the export's transaction rejects writes
+    from sqlalchemy.exc import DBAPIError
+    from sqlalchemy.orm import Session
+    with Session(engine) as s:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        with pytest.raises(DBAPIError):
+            s.execute(text("DELETE FROM roadmaps"))
+
+
+def test_export_seed_command_never_migrates(db_url, engine, clean, monkeypatch):
+    import backend.tutor.db as db
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("EMBEDDER", "hash")
+    monkeypatch.setenv("PLATFORM_QDRANT_URL", ":memory:")
+    calls = []
+    monkeypatch.setattr(db, "migrate", lambda *a, **k: calls.append(a))
+    _build(engine, _index())
+
+    class Out:
+        buffer = io.BytesIO()
+    monkeypatch.setattr("sys.stdout", Out)
+    main(["demo", "export-seed", "--slug", "kubernetes"])
+    assert calls == []
+    assert gzip.decompress(Out.buffer.getvalue())

@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from typing import BinaryIO, Iterable, Iterator
 
 from qdrant_client import models as qm
-from sqlalchemy import DateTime, Engine, Table, insert, select
+from sqlalchemy import JSON, DateTime, Engine, Table, insert, null, select, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,8 @@ def _load(table: Table, row: dict) -> dict:
             v = uuid.UUID(v)
         elif isinstance(col.type, DateTime) and v is not None:
             v = datetime.fromisoformat(v)
+        elif isinstance(col.type, JSON) and v is None:
+            v = null()  # SQL NULL, not the JSON value null
         out[col.name] = v
     return out
 
@@ -66,7 +68,8 @@ def _vector_json(vec: dict) -> dict:
 
 
 def _points(index: PlatformIndex, roadmap_id: str) -> Iterator:
-    index.ensure()
+    if not index.client.collection_exists(index.collection):  # read-only: never create the collection
+        return
     flt = qm.Filter(must=[_eq("roadmap_id", roadmap_id)])
     offset = None
     while True:
@@ -83,6 +86,7 @@ def export_seed(engine: Engine, index: PlatformIndex, slug: str, out: BinaryIO, 
     prefixes = tuple(exclude_urls)
     counts = {"roadmaps": 0, "resources": 0, "documents": 0, "sections": 0, "points": 0}
     with Session(engine) as s, gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as gz:
+        s.execute(text("SET TRANSACTION READ ONLY"))  # the source is never written
         rm = s.execute(select(Roadmap.__table__).where(Roadmap.slug == slug)).mappings().first()
         if rm is None:
             raise SeedRefused(f"No roadmap '{slug}'")
