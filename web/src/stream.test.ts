@@ -216,6 +216,25 @@ describe("followEvents", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("followEvents re-reads a path function on reconnect", async () => {
+    const { followEvents } = await load();
+    fetchMock
+      .mockResolvedValueOnce(sseResponse(['event: step\ndata: {"id": 2}\n\n']).res)
+      .mockResolvedValueOnce(sseResponse(['event: done\ndata: {"status": "ready"}\n\n']).res);
+    let after = 0;
+
+    await followEvents(
+      () => `/e?after=${after}`,
+      (name) => {
+        if (name === "step") after = 2;
+      },
+      new AbortController().signal,
+      { sleep: async () => {} },
+    );
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/e?after=0", "/e?after=2"]);
+  });
+
   it("abort during the backoff ends quietly and clears the timer", async () => {
     const { followEvents } = await load();
     vi.useFakeTimers();

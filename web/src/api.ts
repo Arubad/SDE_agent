@@ -198,6 +198,17 @@ export interface Progress {
   jobs: JobCounts;
   resources: ProgressResource[];
   status: string;
+  /** Model spend on this roadmap so far, in USD (absent from older servers). */
+  spent_usd?: number;
+}
+
+/** One line of the live ingestion feed. */
+export interface FeedLine {
+  id: number;
+  at: string;
+  actor: string;
+  text: string;
+  level: "info" | "ok" | "warn" | "error";
 }
 
 export interface RoadmapDetail extends Roadmap, Progress {

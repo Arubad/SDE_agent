@@ -142,9 +142,10 @@ export interface FollowOptions {
  * A stream that delivered events and then ended is reopened after the base delay and resets the failure count;
  * an error (or an end with no events) is a failure, retried with doubling backoff up to `retries` times, then
  * thrown. A 401/429 is thrown at once. Resolves on `done` or when `signal` aborts.
+ * `path` may be a function, read again on every (re)connect (so a reconnect can resume from the last event seen).
  */
 export async function followEvents(
-  path: string,
+  path: string | (() => string),
   onEvent: EventHandler,
   signal: AbortSignal,
   { retries = 3, delayMs = 1500, onRetry, sleep = abortableSleep }: FollowOptions = {},
@@ -156,7 +157,7 @@ export async function followEvents(
     let failure: unknown = null;
     try {
       await streamEvents(
-        path,
+        typeof path === "function" ? path() : path,
         (name, data) => {
           received = true;
           if (name === "done") settled = true;

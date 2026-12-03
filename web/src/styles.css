@@ -1029,3 +1029,126 @@ thead th {
   max-height: 100%;
   overflow: auto;
 }
+
+/* Live ingestion feed: a dark terminal-style log (the one dark panel in the app). */
+.feed {
+  --feed-bg: #16181a;
+  --feed-row: #222628;
+  --feed-chip: #24282a;
+  --feed-ink: #d8dcd9;
+  --feed-muted: #8a918d;
+  --feed-ok: #7fc8a0;
+  --feed-warn: #e0b867;
+  --feed-error: #e58a80;
+  --feed-agent: #a9a2f0;
+  background: var(--feed-bg);
+  color: var(--feed-ink);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.feed-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.feed-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feed-chip {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--feed-chip);
+  font-size: 0.72rem;
+}
+
+.feed-chip-done {
+  color: var(--feed-ok);
+}
+
+.feed-chip-on {
+  background: var(--accent);
+  color: #e6fff0;
+}
+
+.feed-meter {
+  color: var(--feed-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.feed-lines {
+  font: 0.75rem/1.45 var(--font-mono);
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.feed-line {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--feed-row);
+}
+
+.feed-time {
+  flex: none;
+  width: 58px;
+  color: #6d7470;
+}
+
+.feed-actor {
+  flex: none;
+  width: 70px;
+}
+
+.feed-actor-agent {
+  color: var(--feed-agent);
+}
+
+.feed-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feed-ok .feed-text {
+  color: var(--feed-ok);
+}
+
+.feed-warn .feed-text {
+  color: var(--feed-warn);
+}
+
+.feed-error .feed-text {
+  color: var(--feed-error);
+}
+
+.feed-empty {
+  margin: 0;
+  color: var(--feed-muted);
+}
+
+.feed-more {
+  display: block;
+  margin: 0 auto 6px;
+  background: var(--feed-chip);
+  color: var(--feed-ink);
+  border: 0;
+  border-radius: 10px;
+  padding: 2px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.feed-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 8px;
+}

@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { type ApiError, isAuthError, type Progress, type Report, roadmapPath, TERMINAL_STATUSES } from "./api";
+import {
+  type ApiError,
+  type FeedLine,
+  isAuthError,
+  type Progress,
+  type Report,
+  roadmapPath,
+  TERMINAL_STATUSES,
+} from "./api";
+import { IngestFeed } from "./IngestFeed";
+import { stageOf } from "./ingestStage";
 import { AgentActivity, Proposals } from "./IngestReport";
 import { reasonText, statusText } from "./format";
-import { followEvents } from "./stream";
+import { type FollowOptions, followEvents } from "./stream";
 
 const JOB_LABELS: Record<string, string> = {
   agent_plan: "Agent: crawl plan",
@@ -19,8 +29,58 @@ const JOB_LABELS: Record<string, string> = {
 const JOB_STATUSES = ["queued", "running", "done", "dead"];
 const RECONNECT_RETRIES = 3; // followEvents' default: backoff 1.5 s, 3 s, 6 s, then give up
 
+/** Append `fresh` to `prev`, skipping ids already held (ids ascend, so a repeat is at or below the last one). */
+function mergeLines(prev: FeedLine[], fresh: FeedLine[]): FeedLine[] {
+  const last = prev.length > 0 ? prev[prev.length - 1].id : 0;
+  const add = fresh.filter((l) => l.id > last);
+  return add.length > 0 ? [...prev, ...add] : prev;
+}
+
+function secondsBetween(fromIso: string, toMs: number): number {
+  const from = Date.parse(fromIso);
+  return Number.isNaN(from) ? 0 : Math.max(0, (toMs - from) / 1000);
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "The progress stream failed.";
+}
+
+export interface IngestHandlers {
+  onLines: (lines: FeedLine[]) => void;
+  onProgress: (progress: Progress) => void;
+  onDone: (status: string) => void;
+  onRetry?: FollowOptions["onRetry"];
+}
+
+/**
+ * Follow a roadmap's event stream. Each (re)connect asks only for steps after the last one delivered
+ * (`?after=<id>`), and a step already delivered is never passed on twice.
+ */
+export function followIngest(
+  slug: string,
+  handlers: IngestHandlers,
+  signal: AbortSignal,
+  opts: Omit<FollowOptions, "onRetry"> = {},
+): Promise<void> {
+  let lastId = 0;
+  return followEvents(
+    () => `${roadmapPath(slug, "/events")}?after=${lastId}`,
+    (name, data) => {
+      if (name === "step" && data && typeof data === "object") {
+        const line = data as FeedLine;
+        if (typeof line.id !== "number" || line.id <= lastId) return;
+        lastId = line.id;
+        handlers.onLines([line]);
+      } else if (name === "progress" && data && typeof data === "object") {
+        handlers.onProgress(data as Progress);
+      } else if (name === "done") {
+        const status = (data as { status?: unknown } | null)?.status;
+        handlers.onDone(typeof status === "string" ? status : "ready");
+      }
+    },
+    signal,
+    { ...opts, onRetry: handlers.onRetry },
+  );
 }
 
 function JobTable({ jobs }: { jobs: Progress["jobs"] }) {
@@ -84,28 +144,27 @@ export function IngestProgress({
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
+  const [lines, setLines] = useState<FeedLine[]>([]);
+  const [now, setNow] = useState(() => Date.now());
   // Callbacks change identity on every parent render; the stream effect must not restart for that.
   const handlers = useRef({ onSettled, onUnauthorized });
   handlers.current = { onSettled, onUnauthorized };
 
   useEffect(() => {
     const controller = new AbortController();
-    followEvents(
-      roadmapPath(slug, "/events"),
-      (name, data) => {
-        if (name === "progress" && data && typeof data === "object") {
-          setProgress(data as Progress);
-          setError(null);
-        } else if (name === "done") {
-          const status = (data as { status?: unknown } | null)?.status;
-          handlers.current.onSettled(typeof status === "string" ? status : "ready");
-        }
-      },
-      controller.signal,
+    followIngest(
+      slug,
       {
+        onLines: (fresh) => setLines((prev) => mergeLines(prev, fresh)),
+        onProgress: (p) => {
+          setProgress(p);
+          setError(null);
+        },
+        onDone: (status) => handlers.current.onSettled(status),
         onRetry: (failures, err) =>
           setError(`${messageOf(err)} Reconnecting (attempt ${failures} of ${RECONNECT_RETRIES})…`),
       },
+      controller.signal,
     ).catch((err: unknown) => {
       if (controller.signal.aborted) return;
       if (isAuthError(err)) handlers.current.onUnauthorized(err);
@@ -114,7 +173,17 @@ export function IngestProgress({
     return () => controller.abort();
   }, [slug]);
 
+  const terminal = TERMINAL_STATUSES.includes(progress?.status ?? "ingesting");
+  useEffect(() => {
+    if (terminal) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [terminal]);
+
   const status = progress?.status ?? "ingesting";
+  const started = lines[0]?.at;
+  const endMs = terminal && lines.length > 0 ? Date.parse(lines[lines.length - 1].at) : now;
+  const elapsedS = started ? secondsBetween(started, endMs) : 0;
   const resources = (progress?.resources ?? []).filter((r) => r.status !== "proposed" && r.status !== "dismissed");
   const agentBusy = Object.entries(progress?.jobs ?? {}).some(
     ([t, counts]) => t.startsWith("agent_") && ((counts.queued ?? 0) > 0 || (counts.running ?? 0) > 0),
@@ -140,24 +209,33 @@ export function IngestProgress({
         )
       )}
       {agentBusy && <p className="muted small">The ingestion agent is working on this roadmap.</p>}
-      <div className="card stack">
-        <JobTable jobs={progress?.jobs ?? {}} />
-      </div>
-      {resources.length > 0 && (
-        <ul className="card progress-resources">
-          {resources.map((r) => (
-            <li key={r.key}>
-              <span className="cell-title">{r.title}</span>
-              <span className={`status status-${r.status}`}>{r.status}</span>
-              {r.status === "linked_only" ? (
-                <span className="reason">{statusText(r.status)}</span>
-              ) : (
-                r.reason && <span className="reason">{reasonText(r.reason)}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <IngestFeed
+        lines={lines}
+        stage={stageOf({ status, jobs: progress?.jobs ?? {} })}
+        elapsedS={elapsedS}
+        spentUsd={progress?.spent_usd}
+      />
+      <details className="feed-details">
+        <summary>Jobs and resources</summary>
+        <div className="card stack">
+          <JobTable jobs={progress?.jobs ?? {}} />
+        </div>
+        {resources.length > 0 && (
+          <ul className="card progress-resources">
+            {resources.map((r) => (
+              <li key={r.key}>
+                <span className="cell-title">{r.title}</span>
+                <span className={`status status-${r.status}`}>{r.status}</span>
+                {r.status === "linked_only" ? (
+                  <span className="reason">{statusText(r.status)}</span>
+                ) : (
+                  r.reason && <span className="reason">{reasonText(r.reason)}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
       {lastReport && (
         <>
           <Proposals
