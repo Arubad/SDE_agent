@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeedLine } from "./api";
 import { IngestFeed } from "./IngestFeed";
-import { followIngest } from "./IngestProgress";
+import { elapsedSeconds, followIngest } from "./IngestProgress";
 
 // storage.ts reads localStorage when it loads (via stream.ts); Node's own stub warns, so give it a real one first.
 vi.hoisted(() => {
@@ -110,5 +110,26 @@ describe("followIngest", () => {
     expect(urls).toEqual(["/api/roadmaps/k8s/events?after=0", "/api/roadmaps/k8s/events?after=2"]);
     expect(shown).toEqual([1, 2, 3]);
     expect(settled).toBe("ready");
+  });
+});
+
+describe("elapsedSeconds", () => {
+  const at = (iso: string) => line(1, { at: iso });
+  const lines = [at("2026-12-03T12:00:00Z"), at("2026-12-03T12:05:00Z"), at("2026-12-03T12:30:00Z")];
+  const now = Date.parse("2026-12-03T12:31:00Z");
+
+  it("counts from the current run's start, not the roadmap's first line", () => {
+    expect(elapsedSeconds(lines, "2026-12-03T12:29:00Z", false, now)).toBe(120);
+    expect(elapsedSeconds(lines, "2026-12-03T12:29:00Z", true, now)).toBe(60); // ends at the last line
+  });
+
+  it("falls back to the first line without a run start", () => {
+    expect(elapsedSeconds(lines, null, true, now)).toBe(1800);
+    expect(elapsedSeconds(lines, undefined, false, now)).toBe(1860);
+  });
+
+  it("is zero with neither a run start nor a line", () => {
+    expect(elapsedSeconds([], null, false, now)).toBe(0);
+    expect(elapsedSeconds([], "2026-12-03T12:30:00Z", false, now)).toBe(60);
   });
 });

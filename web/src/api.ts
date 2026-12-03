@@ -200,6 +200,8 @@ export interface Progress {
   status: string;
   /** Model spend on this roadmap so far, in USD (absent from older servers). */
   spent_usd?: number;
+  /** When the current ingestion run started (its "Plan:" or "Resumed:" line); null before the first. */
+  run_started_at?: string | null;
 }
 
 /** One line of the live ingestion feed. */

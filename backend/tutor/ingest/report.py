@@ -152,15 +152,17 @@ def _announce(engine: Engine, roadmap_id) -> None:
         done = [stats for st, stats in rows if st == "done"]
         partial = sum(1 for st, _ in rows if st == "partial")
         chunks = sum(int((stats or {}).get("chunks") or 0) for st, stats in rows if st in ("done", "partial"))
+        chunk_text = feed._plural(chunks, "chunk")
         if status == "ready":
-            feed.emit(engine, roadmap_id, "stage", f"Ready: {len(done)} resources, {chunks} chunks", "ok")
-        elif status == "ready_with_gaps":
-            bits = [f"{len(done)} done"] if done else []
-            bits += [f"{partial} partial"] if partial else []
-            lost = sum(1 for st, _ in rows if st in ("failed", "skipped"))
-            bits += [f"{lost} not ingested"] if lost else []
             feed.emit(engine, roadmap_id, "stage",
-                      "Ready with gaps: " + (", ".join(bits) or "nothing to index") + f", {chunks} chunks", "warn")
+                      f"Ready: {feed._plural(len(done), 'resource')}, {chunk_text}", "ok")
+        elif status == "ready_with_gaps":
+            bits = [f"{len(done):,} done"] if done else []
+            bits += [f"{partial:,} partial"] if partial else []
+            lost = sum(1 for st, _ in rows if st in ("failed", "skipped"))
+            bits += [f"{lost:,} not ingested"] if lost else []
+            feed.emit(engine, roadmap_id, "stage",
+                      "Ready with gaps: " + (", ".join(bits) or "nothing to index") + f", {chunk_text}", "warn")
         elif status == "failed":
             feed.emit(engine, roadmap_id, "stage", "Failed: no resource could be ingested", "error")
     except Exception:

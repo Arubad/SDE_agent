@@ -347,3 +347,92 @@ def test_stage_lines_in_order(engine, tmp_path):
                 s.delete(s.get(Roadmap, rid))
     finally:
         queue.clock = real_clock
+
+
+# ---- stage lines: resume, settle, announce ----
+
+def _stage_lines(engine, rid):
+    with session_scope(engine) as s:
+        return [r for r in feed.events_after(s, rid) if r["actor"] == "stage"]
+
+
+def test_approving_a_proposal_writes_a_resumed_line_and_restarts_the_run(engine, rid):
+    from backend.tutor.ingest import service
+
+    with session_scope(engine) as s:
+        assert service.progress(s, s.get(Roadmap, rid))["run_started_at"] is None
+    feed.emit(engine, rid, "stage", "Plan: 2 resources queued")
+    feed.emit(engine, rid, "stage", "Ready: 2 resources, 9 chunks", "ok")
+    with session_scope(engine) as s:
+        s.get(Roadmap, rid).status = "ready"
+        prop = Resource(roadmap_id=rid, key="p", stage_id="s1", title="P", kind="article",
+                        url="https://alt.test/p", status="proposed", proposed_by="agent", proposal_reason="r")
+        s.add(prop)
+        s.flush()
+        prop_id = prop.id
+    with session_scope(engine) as s:
+        assert service.progress(s, s.get(Roadmap, rid))["run_started_at"] == _stage_lines(engine, rid)[0]["at"]
+        service.approve_proposal(s, prop_id)
+        assert [r["text"] for r in _stage_lines(engine, rid)][-1] != "Resumed: 1 resource added"  # not before commit
+    lines = _stage_lines(engine, rid)
+    assert lines[-1]["text"] == "Resumed: 1 resource added" and lines[-1]["level"] == "info"
+    with session_scope(engine) as s:
+        assert service.progress(s, s.get(Roadmap, rid))["run_started_at"] == lines[-1]["at"]
+
+
+def test_a_rolled_back_proposal_approval_writes_no_line(engine, rid):
+    from backend.tutor.ingest import service
+
+    with session_scope(engine) as s:
+        prop = Resource(roadmap_id=rid, key="p", stage_id="s1", title="P", kind="article",
+                        url="https://alt.test/p", status="proposed", proposed_by="agent", proposal_reason="r")
+        s.add(prop)
+        s.flush()
+        prop_id = prop.id
+    with pytest.raises(RuntimeError):
+        with session_scope(engine) as s:
+            service.approve_proposal(s, prop_id)
+            raise RuntimeError("request failed later")
+    assert _stage_lines(engine, rid) == []
+
+
+@pytest.mark.parametrize("settings,want", [
+    (None, "All jobs finished"),
+    ("off", "All jobs finished"),
+    ("on", "All jobs finished, checking for gaps"),
+])
+def test_settle_line_mentions_the_gap_check_only_with_the_agent(engine, rid, monkeypatch, settings, want):
+    from types import SimpleNamespace
+
+    from backend.tutor.ingest import handlers as H
+
+    monkeypatch.setattr(H, "finalize_roadmap", lambda *a, **k: None)
+    monkeypatch.setattr(H, "_start_recovery", lambda *a, **k: True)
+    s = None if settings is None else SimpleNamespace(ingest_agent=settings == "on")
+    H.settled_hook(engine, s)(rid)
+    assert [r["text"] for r in _stage_lines(engine, rid)] == [want]
+
+
+def _settled(engine, rid, status, resources):
+    with session_scope(engine) as s:
+        s.get(Roadmap, rid).status = status
+        for i, (st, chunks) in enumerate(resources):
+            s.add(Resource(roadmap_id=rid, key=f"r{i}", stage_id="s1", title=f"R{i}", kind="doc",
+                           url=f"https://ok.test/{i}", status=st, stats={"chunks": chunks}))
+
+
+@pytest.mark.parametrize("status,resources,text,level", [
+    ("ready", [("done", 1)], "Ready: 1 resource, 1 chunk", "ok"),
+    ("ready", [("done", 1200), ("done", 34)], "Ready: 2 resources, 1,234 chunks", "ok"),
+    ("ready_with_gaps", [("done", 4), ("partial", 2), ("failed", 0), ("skipped", 0)],
+     "Ready with gaps: 1 done, 1 partial, 2 not ingested, 6 chunks", "warn"),
+    ("ready_with_gaps", [], "Ready with gaps: nothing to index, 0 chunks", "warn"),
+    ("failed", [("failed", 0)], "Failed: no resource could be ingested", "error"),
+])
+def test_announce_lines(engine, rid, status, resources, text, level):
+    from backend.tutor.ingest.report import _announce
+
+    _settled(engine, rid, status, resources)
+    _announce(engine, rid)
+    (line,) = _stage_lines(engine, rid)
+    assert (line["text"], line["level"]) == (text, level)

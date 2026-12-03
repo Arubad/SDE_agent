@@ -41,6 +41,22 @@ function secondsBetween(fromIso: string, toMs: number): number {
   return Number.isNaN(from) ? 0 : Math.max(0, (toMs - from) / 1000);
 }
 
+/**
+ * Seconds the current run has taken: from its start (`run_started_at`, else the first line) to now, or to the last
+ * line once the roadmap has settled.
+ */
+export function elapsedSeconds(
+  lines: FeedLine[],
+  runStartedAt: string | null | undefined,
+  terminal: boolean,
+  nowMs: number,
+): number {
+  const started = runStartedAt ?? lines[0]?.at;
+  if (!started) return 0;
+  const endMs = terminal && lines.length > 0 ? Date.parse(lines[lines.length - 1].at) : nowMs;
+  return secondsBetween(started, endMs);
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : "The progress stream failed.";
 }
@@ -181,9 +197,7 @@ export function IngestProgress({
   }, [terminal]);
 
   const status = progress?.status ?? "ingesting";
-  const started = lines[0]?.at;
-  const endMs = terminal && lines.length > 0 ? Date.parse(lines[lines.length - 1].at) : now;
-  const elapsedS = started ? secondsBetween(started, endMs) : 0;
+  const elapsedS = elapsedSeconds(lines, progress?.run_started_at, terminal, now);
   const resources = (progress?.resources ?? []).filter((r) => r.status !== "proposed" && r.status !== "dismissed");
   const agentBusy = Object.entries(progress?.jobs ?? {}).some(
     ([t, counts]) => t.startsWith("agent_") && ((counts.queued ?? 0) > 0 || (counts.running ?? 0) > 0),

@@ -6,7 +6,7 @@ import logging
 import re
 import uuid
 
-from sqlalchemy import select, text as sql
+from sqlalchemy import or_, select, text as sql
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -51,6 +51,22 @@ def events_after(session: Session, roadmap_id: uuid.UUID, after_id: int = 0, lim
         .limit(limit)
     )
     return [{"id": r.id, "at": r.at.isoformat(), "actor": r.actor, "text": r.text, "level": r.level} for r in rows]
+
+
+# The stage lines that start a run: approving the roadmap, or approving a proposal on a settled one.
+RUN_STARTS = ("Plan:", "Resumed:")
+
+
+def run_started_at(session: Session, roadmap_id: uuid.UUID) -> str | None:
+    """When the current ingestion run started (the latest run-start stage line), or None before the first."""
+    at = session.scalar(
+        select(IngestEvent.at)
+        .where(IngestEvent.roadmap_id == roadmap_id, IngestEvent.actor == "stage",
+               or_(*(IngestEvent.text.startswith(p, autoescape=True) for p in RUN_STARTS)))
+        .order_by(IngestEvent.id.desc())
+        .limit(1)
+    )
+    return at.isoformat() if at is not None else None
 
 
 # What each job type is called when the line has no URL or title to name, and which actor writes its lines.

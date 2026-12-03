@@ -647,8 +647,9 @@ def settled_hook(engine: Engine, settings=None):
     the roadmap (`ready`, `ready_with_gaps` or `failed`), so its cached answers are dropped: the index they were
     drawn from may have changed (D12)."""
     def on_settled(roadmap_id) -> None:
-        feed.emit(engine, roadmap_id, "stage", "All jobs finished, checking for gaps")
-        if settings is not None and settings.ingest_agent:
+        agent = settings is not None and settings.ingest_agent
+        feed.emit(engine, roadmap_id, "stage", "All jobs finished, checking for gaps" if agent else "All jobs finished")
+        if agent:
             try:
                 if _start_recovery(engine, settings, roadmap_id):
                     return

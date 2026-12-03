@@ -20,6 +20,15 @@ describe("stageOf", () => {
     expect(stageOf(p("ingesting", { chunk_embed: { running: 2 }, video: { done: 4 } }))).toBe("embed");
   });
 
+  it("is embed while documents are summarised or re-checked", () => {
+    for (const t of ["summarize_document", "recheck"]) {
+      expect(stageOf(p("ingesting", { [t]: { queued: 1 }, fetch_page: { done: 3 } }))).toBe("embed");
+      expect(stageOf(p("ingesting", { [t]: { running: 1 } }))).toBe("embed");
+    }
+    expect(stageOf(p("ingesting", { summarize_document: { running: 1 }, video: { queued: 1 } }))).toBe("fetch");
+    expect(stageOf(p("ingesting", { recheck: { running: 1 }, agent_recover: { queued: 1 } }))).toBe("gaps");
+  });
+
   it("stays in fetch while fetch jobs run beside chunk_embed", () => {
     expect(stageOf(p("ingesting", { chunk_embed: { running: 2 }, pdf: { queued: 1 } }))).toBe("fetch");
   });

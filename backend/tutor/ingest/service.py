@@ -126,11 +126,7 @@ def approve(session: Session, roadmap: Roadmap, spec: RoadmapSpec, choices: dict
             enqueue_ingest(session, res)
     roadmap.status = "ingesting"
     session.flush()
-    _emit_after_commit(session, roadmap.id, "Plan: " + _plural(len(pending), "resource") + " queued")
-
-
-def _plural(n: int, word: str) -> str:
-    return f"{n} {word}" + ("" if n == 1 else "s")
+    _emit_after_commit(session, roadmap.id, "Plan: " + feed._plural(len(pending), "resource") + " queued")
 
 
 def _emit_after_commit(session: Session, roadmap_id, text: str) -> None:
@@ -174,6 +170,7 @@ def approve_proposal(session: Session, resource_id) -> Resource:
     if roadmap.status in (*TERMINAL_STATUSES, "finalizing"):  # finalize sees the queued job and stands down
         roadmap.status = "ingesting"
     session.flush()
+    _emit_after_commit(session, roadmap.id, "Resumed: " + feed._plural(1, "resource") + " added")
     return res
 
 
@@ -196,4 +193,5 @@ def progress(session: Session, roadmap: Roadmap) -> dict:
                        "reason": r.reason, "stats": r.stats} for r in res],
         "status": roadmap.status,
         "spent_usd": round(spent, 4),
+        "run_started_at": feed.run_started_at(session, roadmap.id),
     }
