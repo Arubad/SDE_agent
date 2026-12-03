@@ -58,6 +58,59 @@ DEMO_CLI = ["python", "-m", "backend.tutor", "demo"]
 SEARXNG_PLACEHOLDER = "placeholder-exec-and-down-do-not-create-containers"
 _SERVES_PORT = re.compile(rf"(?:127\.0\.0\.1|localhost|\[::1\]):{PORT}\b")
 
+
+def _funnels_port(cfg: dict) -> bool:
+    """One Tailscale serve config: is it on the Funnel and does a handler proxy to the local port?"""
+    allow = cfg.get("AllowFunnel")
+    if not (isinstance(allow, dict) and any(allow.values())):
+        return False
+    web = cfg.get("Web")
+    for site in (web.values() if isinstance(web, dict) else ()):
+        handlers = site.get("Handlers") if isinstance(site, dict) else None
+        for h in (handlers.values() if isinstance(handlers, dict) else ()):
+            if isinstance(h, dict) and _SERVES_PORT.search(str(h.get("Proxy") or "")):
+                return True
+    return False
+
+
+class GroupProc:
+    """A child started with start_new_session=True, signalled as a whole process group.
+
+    /usr/local/bin/tailscale on macOS is a `#!/bin/sh` wrapper that runs the app binary as a child rather than
+    exec'ing it, so terminating only the wrapper leaves `Tailscale funnel 8100` running and the port on the
+    Funnel."""
+
+    def __init__(self, proc: subprocess.Popen):
+        self._proc = proc
+        self.pid = proc.pid
+
+    @property
+    def returncode(self):
+        return self._proc.returncode
+
+    def poll(self):
+        return self._proc.poll()
+
+    def wait(self, timeout=None):
+        return self._proc.wait(timeout=timeout)
+
+    def _signal(self, sig: int) -> None:
+        try:
+            os.killpg(self.pid, sig)
+        except ProcessLookupError:
+            pass  # the whole group is already gone
+
+    def terminate(self) -> None:
+        self._signal(signal.SIGTERM)
+
+    def kill(self) -> None:
+        self._signal(signal.SIGKILL)
+
+
+def popen_group(argv, **kw) -> GroupProc:
+    """The production `popen`: the child leads its own process group so teardown can stop all of it."""
+    return GroupProc(subprocess.Popen(argv, **kw))
+
 RED, YELLOW, RESET = "\033[31m", "\033[33m", "\033[0m"
 
 
@@ -178,13 +231,25 @@ class Host:
         return bool(r.stdout.strip()) if r.returncode == 0 else None
 
     def funnel_serving(self) -> bool | None:
+        """Does a Funnel serve port 8100? None when Tailscale cannot say.
+
+        Reads the JSON status: on Tailscale 1.106 a foreground `tailscale funnel 8100` (how `up` starts it) shows
+        only there, under "Foreground", and the text status says "No serve config" while it is live."""
         try:
-            r = self.run(["tailscale", "funnel", "status"], capture_output=True, text=True, timeout=30)
+            r = self.run(["tailscale", "funnel", "status", "--json"], capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode != 0:
             return None
-        return bool(_SERVES_PORT.search(r.stdout or ""))
+        try:
+            data = json.loads(r.stdout or "")
+        except ValueError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        foreground = data.get("Foreground")
+        configs = [data, *(foreground.values() if isinstance(foreground, dict) else ())]
+        return any(_funnels_port(c) for c in configs if isinstance(c, dict))
 
     def read_status(self, secret: str, *, timeout: float = 120) -> dict | None:
         try:
@@ -308,7 +373,7 @@ class Host:
 
         self.log(f"Opening the Funnel on port {PORT}...")
         s.funnel_check = True  # a signal between Popen returning and the assignment still turns the Funnel off
-        s.proc = self.popen(["tailscale", "funnel", str(PORT)], stdin=subprocess.DEVNULL)
+        s.proc = self.popen(["tailscale", "funnel", str(PORT)], stdin=subprocess.DEVNULL, start_new_session=True)
         self._wait_for_funnel(s)
 
         url = f"{public}/#demo={ticket}"
@@ -493,7 +558,7 @@ class Host:
                     try:
                         s.proc.wait(timeout=5)
                     except subprocess.TimeoutExpired:
-                        pass  # confirm with `funnel status` and fall back to `off` below
+                        pass  # confirm with `funnel status --json` and fall back to `off` below
         serving = None
         for i in range(attempts):
             serving = self.funnel_serving()
@@ -507,7 +572,7 @@ class Host:
             pass
         if self.funnel_serving() is False:
             return
-        raise DemoError(f"port {PORT} may still be on the Funnel: check `tailscale funnel status`")
+        raise DemoError(f"port {PORT} may still be on the Funnel: check `tailscale funnel status --json`")
 
     # --- down / snapshot / status -------------------------------------------------------------------------------
     def down(self) -> int:
@@ -643,7 +708,7 @@ def _tail(text: str | None, n: int = 400) -> str:
     return (text or "").strip()[-n:]
 
 
-def main(argv: list[str] | None = None, *, run=subprocess.run, popen=subprocess.Popen, clock=time.time,
+def main(argv: list[str] | None = None, *, run=subprocess.run, popen=popen_group, clock=time.time,
          sleep=time.sleep, http: httpx.Client | None = None, signals=signal.signal) -> int:
     parser = argparse.ArgumentParser(prog="./demo", description="Run the live demo from this machine.")
     sub = parser.add_subparsers(dest="command", required=True)

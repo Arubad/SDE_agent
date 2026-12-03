@@ -312,8 +312,10 @@ Checks for you to do, once, with the real setup:
    `PREMIUM_PASSCODE` and `GEMINI_API_KEY` must not be in the list.
 4. **Redeem works through Funnel.** Open the printed link from another network: you should land signed in with no
    `413` ("Request body too large.").
-5. **Funnel on and off.** `tailscale funnel status` lists port 8100 while the demo runs and nothing afterwards, and
-   `./demo down` turns it off.
+5. **Funnel on and off.** `tailscale funnel status --json` shows a proxy to `http://127.0.0.1:8100` (under
+   `"Foreground"`) while the demo runs and `{}` afterwards, and `./demo down` turns it off. Use `--json`: on Tailscale
+   1.106 the plain `tailscale funnel status` doesn't list a foreground Funnel and says "No serve config" while it is
+   live. `pgrep -ifl funnel` should also find nothing after teardown.
 6. **Signed smoke test against the deployed Worker.** With the demo stopped, from the repo root:
 
    ```bash

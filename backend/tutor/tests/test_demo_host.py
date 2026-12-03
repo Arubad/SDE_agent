@@ -61,6 +61,17 @@ class FakeProc:
         return self.returncode
 
 
+def funnel_json(*, foreground: bool, port: int = 8100, allow: bool = True) -> dict:
+    """`tailscale funnel status --json` as Tailscale 1.106 prints it. A foreground session (`tailscale funnel 8100`
+    without --bg) appears only here, under "Foreground", and not in the plain-text status."""
+    host_port = "box.tail1234.ts.net:443"
+    cfg = {"TCP": {"443": {"HTTPS": True}},
+           "Web": {host_port: {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{port}"}}}}}
+    if allow:
+        cfg["AllowFunnel"] = {host_port: True}
+    return {"Foreground": {"18577996cdfe6e12": cfg}} if foreground else cfg
+
+
 def kind(argv) -> str:
     a = list(argv)
     if a[:2] == ["tailscale", "status"]:
@@ -117,8 +128,7 @@ class World:
         elif k == "compose ps":
             out = "c0ffee\n" if self.stack_up or ("-a" in argv and self.stack_stopped) else ""
         elif k == "funnel status":
-            out = (f"{PUBLIC} (Funnel on)\n|-- / proxy http://127.0.0.1:8100\n" if self.funnel_on
-                   else "No serve config\n")
+            out = json.dumps(funnel_json(foreground=True)) if self.funnel_on else "{}"
         elif k == "funnel off":
             self.funnel_on = False
         elif k == "tailscale status":
@@ -955,3 +965,83 @@ def test_wrapper_script_is_executable():
     path = host.ROOT / "demo"
     assert path.exists() and os.access(path, os.X_OK)
     assert "backend.tutor.demo.host" in path.read_text()
+
+
+# --- the Funnel check reads the JSON status (foreground sessions are missing from the text one) ------------------
+
+def _funnel_host(stdout: str, rc: int = 0) -> tuple[host.Host, list]:
+    calls: list = []
+
+    def run(argv, **kw):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(argv, rc, stdout=stdout, stderr="")
+
+    return host.Host(run=run, popen=None, clock=lambda: T0, sleep=lambda s: None, http=None,
+                     signals=lambda *a: None), calls
+
+
+@pytest.mark.parametrize("payload, expected", [
+    (funnel_json(foreground=True), True),                  # `tailscale funnel 8100`, as ./demo up starts it
+    (funnel_json(foreground=False), True),                 # a --bg Funnel
+    ({}, False),                                           # nothing served
+    (funnel_json(foreground=True, port=3000), False),      # a Funnel, but for another port
+    (funnel_json(foreground=True, allow=False), False),    # served on the tailnet only, not on the Funnel
+])
+def test_funnel_serving_reads_the_json_status(payload, expected):
+    h, calls = _funnel_host(json.dumps(payload))
+    assert h.funnel_serving() is expected
+    assert calls == [["tailscale", "funnel", "status", "--json"]]
+
+
+def test_funnel_serving_ignores_the_text_status():
+    """The text status of 1.106 says "No serve config" while a foreground Funnel is up; it must not read as off."""
+    h, _ = _funnel_host("\n# Funnel on:\n\nNo serve config\n")
+    assert h.funnel_serving() is None
+
+
+def test_funnel_serving_unknown_when_tailscale_fails():
+    h, _ = _funnel_host("", rc=1)
+    assert h.funnel_serving() is None
+
+
+def test_funnel_child_runs_in_its_own_process_group(demo_env):
+    world = World([st(ended=True)])
+    seen: list[dict] = []
+    orig = world.popen
+
+    def popen(argv, **kw):
+        seen.append(kw)
+        return orig(argv, **kw)
+
+    world.popen = popen
+    assert call(world, ["up"]) == 0
+    assert seen and seen[0].get("start_new_session") is True
+
+
+def test_group_proc_terminate_stops_a_wrappers_grandchild():
+    """/usr/local/bin/tailscale on macOS is `#!/bin/sh` running the app binary as a child, not exec. Stopping only
+    the wrapper left `Tailscale funnel 8100` running and the port on the Funnel after teardown."""
+    import time as _time
+
+    wrapper = subprocess.Popen(["/bin/sh", "-c", "sleep 60 & echo $!; wait"], stdout=subprocess.PIPE, text=True,
+                               start_new_session=True)
+    proc = host.GroupProc(wrapper)
+    grandchild = int(wrapper.stdout.readline())
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+        deadline = _time.monotonic() + 5
+        alive = True
+        while alive and _time.monotonic() < deadline:
+            try:
+                os.kill(grandchild, 0)
+                _time.sleep(0.05)
+            except ProcessLookupError:
+                alive = False
+        assert not alive, "the wrapper's child survived terminate()"
+    finally:
+        try:
+            os.kill(grandchild, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        wrapper.stdout.close()
