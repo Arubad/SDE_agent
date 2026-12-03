@@ -33,15 +33,35 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def client_key(request: Request) -> str:
-    """The lockout key. Tailscale Funnel appends the visitor's address to X-Forwarded-For, so the LAST entry is the
-    one the visitor cannot choose (earlier entries are whatever the visitor sent). Without the header the key is the
-    TCP peer. CF-Connecting-IP is never trusted here: no Cloudflare edge sits in front of a demo."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    last = forwarded.rsplit(",", 1)[-1].strip()
-    if last:
-        return last
-    return request.client.host if request.client else "unknown"
+MAX_BODY_BEFORE_SIGNIN = 4096  # bytes; a redeem body is a 43-character ticket in JSON
+TOO_LARGE_MESSAGE = "Request body too large."
+
+
+def forwarded_key(lines: list[str]) -> str | None:
+    """The last entry of the last X-Forwarded-For header line, or None when there is none."""
+    last = lines[-1].rsplit(",", 1)[-1].strip() if lines else ""
+    return last or None
+
+
+def client_key(request: Request) -> str | None:
+    """The lockout key, or None when failures must not be counted. Tailscale Funnel appends the visitor's address to
+    X-Forwarded-For, so the LAST entry of the LAST header line is the one the visitor cannot choose (earlier ones are
+    whatever the visitor sent). Without the header there is no key: the TCP peer behind Docker is the bridge gateway,
+    shared by every visitor, and counting against it would let anyone lock the real visitor out (R-P2-18).
+    CF-Connecting-IP is never trusted here: no Cloudflare edge sits in front of a demo."""
+    return forwarded_key(request.headers.getlist("x-forwarded-for"))
+
+
+def body_too_large(request: Request) -> bool:
+    """Before sign-in: more than MAX_BODY_BEFORE_SIGNIN bytes declared, or a body of unknown size (no usable
+    Content-Length). Decided from the headers alone, before the body is read."""
+    raw = request.headers.get("content-length")
+    if raw is None:
+        return "transfer-encoding" in request.headers
+    try:
+        return int(raw) > MAX_BODY_BEFORE_SIGNIN
+    except ValueError:
+        return True
 
 
 class Lockout:
@@ -90,10 +110,11 @@ router = APIRouter(prefix="/api/demo")
 
 @router.post("/redeem")
 async def redeem(body: RedeemIn, request: Request):
-    """Trade the one-use ticket for the visitor pass. Every refusal counts toward the lockout."""
+    """Trade the one-use ticket for the visitor pass. Every refusal counts toward the lockout (when there is a key).
+    The guard has already refused an oversized body (413)."""
     lockout: Lockout = request.app.state.demo_lockout
     key = client_key(request)
-    if lockout.locked(key):
+    if key is not None and lockout.locked(key):
         return error(429, LOCKED_MESSAGE)
 
     def work() -> dict | None:
@@ -107,7 +128,8 @@ async def redeem(body: RedeemIn, request: Request):
 
     out = await run_in_threadpool(work)
     if out is None:
-        lockout.fail(key)
+        if key is not None:
+            lockout.fail(key)
         return error(401, REDEEM_REFUSED)
     return out
 

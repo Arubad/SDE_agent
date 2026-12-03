@@ -240,13 +240,17 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
             origin = request.headers.get("origin")
             if origin is not None and origin.strip().lower() != demo_origin:
                 return _error(403, "Cross-site requests to this API are refused.")
-            if path == demo_routes.REDEEM_PATH and request.method == "POST":
-                return await call_next(request)
             raw = request.headers.get(demo_routes.PASS_HEADER)
+            redeem = path == demo_routes.REDEEM_PATH and request.method == "POST"
+            if (redeem or not raw) and demo_routes.body_too_large(request):  # before sign-in: no big bodies
+                return _error(413, demo_routes.TOO_LARGE_MESSAGE)
+            if redeem:
+                return await call_next(request)
             if not raw:  # nothing presented is not a guess: refused, but not counted
                 return _error(401, demo_routes.PASS_REQUIRED)
+            # No key (no X-Forwarded-For): refused as usual, but nothing is counted (routes.client_key)
             lockout, key = request.app.state.demo_lockout, demo_routes.client_key(request)
-            if lockout.locked(key):
+            if key is not None and lockout.locked(key):
                 return _error(429, demo_routes.LOCKED_MESSAGE)
 
             def check() -> str:
@@ -259,7 +263,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
                 log.warning("demo guard: database error (%s)", type(exc).__name__)
                 return _error(503, "Database unavailable")
             if verdict == "invalid":
-                lockout.fail(key)
+                if key is not None:
+                    lockout.fail(key)
                 return _error(401, demo_routes.PASS_REQUIRED)
             if verdict == "ended":
                 return _error(410, demo_routes.ENDED_MESSAGE)

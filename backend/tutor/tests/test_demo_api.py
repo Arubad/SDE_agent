@@ -195,14 +195,43 @@ def test_redeem_refusals_count_toward_lockout(client, engine):
 
 
 def test_wrong_passes_count_toward_lockout_and_missing_ones_do_not(client, engine):
-    pass_ = {"X-Access-Code": _signed_in(client, engine)["pass"]}
+    xff = {"X-Forwarded-For": "1.2.3.4"}
+    pass_ = {"X-Access-Code": _signed_in(client, engine)["pass"], **xff}
     for _ in range(8):  # no pass presented is not a guess
-        assert client.get("/api/roadmaps").status_code == 401
+        assert client.get("/api/roadmaps", headers=xff).status_code == 401
     assert client.get("/api/roadmaps", headers=pass_).status_code == 200
     for _ in range(5):
-        assert client.get("/api/roadmaps", headers={"X-Access-Code": "guess"}).status_code == 401
+        assert client.get("/api/roadmaps", headers={"X-Access-Code": "guess", **xff}).status_code == 401
     r = client.get("/api/roadmaps", headers=pass_)
     assert r.status_code == 429 and "15 minutes" in r.json()["error"]
+
+
+def test_no_forwarded_header_means_failures_are_not_counted(client, engine):
+    """Without X-Forwarded-For the key would be the TCP peer: behind Docker that is the bridge gateway, shared by
+    everyone, so junk from anyone would lock the real visitor out. Refused, but never counted (R-P2-18)."""
+    ticket = _start(engine)
+    for _ in range(8):
+        r = client.post("/api/demo/redeem", json={"ticket": "bad"})
+        assert r.status_code == 401 and r.json() == REDEEM_REFUSED
+    r = client.post("/api/demo/redeem", json={"ticket": ticket})
+    assert r.status_code == 200
+    pass_ = {"X-Access-Code": r.json()["pass"]}
+    for _ in range(8):
+        assert client.get("/api/roadmaps", headers={"X-Access-Code": "guess"}).status_code == 401
+    assert client.get("/api/roadmaps", headers=pass_).status_code == 200
+    assert demo_routes.forwarded_key([]) is None and demo_routes.forwarded_key(["  "]) is None
+    assert demo_routes.forwarded_key(["1.2.3.4", "9.9.9.9, 5.5.5.5 "]) == "5.5.5.5"
+
+
+def test_lockout_key_is_the_last_entry_of_the_last_header_line(client, engine):
+    _start(engine)
+    two_lines = [("X-Forwarded-For", "1.2.3.4"), ("X-Forwarded-For", "9.9.9.9, 5.5.5.5")]
+    for _ in range(5):
+        client.post("/api/demo/redeem", json={"ticket": "bad"}, headers=two_lines)
+    assert client.post("/api/demo/redeem", json={"ticket": "bad"},
+                       headers={"X-Forwarded-For": "5.5.5.5"}).status_code == 429
+    assert client.post("/api/demo/redeem", json={"ticket": "bad"},
+                       headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 401  # the first line is not the key
 
 
 def test_lockout_key_uses_last_forwarded_entry(client, engine):
@@ -220,10 +249,37 @@ def test_lockout_key_uses_last_forwarded_entry(client, engine):
 
 def test_cf_connecting_ip_is_not_trusted(client, engine):
     _start(engine)
-    for i in range(5):  # a new CF-Connecting-IP each time does not dodge the lockout: the key is the peer
-        client.post("/api/demo/redeem", json={"ticket": "bad"}, headers={"CF-Connecting-IP": f"203.0.113.{i}"})
-    r = client.post("/api/demo/redeem", json={"ticket": "bad"}, headers={"CF-Connecting-IP": "203.0.113.99"})
+    xff = {"X-Forwarded-For": "1.2.3.4"}
+    for i in range(5):  # a new CF-Connecting-IP each time does not dodge the lockout: the key is X-Forwarded-For
+        client.post("/api/demo/redeem", json={"ticket": "bad"}, headers={"CF-Connecting-IP": f"203.0.113.{i}", **xff})
+    r = client.post("/api/demo/redeem", json={"ticket": "bad"}, headers={"CF-Connecting-IP": "203.0.113.99", **xff})
     assert r.status_code == 429
+
+
+# ---- request size before sign-in (R-P2-19) -------------------------------------------------------------------
+
+def test_big_bodies_are_refused_before_sign_in(client, engine):
+    ticket = _start(engine)
+    big = b'{"ticket": "' + b"x" * 5000 + b'"}'
+    xff = {"X-Forwarded-For": "1.2.3.4", "Content-Type": "application/json"}
+    for _ in range(6):  # 413, before the body is read, and not counted as a guess
+        r = client.post("/api/demo/redeem", content=big, headers=xff)
+        assert r.status_code == 413 and r.json() == {"error": "Request body too large."}
+    r = client.post("/api/roadmaps", content=b"x" * 5000, headers=xff)  # no pass yet
+    assert r.status_code == 413
+
+    def chunks():  # no Content-Length at all: the size is unknown, so it is refused too
+        yield b'{"ticket": '
+        yield b'"x"}'
+
+    assert client.post("/api/demo/redeem", content=chunks(), headers=xff).status_code == 413
+    r = client.post("/api/demo/redeem", json={"ticket": ticket}, headers=xff)
+    assert r.status_code == 200  # never locked out by the big ones
+    pass_ = {"X-Access-Code": r.json()["pass"]}
+    source = K8S * 2
+    assert len(source.encode()) > 4096
+    r = client.post("/api/roadmaps", json={"slug": "k8s", "title": "K8s", "source_text": source}, headers=pass_)
+    assert r.status_code == 201, r.text  # signed in: big bodies are fine
 
 
 def test_lockout_store_is_bounded():
