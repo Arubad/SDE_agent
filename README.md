@@ -1,5 +1,5 @@
 ---
-title: SDE Mastery Hub - Agentic RAG Tutor
+title: Tutor Agent - Agentic RAG Tutor
 emoji: 🧠
 colorFrom: indigo
 colorTo: purple
@@ -11,7 +11,7 @@ pinned: false
 license: mit
 ---
 
-# SDE Mastery Hub: an agentic RAG tutor for software engineering
+# Tutor Agent: an agentic RAG tutor for software engineering
 
 A software engineering tutor that answers from a curated knowledge base (*Software Engineering at
 Google*, the System Design Primer, MIT Missing Semester, Google eng-practices) and from any YouTube
