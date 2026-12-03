@@ -265,3 +265,60 @@ export function IngestProgress({
     </section>
   );
 }
+
+/**
+ * The feed that built a settled roadmap, on its report screen: collapsed, and loaded from the same stream (a
+ * settled roadmap replays its lines, then sends `done`) only once it is first opened. No elapsed timer runs.
+ */
+export function IngestHistory({ slug, onUnauthorized }: { slug: string; onUnauthorized: (err: ApiError) => void }) {
+  const [opened, setOpened] = useState(false);
+  const [lines, setLines] = useState<FeedLine[]>([]);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const handlers = useRef({ onUnauthorized });
+  handlers.current = { onUnauthorized };
+
+  useEffect(() => {
+    if (!opened) return;
+    const controller = new AbortController();
+    followIngest(
+      slug,
+      {
+        onLines: (fresh) => setLines((prev) => mergeLines(prev, fresh)),
+        onProgress: setProgress,
+        onDone: () => {},
+      },
+      controller.signal,
+    ).catch((err: unknown) => {
+      if (controller.signal.aborted) return;
+      if (isAuthError(err)) handlers.current.onUnauthorized(err);
+      else setError(`The feed could not be loaded: ${messageOf(err)}`);
+    });
+    return () => controller.abort();
+  }, [slug, opened]);
+
+  return (
+    <details
+      className="feed-details"
+      data-testid="ingest-history"
+      onToggle={(e) => {
+        if (e.currentTarget.open) setOpened(true);
+      }}
+    >
+      <summary>How this roadmap was built</summary>
+      {error && (
+        <p className="error" role="status">
+          {error}
+        </p>
+      )}
+      {opened && (
+        <IngestFeed
+          lines={lines}
+          stage="ready"
+          elapsedS={elapsedSeconds(lines, progress?.run_started_at, true, Date.now())}
+          spentUsd={progress?.spent_usd}
+        />
+      )}
+    </details>
+  );
+}

@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeedLine } from "./api";
 import { IngestFeed } from "./IngestFeed";
-import { elapsedSeconds, followIngest } from "./IngestProgress";
+import { elapsedSeconds, followIngest, IngestHistory } from "./IngestProgress";
 
 // storage.ts reads localStorage when it loads (via stream.ts); Node's own stub warns, so give it a real one first.
 vi.hoisted(() => {
@@ -131,5 +131,22 @@ describe("elapsedSeconds", () => {
   it("is zero with neither a run start nor a line", () => {
     expect(elapsedSeconds([], null, false, now)).toBe(0);
     expect(elapsedSeconds([], "2026-12-03T12:30:00Z", false, now)).toBe(60);
+  });
+});
+
+describe("IngestHistory", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers the feed on the report screen, collapsed, without opening a stream until asked", () => {
+    const html = renderToStaticMarkup(<IngestHistory slug="k8s" onUnauthorized={() => {}} />);
+    expect(html).toMatch(/^<details[^>]*data-testid="ingest-history"/);
+    expect(html).not.toMatch(/^<details[^>]*\sopen/);
+    expect(html).toContain("<summary>How this roadmap was built</summary>");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

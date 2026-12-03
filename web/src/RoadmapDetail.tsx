@@ -16,7 +16,7 @@ import {
   TERMINAL_STATUSES,
 } from "./api";
 import { statusText } from "./format";
-import { IngestProgress } from "./IngestProgress";
+import { IngestHistory, IngestProgress } from "./IngestProgress";
 import { IngestReport } from "./IngestReport";
 import { SkillMap } from "./SkillMap";
 import { SpecReview } from "./SpecReview";
@@ -189,20 +189,24 @@ export function RoadmapDetail({
     ) : null;
   } else if (TERMINAL_STATUSES.includes(detail.status)) {
     body = report ? (
-      <IngestReport
-        report={report}
-        skillTitle={skillTitle}
-        busy={busy}
-        error={null}
-        onApproveProposal={approveSuggestion}
-        onDismissProposal={dismissSuggestion}
-      />
+      <>
+        <IngestReport
+          report={report}
+          skillTitle={skillTitle}
+          busy={busy}
+          error={null}
+          onApproveProposal={approveSuggestion}
+          onDismissProposal={dismissSuggestion}
+        />
+        <IngestHistory key={slug} slug={slug} onUnauthorized={onUnauthorized} />
+      </>
     ) : (
       !error && <p className="muted">Loading the report…</p>
     );
   } else {
     body = (
       <IngestProgress
+        key={slug} // another roadmap starts with an empty feed and no stale progress
         slug={slug}
         lastReport={lastReport}
         skillTitle={skillTitle}
