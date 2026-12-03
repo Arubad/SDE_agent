@@ -192,6 +192,8 @@ def test_events_stream_progress_then_done(client, engine):
     with client.stream("GET", f"/api/roadmaps/{slug}/events") as r:
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
         for event, data in _events(r.iter_lines()):
+            if event == "step":  # approving writes feed lines; this test is about progress and done
+                continue
             seen.append((event, data))
             assert len(seen) < 100, "stream never reached a terminal status"
             if event == "progress" and data["status"] == "ingesting" and len(seen) == 1:
@@ -201,6 +203,99 @@ def test_events_stream_progress_then_done(client, engine):
                 break
     assert seen[0][0] == "progress" and seen[-1][0] == "done"
     assert seen[-1][1]["status"] == "ready"
+
+
+def _sse(lines):
+    """Like _events, but also yields each frame's SSE id (None when it has none)."""
+    sid = event = None
+    for line in lines:
+        if line.startswith("id:"):
+            sid = int(line.split(":", 1)[1])
+        elif line.startswith("event:"):
+            event = line.split(":", 1)[1].strip()
+        elif line.startswith("data:"):
+            yield sid, event, json.loads(line.split(":", 1)[1])
+            sid = None
+
+
+def _seed_feed(engine, slug, n):
+    from backend.tutor.ingest import feed
+
+    with session_scope(engine) as s:
+        rid = s.execute(text("SELECT id FROM roadmaps WHERE slug=:s"), {"s": slug}).scalar_one()
+    for i in range(n):
+        feed.emit(engine, rid, "page", f"line {i + 1}")
+    with session_scope(engine) as s:
+        return rid, [r[0] for r in s.execute(
+            text("SELECT id FROM ingest_events WHERE roadmap_id=:r ORDER BY id"), {"r": rid})]
+
+
+def _collect(client, url, stop):
+    out = []
+    with client.stream("GET", url) as r:
+        assert r.status_code == 200
+        for frame in _sse(r.iter_lines()):
+            out.append(frame)
+            assert len(out) < 1000, "stream never ended"
+            if stop(frame):
+                break
+    return out
+
+
+def test_events_stream_steps_before_progress(client, engine):
+    slug = _create(client)
+    _, ids = _seed_feed(engine, slug, 3)
+    frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[1] == "progress")
+    assert [f[1] for f in frames] == ["step", "step", "step", "progress"]
+    assert [f[0] for f in frames[:3]] == ids
+    assert [f[2]["text"] for f in frames[:3]] == ["line 1", "line 2", "line 3"]
+    assert frames[0][2]["id"] == ids[0] and frames[0][2]["actor"] == "page"
+
+
+def test_events_resume_after_id(client, engine):
+    slug = _create(client)
+    _, ids = _seed_feed(engine, slug, 5)
+    frames = _collect(client, f"/api/roadmaps/{slug}/events?after={ids[1]}", lambda f: f[1] == "progress")
+    steps = [f for f in frames if f[1] == "step"]
+    assert [f[0] for f in steps] == ids[2:]
+
+
+def test_events_bad_after_is_zero(client, engine):
+    slug = _create(client)
+    _, ids = _seed_feed(engine, slug, 2)
+    for bad in ("abc", "-4", ""):
+        frames = _collect(client, f"/api/roadmaps/{slug}/events?after={bad}", lambda f: f[1] == "progress")
+        assert [f[0] for f in frames if f[1] == "step"] == ids
+
+
+def test_events_done_after_last_steps(client, engine):
+    slug = _create(client)
+    _, ids = _seed_feed(engine, slug, 3)
+    _set_status(engine, slug, "ready")
+    frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[1] == "done")
+    kinds = [f[1] for f in frames]
+    assert kinds == ["step", "step", "step", "progress", "done"]
+
+
+def test_events_big_backlog_is_capped_per_tick(client, engine):
+    slug = _create(client)
+    _, ids = _seed_feed(engine, slug, 503)
+    frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[0] == ids[-1])
+    kinds = [f[1] for f in frames]
+    assert kinds.index("progress") == 500 and kinds.count("step") == 503
+
+
+def test_progress_has_spent_usd(client, engine):
+    slug = _create(client)
+    with session_scope(engine) as s:
+        rid = s.execute(text("SELECT id FROM roadmaps WHERE slug=:s"), {"s": slug}).scalar_one()
+        s.execute(text("INSERT INTO agent_actions (roadmap_id, mode, tool, outcome, cost_usd) "
+                       "VALUES (:r, 'plan', 'run', 'ok', 0.0123)"), {"r": rid})
+        s.execute(text("INSERT INTO jobs (roadmap_id, type, key, status, result) "
+                       "VALUES (:r, 'summarize_document', 'k-sum', 'done', CAST(:res AS jsonb))"),
+                  {"r": rid, "res": json.dumps({"cost_usd": 0.002})})
+    frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[1] == "progress")
+    assert frames[-1][2]["spent_usd"] == 0.0143
 
 
 def test_events_unknown_roadmap_404(client):

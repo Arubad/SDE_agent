@@ -46,6 +46,7 @@ from backend.tutor.telemetry import export_trace, setup_tracing
 log = logging.getLogger(__name__)
 
 EVENTS_INTERVAL_S = 1.0  # progress stream cadence; tests shorten it
+FEED_BATCH = 500  # most feed lines sent per tick
 
 
 class RoadmapIn(BaseModel):
@@ -388,27 +389,43 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
         return _proposal_route(slug, key, request, service.dismiss_proposal)
 
     @app.get("/api/roadmaps/{slug}/events")
-    async def events(slug: str, request: Request):
+    async def events(slug: str, request: Request, after: str = "0"):
+        """Feed lines as `step` frames (SSE id = row id; reconnect with ?after=<last id>), then `progress`, then
+        `done` once the roadmap has settled and every line has been sent."""
         eng = request.app.state.engine
+        try:
+            cursor = max(int(after), 0)
+        except ValueError:
+            cursor = 0
 
-        def snapshot() -> dict | None:
-            with session_scope(eng) as session:
+        def snapshot(after_id: int) -> tuple[list[dict], dict] | None:
+            with session_scope(eng) as session:  # steps and snapshot together: no step after its `done`
                 r = get_roadmap_by_slug(session, slug)
-                return None if r is None else service.progress(session, r)
+                if r is None:
+                    return None
+                steps = feed.events_after(session, r.id, after_id, FEED_BATCH)
+                return steps, service.progress(session, r)
 
-        first = await run_in_threadpool(snapshot)
+        first = await run_in_threadpool(snapshot, cursor)
         if first is None:
             return _error(404, f"No roadmap '{slug}'")
 
         async def stream():
-            snap = first
-            while snap is not None:
+            nonlocal cursor
+            cur = first
+            while cur is not None:
+                steps, snap = cur
+                for row in steps:
+                    cursor = row["id"]
+                    yield f"id: {row['id']}\nevent: step\ndata: {json.dumps(row)}\n\n"
                 yield f"event: progress\ndata: {json.dumps(snap)}\n\n"
-                if snap["status"] in service.TERMINAL_STATUSES:
+                backlog = len(steps) >= FEED_BATCH
+                if snap["status"] in service.TERMINAL_STATUSES and not backlog:
                     yield f"event: done\ndata: {json.dumps({'status': snap['status']})}\n\n"
                     return
-                await asyncio.sleep(EVENTS_INTERVAL_S)
-                snap = await run_in_threadpool(snapshot)
+                if not backlog:
+                    await asyncio.sleep(EVENTS_INTERVAL_S)
+                cur = await run_in_threadpool(snapshot, cursor)
 
         return StreamingResponse(stream(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

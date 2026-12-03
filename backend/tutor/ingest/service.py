@@ -187,9 +187,13 @@ def dismiss_proposal(session: Session, resource_id) -> Resource:
 def progress(session: Session, roadmap: Roadmap) -> dict:
     session.refresh(roadmap)
     res = session.scalars(select(Resource).where(Resource.roadmap_id == roadmap.id).order_by(Resource.key)).all()
+    from backend.tutor.ingest import agent_tools, summaries  # lazy: agent_tools imports this module
+
+    spent = agent_tools.spent_usd(session, roadmap.id) + summaries.summary_spend(session.get_bind(), roadmap.id)
     return {
         "jobs": queue.roadmap_job_counts(session, roadmap.id),
         "resources": [{"key": r.key, "title": r.title, "kind": r.kind, "url": r.url, "status": r.status,
                        "reason": r.reason, "stats": r.stats} for r in res],
         "status": roadmap.status,
+        "spent_usd": round(spent, 4),
     }
