@@ -277,6 +277,11 @@ This publishes the app on a public HTTPS URL for as long as it runs. Only do it 
    cloudflared`) also takes the URL offline, but leaves the API in public mode until you restart it with plain
    `docker compose up -d`.
 
+## Live demo for visitors
+
+To let someone try the platform for a capped 45 minutes on your machine, without handing out a key or your data, see
+[demo.md](demo.md).
+
 ## Why not hosted?
 
 The full platform needs an always-on host with about 8 GB of RAM (the API with its embedding models,

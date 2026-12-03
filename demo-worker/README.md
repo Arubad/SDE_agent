@@ -5,9 +5,15 @@ A Cloudflare Worker with one Durable Object (`Coordinator`) that runs the live-d
 ## Owner setup
 
 1. Create a bot with BotFather and send it one message.
-2. `TELEGRAM_BOT_TOKEN=<token> npm run chat-id` prints your chat id (the token is never echoed).
+2. Enter the token without leaving it in your shell history, then print your chat id:
+   ```bash
+   read -s TELEGRAM_BOT_TOKEN; export TELEGRAM_BOT_TOKEN
+   npm run chat-id
+   ```
 3. `npx wrangler login`.
 4. Set `OWNER_TZ` in `wrangler.toml` (uncomment the line and use your IANA zone, e.g. `Europe/London`).
 5. `npx wrangler secret put` for each of `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DEMO_SHARED_SECRET`.
 6. `npm run deploy`.
 7. Put the `*.workers.dev` URL into `~/RoadmapTutor/demo/demo.env` (copied from `docker/demo.env.example`) as `DEMO_WORKER_URL`, with the same secret as `DEMO_SHARED_SECRET`, and into the waiting page's `WORKER_URL`.
+
+The whole flow (waiting page, `./demo up`, limits, checks before the first public run) is in [docs/platform/demo.md](../docs/platform/demo.md).

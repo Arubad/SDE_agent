@@ -314,6 +314,8 @@ Qdrant, SearXNG, a headless browser, optional Phoenix tracing), separate from th
 `export SEARXNG_SECRET=$(openssl rand -hex 32)` and `docker compose up -d --wait`; it serves
 http://127.0.0.1:8000, and an optional Cloudflare Tunnel shares it behind the passcode. Setup, the tunnel, the
 CLI and "Why not hosted?" are in [docs/platform/running-locally.md](docs/platform/running-locally.md).
+A capped live demo for portfolio visitors (waiting page, Cloudflare Worker, Tailscale Funnel) is in
+[docs/platform/demo.md](docs/platform/demo.md).
 
 **Adding a roadmap.** In the web app, paste the roadmap text. The model parses it into stages, skills and
 resources. In the spec review you approve or edit the spec, and for each resource you pick a search candidate or
