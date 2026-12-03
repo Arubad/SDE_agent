@@ -389,7 +389,7 @@ def test_migration_0014_round_trip(fresh_db_url):
 
     from backend.tutor.db import _config
 
-    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0014"
+    assert "0014" in {r.revision for r in ScriptDirectory.from_config(_config(fresh_db_url)).walk_revisions()}
     eng = create_engine(fresh_db_url)
     try:
         migrate(fresh_db_url)
@@ -406,5 +406,30 @@ def test_migration_0014_round_trip(fresh_db_url):
         assert not inspect(eng).has_table("answer_cache")
         migrate(fresh_db_url)
         assert inspect(eng).has_table("answer_cache")
+    finally:
+        eng.dispose()
+
+
+def test_migration_0015_round_trip(fresh_db_url):
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine
+
+    from backend.tutor.db import _config
+
+    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0015"
+    eng = create_engine(fresh_db_url)
+    try:
+        migrate(fresh_db_url)
+        insp = inspect(eng)
+        assert {c["name"] for c in insp.get_columns("ingest_events")} == {
+            "id", "roadmap_id", "at", "actor", "text", "level"}
+        assert {i["name"]: i["column_names"] for i in insp.get_indexes("ingest_events")} == {
+            "ix_ingest_events_roadmap_id_id": ["roadmap_id", "id"]}
+        fks = {fk["referred_table"]: fk["options"].get("ondelete") for fk in insp.get_foreign_keys("ingest_events")}
+        assert fks == {"roadmaps": "CASCADE"}
+        downgrade(fresh_db_url, "0014")
+        assert not inspect(eng).has_table("ingest_events")
+        migrate(fresh_db_url)
+        assert inspect(eng).has_table("ingest_events")
     finally:
         eng.dispose()

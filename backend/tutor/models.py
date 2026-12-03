@@ -194,6 +194,21 @@ class AgentAction(Base):
     )
 
 
+class IngestEvent(Base):
+    """One line of the live ingestion feed: what an ingestion step did, in plain words. `actor`: see
+    `ingest.feed.ACTORS`; `level`: info|ok|warn|error. Append-only; rows go with their roadmap."""
+
+    __tablename__ = "ingest_events"
+    __table_args__ = (Index("ix_ingest_events_roadmap_id_id", "roadmap_id", "id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    roadmap_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), _roadmap_fk(), nullable=False)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    actor: Mapped[str] = mapped_column(Text, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    level: Mapped[str] = mapped_column(Text, nullable=False, default="info", server_default="info")
+
+
 class McpServerState(Base):
     """A per-server on/off override; no row means the registry's `enabled_default` applies."""
 
