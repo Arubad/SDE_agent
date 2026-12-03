@@ -46,6 +46,9 @@ FIVE_MINUTES_S = 300
 END_GRACE_S = 45  # after a time or budget end, the Funnel stays up this long so the visitor's page gets the 410
 TEARDOWN_STATUS_TIMEOUT_S = 15
 LOG_TAIL_LINES = 40  # of the demo api's logs, printed when `compose up` fails
+STATUS_LINE_S = 60  # the owner's "time left, spent" line, once a minute
+COMPOSE_DOWN_RETRY_S = 5
+RECORDED_MARKER = "recorded.json"  # a demo whose spend is in the ledger but whose stack may still exist
 FINISHED = {"ready", "ready_with_gaps", "failed"}
 
 DEMO_COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "compose.demo.yaml", "-p", "roadmap-tutor-demo"]
@@ -108,6 +111,7 @@ class _Session:
         self.record = True
         self.tearing_down = False
         self.ended_reason: str | None = None  # set once `demo status` says the demo is over
+        self.demo_id: str | None = None  # the demo's signin_deadline: names it in the record marker
 
 
 class Host:
@@ -258,6 +262,7 @@ class Host:
         if self.stack_up(s.secret, stopped_too=True) is True or self.funnel_serving() is True:
             self.red(f"A demo container exists or port {PORT} is on the Funnel: run ./demo down first.")
             return 2
+        (DEMO_DIR / RECORDED_MARKER).unlink(missing_ok=True)  # nothing of an earlier demo is left to record
 
         reason, code = "error", 0
         self.install_signals(s)
@@ -299,6 +304,7 @@ class Host:
             ticket, deadline = started["ticket"], started["signin_deadline"]
         except (ValueError, KeyError, TypeError) as e:
             raise DemoError("demo start printed no ticket") from e
+        s.demo_id = deadline
 
         self.log(f"Opening the Funnel on port {PORT}...")
         s.funnel_check = True  # a signal between Popen returning and the assignment still turns the Funnel off
@@ -307,8 +313,9 @@ class Host:
 
         url = f"{public}/#demo={ticket}"
         if s.worker.enabled:
-            if s.worker.live(url=url, signin_deadline=deadline, budget_usd=s.budget):
-                self.log("Live. The waiting page has the visitor link.")
+            if not s.worker.live(url=url, signin_deadline=deadline, budget_usd=s.budget):
+                raise DemoError("the Worker did not accept /live, so no visitor can get the link")
+            self.log("Live. The waiting page has the visitor link.")
         else:
             self.log("No Worker configured (DEMO_WORKER_URL / DEMO_SHARED_SECRET). The visitor link:")
             self.emit(url, sys.stdout)
@@ -337,6 +344,7 @@ class Host:
     def _watch(self, s: _Session) -> str:
         done: set[str] = set()
         failures = 0
+        last_line: float | None = None
         while True:
             st = self.read_status(s.secret)
             if st is None:
@@ -348,6 +356,10 @@ class Host:
                 failures = 0
                 s.spent = float(st.get("spent_usd") or 0.0)
                 self._milestones(s, st, done)
+                now = self.clock()
+                if last_line is None or now - last_line >= STATUS_LINE_S:
+                    last_line = now
+                    self.log(status_line(st, now))
                 reason = end_reason(st)
                 if reason:
                     self.log(f"The demo ended ({reason}).")
@@ -377,7 +389,9 @@ class Host:
             rm = roadmaps[0]  # a demo can add one roadmap
             title = " ".join(str(rm.get("title") or rm.get("slug") or "").split())
             lines.append(("added", f'added roadmap "{title}", ingesting'))
-            if rm.get("status") in FINISHED:
+            if rm.get("status") == "failed":
+                lines.append(("ingested", "ingestion failed"))
+            elif rm.get("status") in FINISHED:
                 lines.append(("ingested", f"ingestion finished: {rm.get('resources', 0)} resources, "
                                           f"{rm.get('chunks', 0)} chunks"))
         budget, spent = st.get("budget_usd"), st.get("spent_usd") or 0.0
@@ -423,21 +437,34 @@ class Host:
             self.red(f"teardown 2/4: {e}")
             failed = True
 
-        try:
-            r = self.compose(["down", "-v", "--remove-orphans"], secret=s.secret)
-            if r.returncode != 0:
-                raise DemoError(f"compose down exited with {r.returncode}")
-        except Exception as e:  # noqa: BLE001
-            self.red(f"teardown 3/4: {e}")
-            failed = True
+        stack_down = False
+        for attempt in (1, 2):  # retried once
+            try:
+                r = self.compose(["down", "-v", "--remove-orphans"], secret=s.secret)
+                if r.returncode != 0:
+                    raise DemoError(f"compose down exited with {r.returncode}")
+                stack_down = True
+                break
+            except Exception as e:  # noqa: BLE001
+                if attempt == 1:
+                    self.warn(f"teardown 3/4: {e}; retrying once")
+                    self.sleep(COMPOSE_DOWN_RETRY_S)
+                else:
+                    self.red(f"teardown 3/4: {e}")
+                    failed = True
 
+        marker = DEMO_DIR / RECORDED_MARKER
         if s.record:
             try:
                 s.ledger.append(spent, reason, self.clock())
                 self.log(f"Recorded ${spent:.2f} ({reason}). This month: ${month:.2f} of ${MONTH_CAP_USD:.2f}.")
+                if not stack_down:  # a later `./demo down` must not record this demo again
+                    marker.write_text(json.dumps({"demo": s.demo_id, "spent_usd": spent, "reason": reason}))
             except Exception as e:  # noqa: BLE001
                 self.red(f"teardown 4/4: could not write the ledger: {e}")
                 failed = True
+        if stack_down:
+            marker.unlink(missing_ok=True)
         return 1 if failed else 0
 
     def _final_spent(self, s: _Session, reason: str) -> float:
@@ -495,12 +522,17 @@ class Host:
             funnel = self.funnel_serving() is True
             s.funnel_check = funnel
             s.post_offline = s.record = stack or funnel
+            st = None
             if stack:  # read before `compose down -v` deletes the volume
                 st = self.read_status(secret, timeout=TEARDOWN_STATUS_TIMEOUT_S)
                 if st is None:
                     s.spent = PER_DEMO_USD  # unreadable: record the whole per-demo budget, never less
                 else:
                     s.spent = float(st.get("spent_usd") or 0.0)
+                    s.demo_id = st.get("signin_deadline")
+            if s.record and self._already_recorded(st):
+                s.record = False
+                self.log("This demo's spend is already in the ledger (an earlier teardown); not recording it again.")
             if not (stack or funnel):
                 self.log("Nothing of the demo is running.")
             return self.teardown(s, "owner")
@@ -548,6 +580,18 @@ class Host:
         return 0
 
     # --- helpers ------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _already_recorded(st: dict | None) -> bool:
+        """An earlier teardown recorded a demo but could not remove its stack. It is this one unless the status
+        names a different demo (when the status is unreadable, assume it is: never count a demo twice)."""
+        try:
+            marked = json.loads((DEMO_DIR / RECORDED_MARKER).read_text())
+        except (OSError, ValueError):
+            return False
+        if not isinstance(marked, dict):
+            return False
+        return st is None or marked.get("demo") is None or marked.get("demo") == st.get("signin_deadline")
+
     def _demo_env(self) -> dict | None:
         path = env_file()
         if not path.is_file():
@@ -570,6 +614,23 @@ def end_reason(st: dict) -> str | None:
     if st.get("ended"):
         return "time" if st.get("redeemed_at") else "no_signin"
     return None
+
+
+def status_line(st: dict, now: float) -> str:
+    """The owner's once-a-minute line: time left (or the sign-in window), and the spend."""
+    spent, budget = float(st.get("spent_usd") or 0.0), float(st.get("budget_usd") or 0.0)
+    money = f"${spent:.2f} of ${budget:.2f} spent"
+    if st.get("ends_at"):
+        return f"demo: {_mmss(datetime.fromisoformat(st['ends_at']).timestamp() - now)} left · {money}"
+    if st.get("signin_deadline"):
+        left = datetime.fromisoformat(st["signin_deadline"]).timestamp() - now
+        return f"demo: sign-in window closes in {_mmss(left)} · {money}"
+    return f"demo: {money}"
+
+
+def _mmss(seconds: float) -> str:
+    total = max(0, int(seconds))
+    return f"{total // 60}:{total % 60:02d}"
 
 
 def floor_cents(usd: float) -> float:

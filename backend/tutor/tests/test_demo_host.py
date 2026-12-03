@@ -448,6 +448,97 @@ def test_progress_lines(demo_env):
     assert world.bodies("/offline")[0]["reason"] == "time"
 
 
+def test_failed_ingestion_milestone(demo_env):
+    rust = {"slug": "rust", "title": "Rust", "status": "ingesting", "resources": 3, "chunks": 10}
+    failed = dict(rust, status="failed", resources=4, chunks=0)
+    world = World([st(redeemed=True, ends_at=T0 + 2700, roadmaps=[rust]),
+                   st(redeemed=True, ends_at=T0 + 2700, roadmaps=[failed]),
+                   st(redeemed=True, ends_at=T0 + 10, roadmaps=[failed], ended=True)])
+    assert call(world, ["up"]) == 0
+    lines = progress(world)
+    assert "ingestion failed" in lines
+    assert not [x for x in lines if x.startswith("ingestion finished")]
+
+
+def test_a_line_a_minute_with_time_left_and_spend(demo_env, capsys):
+    end = T0 + 2700
+    statuses = [st()] + [st(redeemed=True, ends_at=end, spent=0.05 * i) for i in range(1, 10)]
+    world = World(statuses + [st(redeemed=True, ends_at=end, spent=0.5, ended=True)])
+    assert call(world, ["up"]) == 0  # polls at T0, T0+15, ..., T0+150
+    lines = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("demo: ")]
+    assert lines == [
+        "demo: sign-in window closes in 10:00 · $0.00 of $1.00 spent",
+        "demo: 44:00 left · $0.20 of $1.00 spent",        # T0+60
+        "demo: 43:00 left · $0.40 of $1.00 spent",        # T0+120
+    ]
+
+
+def test_live_refused_ends_the_demo_as_an_error(demo_env):
+    world = World([st()], worker_status={"/live": 500})
+    world.on_sleep = lambda _s: len(world.sleeps) > 50 and pytest.fail("the demo kept running after /live failed")
+    assert call(world, ["up"]) == 1
+    assert len(world.bodies("/live")) == 4  # the client's retries
+    assert world.events.count("status") == 1  # only teardown's spend read: no watch loop
+    assert world.bodies("/offline")[0]["reason"] == "error"
+    assert "funnel terminate" in world.events and "compose down" in world.events
+    assert ledger_lines(demo_env.ledger)[-1]["reason"] == "error"
+
+
+def test_compose_down_is_retried_once(demo_env):
+    world = World([st(ended=True)])
+    run, downs = world.run, []
+
+    def flaky(argv, **kw):
+        if kind(argv) == "compose down":
+            downs.append(1)
+            world.fail["compose down"] = 1 if len(downs) == 1 else 0
+        return run(argv, **kw)
+
+    world.run = flaky
+    assert call(world, ["up"]) == 0
+    assert world.events.count("compose down") == 2
+    assert not (demo_env.dir / "recorded.json").exists()
+
+
+def test_failed_teardown_then_down_records_the_demo_once(demo_env):
+    status = st(redeemed=True, ends_at=T0 + 10, ended=True, spent=0.42)
+    world = World([status])
+    world.fail["compose down"] = 1
+    assert call(world, ["up"]) == 1
+    assert world.events.count("compose down") == 2  # tried twice
+    assert [x["spent_usd"] for x in ledger_lines(demo_env.ledger)] == [pytest.approx(0.42)]
+    assert (demo_env.dir / "recorded.json").exists()
+
+    # the owner runs ./demo down: the container is still there, its spend was already recorded
+    later = World([status], stack_up=True)
+    assert call(later, ["down"]) == 0
+    assert "compose down" in later.events
+    assert [x["spent_usd"] for x in ledger_lines(demo_env.ledger)] == [pytest.approx(0.42)]
+    assert not (demo_env.dir / "recorded.json").exists()
+
+
+def test_down_after_failed_teardown_with_unreadable_status_records_nothing_more(demo_env):
+    world = World([st(redeemed=True, ends_at=T0 + 10, ended=True, spent=0.42)])
+    world.fail["compose down"] = 1
+    call(world, ["up"])
+    later = World(stack_up=True)
+    later.fail["status"] = 1
+    assert call(later, ["down"]) == 0
+    assert len(ledger_lines(demo_env.ledger)) == 1
+
+
+def test_a_stale_record_marker_does_not_hide_another_demo(demo_env):
+    (demo_env.dir / "recorded.json").write_text(json.dumps({"demo": "2020-01-01T00:00:00+00:00"}))
+    world = World([st(redeemed=True, ends_at=T0 + 900, spent=0.37)], stack_up=True)
+    assert call(world, ["down"]) == 0
+    assert [x["spent_usd"] for x in ledger_lines(demo_env.ledger)] == [pytest.approx(0.37)]
+    # and `up` clears a leftover marker once it has checked that nothing of a demo runs
+    (demo_env.dir / "recorded.json").write_text(json.dumps({"demo": iso(T0 + 600)}))
+    up = World([st(ended=True)])
+    assert call(up, ["up"]) == 0
+    assert len(ledger_lines(demo_env.ledger)) == 2
+
+
 def test_teardown_runs_on_signal_and_error(demo_env):
     # an exception in the loop
     world = World([st()])
