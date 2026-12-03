@@ -1,0 +1,4 @@
+#!/bin/sh
+# Live demo host script: ./demo up | down | snapshot | status (see backend/tutor/demo/host.py).
+cd "$(dirname "$0")" || exit 1
+exec backend/venv/bin/python -m backend.tutor.demo.host "$@"

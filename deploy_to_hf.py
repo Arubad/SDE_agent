@@ -17,6 +17,7 @@ IGNORE_PATTERNS = [
     "**/.DS_Store",
     "**/.env",
     "deploy_to_hf.py",
+    "demo",
     "Dockerfile",
     ".dockerignore",
     ".github/**",

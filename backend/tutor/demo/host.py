@@ -1,0 +1,543 @@
+"""`./demo`: run the live demo from the host.
+
+  ./demo up                    start the demo stack, go live on the Funnel, watch it, tear it down at the end
+  ./demo down                  the same teardown from any state (idempotent)
+  ./demo snapshot [--exclude-url PREFIX ...]
+                               export the Kubernetes seed from the owner's stack to ~/RoadmapTutor/demo/seed.jsonl.gz
+  ./demo status                is the demo stack up, does the Funnel serve 8100, what was spent this month
+
+Only `backend/.env.demo` is read (never `backend/.env`). Every `demo ...` command runs inside a container through
+`docker compose exec -T api`. Everything external (subprocess, clock, sleep, HTTP, signals) is injected into `main`.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+
+from backend.tutor.demo.ledger import Ledger, month_key
+from backend.tutor.demo.worker_client import WorkerClient
+
+ROOT = Path(__file__).resolve().parents[3]
+ENV_FILE = ROOT / "backend" / ".env.demo"
+DEMO_DIR = Path.home() / "RoadmapTutor" / "demo"
+
+PORT = 8100
+SEED_SLUG = "kubernetes"
+PER_DEMO_USD = 1.00
+MONTH_CAP_USD = 10.00
+POLL_S = 15
+STATUS_FAILURES_MAX = 3  # consecutive unreadable `demo status` calls before the demo ends as an error
+FIVE_MINUTES_S = 300
+FINISHED = {"ready", "ready_with_gaps", "failed"}
+
+DEMO_COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "compose.demo.yaml", "-p", "roadmap-tutor-demo"]
+OWNER_COMPOSE = ["docker", "compose", "-p", "roadmap-tutor"]
+DEMO_CLI = ["python", "-m", "backend.tutor", "demo"]
+# exec, ps and down never (re)create containers, but Compose refuses to interpolate compose.yaml without it.
+SEARXNG_PLACEHOLDER = "placeholder-exec-and-down-do-not-create-containers"
+_SERVES_PORT = re.compile(rf"(?:127\.0\.0\.1|localhost|\[::1\]):{PORT}\b")
+
+RED, YELLOW, RESET = "\033[31m", "\033[33m", "\033[0m"
+
+
+class DemoError(Exception):
+    pass
+
+
+class _OwnerStop(BaseException):
+    """Raised from a SIGINT/SIGTERM/SIGHUP handler; a BaseException so no `except Exception` swallows it."""
+
+
+def read_env(path: Path) -> dict[str, str]:
+    """A small dotenv reader: `KEY=VALUE` lines, `export ` prefix, quoted values, `#` comments."""
+    out: dict[str, str] = {}
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            continue
+        value = value.strip()
+        if value[:1] in ("'", '"') and value.count(value[0]) >= 2:
+            value = value[1:value.index(value[0], 1)]
+        else:
+            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
+        out[key] = value
+    return out
+
+
+class _Session:
+    """What one `up` (or `down`) has started, so teardown knows what to stop."""
+
+    def __init__(self, *, worker: WorkerClient, ledger: Ledger, secret: str, budget: float = 0.0):
+        self.worker, self.ledger, self.secret, self.budget = worker, ledger, secret, budget
+        self.proc = None               # the `tailscale funnel 8100` child
+        self.funnel_check = False      # confirm the Funnel is off even without a child of ours
+        self.stack_started = False
+        self.demo_started = False
+        self.spent: float | None = None
+        self.post_offline = True
+        self.record = True
+        self.tearing_down = False
+
+
+class Host:
+    def __init__(self, *, run, popen, clock, sleep, http, signals):
+        self.run, self.popen, self.clock, self.sleep = run, popen, clock, sleep
+        self._http, self._own_http = http, None
+        self.signals = signals
+        self._previous: dict = {}
+
+    # --- output -------------------------------------------------------------------------------------------------
+    @staticmethod
+    def log(msg: str) -> None:
+        print(msg, file=sys.stderr, flush=True)
+
+    @staticmethod
+    def red(msg: str) -> None:
+        print(f"{RED}{msg}{RESET}", file=sys.stderr, flush=True)
+
+    @staticmethod
+    def warn(msg: str) -> None:
+        print(f"{YELLOW}{msg}{RESET}", file=sys.stderr, flush=True)
+
+    # --- externals ----------------------------------------------------------------------------------------------
+    def http(self) -> httpx.Client:
+        if self._http is None:
+            self._own_http = self._http = httpx.Client(timeout=10)
+        return self._http
+
+    def close(self) -> None:
+        if self._own_http is not None:
+            self._own_http.close()
+
+    @staticmethod
+    def _env(secret: str) -> dict:
+        return {**os.environ, "SEARXNG_SECRET": secret}
+
+    def compose(self, args: list[str], *, secret: str, **kw):
+        return self.run(DEMO_COMPOSE + args, cwd=str(ROOT), env=self._env(secret), **kw)
+
+    def demo_cli(self, args: list[str], *, secret: str, **kw):
+        return self.compose(["exec", "-T", "api", *DEMO_CLI, *args], secret=secret, capture_output=True, text=True,
+                            **kw)
+
+    def stack_up(self, secret: str) -> bool | None:
+        try:
+            r = self.compose(["ps", "-q", "api"], secret=secret, capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return bool(r.stdout.strip()) if r.returncode == 0 else None
+
+    def funnel_serving(self) -> bool | None:
+        try:
+            r = self.run(["tailscale", "funnel", "status"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        return bool(_SERVES_PORT.search(r.stdout or ""))
+
+    def read_status(self, secret: str) -> dict | None:
+        try:
+            r = self.demo_cli(["status"], secret=secret, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode != 0:
+            return None
+        try:
+            data = json.loads(r.stdout)
+        except ValueError:
+            return None
+        return data if isinstance(data, dict) else None
+
+    def tailnet_name(self) -> str | None:
+        try:
+            r = self.run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=30)
+            name = json.loads(r.stdout)["Self"]["DNSName"] if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            return None
+        return name.rstrip(".") or None
+
+    # --- signals ------------------------------------------------------------------------------------------------
+    def install_signals(self, s: _Session) -> None:
+        def handler(signum, _frame):
+            if s.tearing_down:
+                self.warn("Teardown in progress; it finishes on its own.")
+                return
+            raise _OwnerStop(signum)
+
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            self._previous[signum] = self.signals(signum, handler)
+
+    def restore_signals(self) -> None:
+        for signum, prev in self._previous.items():
+            self.signals(signum, prev if prev is not None else signal.SIG_DFL)
+        self._previous.clear()
+
+    # --- up -----------------------------------------------------------------------------------------------------
+    def up(self) -> int:
+        ledger = Ledger(DEMO_DIR / "ledger.jsonl")
+        try:
+            total = ledger.month_total(month_key(self.clock()))
+        except (ValueError, OSError) as e:
+            self.red(f"Cannot read the ledger: {e}")
+            return 2
+        if total >= MONTH_CAP_USD:
+            self.red(f"This month's demo spend is ${total:.2f}, the cap is ${MONTH_CAP_USD:.2f}. Not starting.")
+            return 2
+        budget = round(min(PER_DEMO_USD, MONTH_CAP_USD - total), 2)
+        if budget <= 0:
+            self.red("Less than a cent of this month's demo budget is left. Not starting.")
+            return 2
+
+        env = self._demo_env()
+        if env is None:
+            return 2
+        public = env.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+        if not public:
+            name = self.tailnet_name()
+            if not name:
+                self.red("PUBLIC_BASE_URL is empty in backend/.env.demo and `tailscale status --json` gave no name.")
+                return 2
+            self.red("PUBLIC_BASE_URL is empty in backend/.env.demo. Add this line, then run ./demo up again:")
+            print(f"PUBLIC_BASE_URL=https://{name}", flush=True)
+            return 2
+        seed = DEMO_DIR / "seed.jsonl.gz"
+        if not seed.is_file():
+            self.red(f"No seed at {seed}: run `./demo snapshot` first.")
+            return 2
+
+        worker = self._worker(env)
+        s = _Session(worker=worker, ledger=ledger, secret=os.environ.get("SEARXNG_SECRET") or secrets.token_hex(32),
+                     budget=budget)
+        if self.stack_up(s.secret) is True or self.funnel_serving() is True:
+            self.red(f"A demo stack is already up or port {PORT} is on the Funnel: run ./demo down first.")
+            return 2
+
+        reason, code = "error", 0
+        self.install_signals(s)
+        try:
+            reason = self._run(s, public, seed)
+        except _OwnerStop:
+            self.log("Stopping (owner).")
+            reason = "owner"
+        except KeyboardInterrupt:
+            reason = "owner"
+        except Exception as e:  # noqa: BLE001 - every failure ends the demo through teardown
+            self.red(f"The demo failed: {e}")
+            reason = "error"
+        finally:
+            s.tearing_down = True
+            if reason == "error":
+                code = 1
+            code = max(code, self.teardown(s, reason))
+            self.restore_signals()
+        return code
+
+    def _run(self, s: _Session, public: str, seed: Path) -> str:
+        s.stack_started = True
+        self.log("Starting the demo stack (this builds the image the first time)...")
+        if self.compose(["up", "-d", "--build", "--wait"], secret=s.secret).returncode != 0:
+            raise DemoError("compose up failed")
+
+        self.log("Importing the seed...")
+        with seed.open("rb") as fh:
+            r = self.demo_cli(["import-seed"], secret=s.secret, stdin=fh)
+        if r.returncode != 0:
+            raise DemoError(f"import-seed failed: {_tail(r.stderr)}")
+
+        r = self.demo_cli(["start", "--budget", f"{s.budget:.2f}", "--seed-slug", SEED_SLUG], secret=s.secret)
+        if r.returncode != 0:
+            raise DemoError(f"demo start failed: {_tail(r.stderr)}")
+        s.demo_started = True
+        try:
+            started = json.loads(r.stdout)
+            ticket, deadline = started["ticket"], started["signin_deadline"]
+        except (ValueError, KeyError, TypeError) as e:
+            raise DemoError("demo start printed no ticket") from e
+
+        self.log(f"Opening the Funnel on port {PORT}...")
+        s.proc = self.popen(["tailscale", "funnel", str(PORT)], stdin=subprocess.DEVNULL)
+        self._wait_for_funnel(s)
+
+        url = f"{public}/#demo={ticket}"
+        if s.worker.enabled:
+            if s.worker.live(url=url, signin_deadline=deadline, budget_usd=s.budget):
+                self.log("Live. The waiting page has the visitor link.")
+        else:
+            self.log("No Worker configured (DEMO_WORKER_URL / DEMO_SHARED_SECRET). The visitor link:")
+            print(url, flush=True)
+        self.log(f"Sign-in window closes at {deadline}. Budget ${s.budget:.2f}. Ctrl-C ends the demo.")
+        return self._watch(s)
+
+    def _wait_for_funnel(self, s: _Session) -> None:
+        for _ in range(10):
+            if s.proc.poll() is not None:
+                raise DemoError(f"tailscale funnel exited with code {s.proc.returncode}")
+            if self.funnel_serving():
+                return
+            self.sleep(1)
+        raise DemoError(f"the Funnel does not serve port {PORT}")
+
+    def _watch(self, s: _Session) -> str:
+        done: set[str] = set()
+        failures = 0
+        while True:
+            st = self.read_status(s.secret)
+            if st is None:
+                failures += 1
+                if failures >= STATUS_FAILURES_MAX:
+                    raise DemoError(f"demo status failed {failures} times in a row")
+                self.warn("demo status failed; retrying")
+            else:
+                failures = 0
+                s.spent = float(st.get("spent_usd") or 0.0)
+                self._milestones(s, st, done)
+                reason = end_reason(st)
+                if reason:
+                    self.log(f"The demo ended ({reason}).")
+                    return reason
+            if s.proc is not None and s.proc.poll() is not None:
+                raise DemoError("the Funnel process exited")
+            self.sleep(POLL_S)
+
+    def _milestones(self, s: _Session, st: dict, done: set[str]) -> None:
+        lines: list[tuple[str, str]] = []
+        if st.get("redeemed_at"):
+            lines.append(("signin", "visitor signed in"))
+        roadmaps = st.get("roadmaps") or []
+        if roadmaps:
+            rm = roadmaps[0]  # a demo can add one roadmap
+            title = " ".join(str(rm.get("title") or rm.get("slug") or "").split())
+            lines.append(("added", f'added roadmap "{title}", ingesting'))
+            if rm.get("status") in FINISHED:
+                lines.append(("ingested", f"ingestion finished: {rm.get('resources', 0)} resources, "
+                                          f"{rm.get('chunks', 0)} chunks"))
+        budget, spent = st.get("budget_usd"), st.get("spent_usd") or 0.0
+        if budget and spent >= 0.8 * budget:
+            lines.append(("80", "80% of the budget used"))
+        if st.get("ends_at") and not st.get("ended"):
+            left = datetime.fromisoformat(st["ends_at"]).timestamp() - self.clock()
+            if 0 < left <= FIVE_MINUTES_S:
+                lines.append(("5min", "5 minutes left"))
+        for key, line in lines:
+            if key in done:
+                continue
+            done.add(key)
+            self.log(f"progress: {line}")
+            s.worker.progress(line)
+
+    # --- teardown -----------------------------------------------------------------------------------------------
+    def teardown(self, s: _Session, reason: str) -> int:
+        """Offline, Funnel off, Compose down, ledger: each step attempted; a failed one is red and makes it 1."""
+        s.tearing_down = True
+        failed = False
+        spent = self._final_spent(s, reason)
+        try:
+            month = s.ledger.month_total(month_key(self.clock())) + spent
+        except (ValueError, OSError):
+            month = spent
+
+        if s.post_offline:
+            try:
+                ok = s.worker.offline(reason, spent, month)
+            except Exception:  # noqa: BLE001
+                ok = False
+            if not ok:
+                self.red("teardown 1/4: the Worker did not accept /offline")
+                failed = True
+
+        try:
+            self._stop_funnel(s)
+        except Exception as e:  # noqa: BLE001
+            self.red(f"teardown 2/4: {e}")
+            failed = True
+
+        try:
+            r = self.compose(["down", "-v", "--remove-orphans"], secret=s.secret)
+            if r.returncode != 0:
+                raise DemoError(f"compose down exited with {r.returncode}")
+        except Exception as e:  # noqa: BLE001
+            self.red(f"teardown 3/4: {e}")
+            failed = True
+
+        if s.record:
+            try:
+                s.ledger.append(spent, reason, self.clock())
+                self.log(f"Recorded ${spent:.2f} ({reason}). This month: ${month:.2f} of ${MONTH_CAP_USD:.2f}.")
+            except Exception as e:  # noqa: BLE001
+                self.red(f"teardown 4/4: could not write the ledger: {e}")
+                failed = True
+        return 1 if failed else 0
+
+    def _final_spent(self, s: _Session, reason: str) -> float:
+        """A fresh read after a signal or an error; else the loop's last read. When a started demo's spend cannot be
+        read at all, the whole budget is recorded, never less."""
+        if s.stack_started and reason in ("owner", "error"):
+            st = self.read_status(s.secret)
+            if st is not None and st.get("spent_usd") is not None:
+                return float(st["spent_usd"])
+        if s.spent is not None:
+            return s.spent
+        return s.budget if s.demo_started else 0.0
+
+    def _stop_funnel(self, s: _Session) -> None:
+        if s.proc is None and not s.funnel_check:
+            return  # never started
+        attempts = 1
+        if s.proc is not None:
+            attempts = 3
+            if s.proc.poll() is None:
+                s.proc.terminate()
+                try:
+                    s.proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    s.proc.kill()
+                    s.proc.wait(timeout=5)
+        serving = None
+        for i in range(attempts):
+            serving = self.funnel_serving()
+            if serving is False:
+                return
+            if i < attempts - 1:
+                self.sleep(1)
+        try:
+            self.run(["tailscale", "funnel", str(PORT), "off"], capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if self.funnel_serving() is False:
+            return
+        raise DemoError(f"port {PORT} may still be on the Funnel: check `tailscale funnel status`")
+
+    # --- down / snapshot / status -------------------------------------------------------------------------------
+    def down(self) -> int:
+        env = read_env(ENV_FILE) if ENV_FILE.is_file() else {}
+        secret = os.environ.get("SEARXNG_SECRET") or SEARXNG_PLACEHOLDER
+        s = _Session(worker=self._worker(env), ledger=Ledger(DEMO_DIR / "ledger.jsonl"), secret=secret)
+        s.tearing_down = True
+        self.install_signals(s)
+        try:
+            stack = self.stack_up(secret) is True
+            funnel = self.funnel_serving() is True
+            s.funnel_check = funnel
+            s.post_offline = s.record = stack or funnel
+            if stack:
+                st = self.read_status(secret)
+                s.spent = float(st.get("spent_usd") or 0.0) if st else 0.0
+            if not (stack or funnel):
+                self.log("Nothing of the demo is running.")
+            return self.teardown(s, "owner")
+        finally:
+            self.restore_signals()
+
+    def snapshot(self, exclude: list[str]) -> int:
+        DEMO_DIR.mkdir(parents=True, exist_ok=True)
+        target, tmp = DEMO_DIR / "seed.jsonl.gz", DEMO_DIR / ".seed.jsonl.gz.partial"
+        argv = OWNER_COMPOSE + ["exec", "-T", "api", *DEMO_CLI, "export-seed", "--slug", SEED_SLUG]
+        for prefix in exclude:
+            argv += ["--exclude-url", prefix]
+        secret = os.environ.get("SEARXNG_SECRET") or SEARXNG_PLACEHOLDER
+        try:
+            with tmp.open("wb") as fh:
+                r = self.run(argv, cwd=str(ROOT), env=self._env(secret), stdout=fh)
+            if r.returncode != 0:
+                self.red(f"export-seed failed (exit {r.returncode}); the old seed is kept.")
+                return 1
+            with tmp.open("rb") as fh:
+                if fh.read(2) != b"\x1f\x8b":
+                    self.red("export-seed wrote no gzip stream; the old seed is kept.")
+                    return 1
+            os.replace(tmp, target)
+        except (OSError, subprocess.SubprocessError) as e:
+            self.red(f"snapshot failed: {e}")
+            return 1
+        finally:
+            tmp.unlink(missing_ok=True)
+        self.log(f"Wrote {target} ({target.stat().st_size} bytes).")
+        return 0
+
+    def status(self) -> int:
+        secret = os.environ.get("SEARXNG_SECRET") or SEARXNG_PLACEHOLDER
+        stack = {True: "up", False: "down", None: "unknown"}[self.stack_up(secret)]
+        funnel = {True: "on", False: "off", None: "unknown"}[self.funnel_serving()]
+        print(f"demo stack: {stack}")
+        print(f"funnel {PORT}: {funnel}")
+        try:
+            total = Ledger(DEMO_DIR / "ledger.jsonl").month_total(month_key(self.clock()))
+        except (ValueError, OSError) as e:
+            self.red(f"Cannot read the ledger: {e}")
+            return 1
+        print(f"this month: ${total:.2f} of ${MONTH_CAP_USD:.2f}")
+        return 0
+
+    # --- helpers ------------------------------------------------------------------------------------------------
+    def _demo_env(self) -> dict | None:
+        if not ENV_FILE.is_file():
+            self.red(f"{ENV_FILE} is missing: copy backend/.env.demo.example and fill it in.")
+            return None
+        return read_env(ENV_FILE)
+
+    def _worker(self, env: dict) -> WorkerClient:
+        url, secret = env.get("DEMO_WORKER_URL") or None, env.get("DEMO_SHARED_SECRET") or None
+        return WorkerClient(url, secret, self.http() if url and secret else None, clock=self.clock, sleep=self.sleep)
+
+
+def end_reason(st: dict) -> str | None:
+    """Why the demo is over, from a `demo status` payload, or None while it runs."""
+    if st.get("signin_deadline") is None:
+        return "error"  # no demo row: nothing to watch
+    left = st.get("budget_left_usd")
+    if left is not None and left <= 0:
+        return "budget"
+    if st.get("ended"):
+        return "time" if st.get("redeemed_at") else "no_signin"
+    return None
+
+
+def _tail(text: str | None, n: int = 400) -> str:
+    return (text or "").strip()[-n:]
+
+
+def main(argv: list[str] | None = None, *, run=subprocess.run, popen=subprocess.Popen, clock=time.time,
+         sleep=time.sleep, http: httpx.Client | None = None, signals=signal.signal) -> int:
+    parser = argparse.ArgumentParser(prog="./demo", description="Run the live demo from this machine.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("up", help="start the demo, go live, watch it and tear it down at the end")
+    sub.add_parser("down", help="tear the demo down from any state (safe to repeat)")
+    snap = sub.add_parser("snapshot", help="export the Kubernetes seed from the owner's stack")
+    snap.add_argument("--exclude-url", action="append", default=[], metavar="PREFIX",
+                      help="leave out documents whose URL starts with PREFIX (repeatable)")
+    sub.add_parser("status", help="show the demo stack, the Funnel and this month's spend")
+    args = parser.parse_args(argv)
+
+    h = Host(run=run, popen=popen, clock=clock, sleep=sleep, http=http, signals=signals)
+    try:
+        if args.command == "up":
+            return h.up()
+        if args.command == "down":
+            return h.down()
+        if args.command == "snapshot":
+            return h.snapshot(args.exclude_url)
+        return h.status()
+    finally:
+        h.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

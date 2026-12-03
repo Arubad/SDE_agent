@@ -38,6 +38,7 @@ IGNORED = [
     "backend/eval/recordings/case-01.json",
     "evals/redteam/promptfooconfig.yaml",
     "evals/redteam/node_modules/promptfoo/package.json",
+    "demo",
 ]
 SHIPPED = [
     "app.py",
