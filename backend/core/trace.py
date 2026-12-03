@@ -7,14 +7,44 @@ from __future__ import annotations
 
 import contextvars
 import json
+import logging
+import threading
 import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from backend.core.cost import span_cost
 from backend.core.redact import redact_obj
+
+_log = logging.getLogger(__name__)
+
+_listeners: list[tuple[Callable[[], None] | None, Callable[[float], None] | None]] = []
+_listeners_lock = threading.Lock()
+
+
+def add_llm_listener(*, before: Callable[[], None] | None = None,
+                     after: Callable[[float], None] | None = None) -> Callable[[], None]:
+    """Process-global hooks on kind="llm" spans. `before()` runs as the span opens and may raise to
+    refuse the call (the span is then not recorded). `after(cost_usd)` runs as it closes, even on
+    error; its exceptions are logged and swallowed. Returns a function that removes the listener."""
+    entry = (before, after)
+    with _listeners_lock:
+        _listeners.append(entry)
+
+    def remove() -> None:
+        with _listeners_lock:
+            if entry in _listeners:
+                _listeners.remove(entry)
+
+    return remove
+
+
+def _snapshot() -> list[tuple[Callable[[], None] | None, Callable[[float], None] | None]]:
+    with _listeners_lock:
+        return list(_listeners)
+
 
 _current: contextvars.ContextVar["Trace | None"] = contextvars.ContextVar("current_trace", default=None)
 
@@ -53,6 +83,10 @@ class Trace:
 
     @contextmanager
     def span(self, name: str, kind: str = "step", **attrs: Any):
+        listeners = _snapshot() if kind == "llm" else []
+        for before, _after in listeners:
+            if before is not None:
+                before()  # may raise: the call is refused before any span exists
         s = Span(name=name, kind=kind, start=time.perf_counter(), attrs=dict(attrs))
         self.spans.append(s)
         try:
@@ -63,6 +97,14 @@ class Trace:
             raise
         finally:
             s.end = time.perf_counter()
+            if listeners:
+                cost = span_cost(s.attrs)
+                for _before, after in listeners:
+                    if after is not None:
+                        try:
+                            after(cost)
+                        except Exception:
+                            _log.exception("llm span after-listener failed")
 
     def count_llm_call(self) -> None:
         self.llm_calls += 1
