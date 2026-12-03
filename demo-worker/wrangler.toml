@@ -4,7 +4,7 @@ compatibility_date = "2026-12-03"
 
 [vars]
 ALLOWED_ORIGIN = "https://arubad.github.io"
-# OWNER_TZ = "Europe/London"  # set to your IANA zone
+OWNER_TZ = "Asia/Kolkata"
 
 [[durable_objects.bindings]]
 name = "COORD"
