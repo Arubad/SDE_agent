@@ -306,6 +306,22 @@ def test_errors(engine, db_url, clear_memo, monkeypatch):
     assert _row(engine, sid).curated_at is None and _has_thread(db_url, sid)  # nothing lost; the retry redoes it
 
 
+def test_a_spent_demo_budget_ends_the_curation_job(engine, db_url, clear_memo, monkeypatch):  # noqa: F811
+    from backend.tutor.demo.state import BudgetUsedUp
+
+    ctx = _ctx(engine, db_url)
+    sid = _ended(engine)
+    _seed(db_url, sid)
+
+    def spent(*a, **k):
+        raise BudgetUsedUp()
+
+    monkeypatch.setattr(curator, "haiku_json", spent)
+    with pytest.raises(PermanentError, match="This demo's budget is used up."):
+        curate_session(ctx, _job(sid))
+    assert _row(engine, sid).curated_at is None
+
+
 def test_embedder_falls_back_to_the_index_and_fails_without_one(engine, db_url, clear_memo):
     _consent(engine, True, True)
     facts = [{"kind": "fact", "text": "likes go", "replaces": None}]

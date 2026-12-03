@@ -142,3 +142,56 @@ def test_install_gates_and_records_llm_spans(engine, monkeypatch):
         remove()
     with trace.Trace().span("z", kind="llm"):
         pass
+
+
+def test_gate_fails_closed_when_the_database_is_down():
+    from sqlalchemy import create_engine
+    down = create_engine("postgresql+psycopg://x:y@127.0.0.1:1/nope", connect_args={"connect_timeout": 2})
+    try:
+        with pytest.raises(llm.LLMUnavailable) as e:
+            state.gate(down)
+        assert str(e.value) == "Model unavailable" and not isinstance(e.value, state.BudgetUsedUp)
+    finally:
+        down.dispose()
+
+
+def test_concurrent_creates_in_a_demo_add_only_one_roadmap(engine):
+    """Two sessions race to add the demo's one new roadmap: the demo row lock serialises them."""
+    import threading
+    import time
+
+    _start(engine)
+    a_created, b_started = threading.Event(), threading.Event()
+    results: dict[str, object] = {}
+
+    def a():
+        try:
+            with session_scope(engine) as s:
+                create_roadmap(s, slug="race-a", title="A", source_text="x")
+                a_created.set()
+                b_started.wait(5)
+                time.sleep(0.3)  # B is now waiting for the row lock (or, without it, has already passed the check)
+            results["a"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            a_created.set()
+            results["a"] = exc
+
+    def b():
+        a_created.wait(5)
+        b_started.set()
+        try:
+            with session_scope(engine) as s:
+                create_roadmap(s, slug="race-b", title="B", source_text="x")
+            results["b"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            results["b"] = exc
+
+    threads = [threading.Thread(target=a), threading.Thread(target=b)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert results["a"] == "ok"
+    assert isinstance(results["b"], state.DemoLimit), results
+    with session_scope(engine) as s:
+        assert s.execute(text("SELECT count(*) FROM roadmaps")).scalar() == 1

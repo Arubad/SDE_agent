@@ -26,6 +26,7 @@ from backend.core.redact import redact
 from backend.core.trace import current_trace
 from backend.tutor.db import session_scope
 from backend.tutor.exports import notes
+from backend.tutor.demo.state import BudgetUsedUp
 from backend.tutor.jobs.queue import PermanentError, RetryableError
 from backend.tutor.learner import store
 from backend.tutor.models import Roadmap, TutorSession
@@ -261,6 +262,8 @@ def curate_session(ctx, job) -> dict:
                                prompt=_prompt(messages, mastery_log, progress, facts),
                                schema=CURATE_SCHEMA if consent else CURATE_SCHEMA_NO_FACTS, effort="low",
                                span_name="curate_session")
+        except BudgetUsedUp as e:  # a spent demo budget will not come back: end the job, do not retry
+            raise PermanentError(str(e)) from e
         except LLMUnavailable as e:
             raise RetryableError(f"curator: model unavailable: {e}") from e
         if not isinstance(reply, dict):

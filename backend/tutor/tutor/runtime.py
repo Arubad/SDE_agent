@@ -19,6 +19,8 @@
   graph runs (a card no longer pending, or past its expiry, -> `ApprovalClosed`; another payload -> `BadResume`;
   either way the checkpoint is untouched), expired `{"reason": "abandoned"}` by a text or action turn, and given the
   resumed turn's `outcome` (completed, interrupted, or the error event's message) when the turn ends.
+- In demo mode a spent budget refuses the turn before the graph runs (`demo_state.gate`); `BudgetUsedUp` anywhere
+  in the turn ends it with the demo's budget message.
 - `BudgetExceeded` and `LLMUnavailable` (after the nodes' own retries) end the turn with an `error` event. Either
   way, and always last, `done` carries the redacted trace summary; the session's `cost_usd` grows by the turn's
   cost, its `last_turn_at` is stamped, and the trace is exported. Other exceptions propagate (cost and export still
@@ -46,6 +48,8 @@ from sqlalchemy import func, select, update
 from backend.core.llm import LLMUnavailable
 from backend.core.redact import redact, redact_obj
 from backend.core.trace import Trace, start_trace
+from backend.tutor.demo import state as demo_state
+from backend.tutor.demo.state import BudgetUsedUp
 from backend.tutor.models import Roadmap, TutorSession
 from backend.tutor.telemetry import export_trace
 from backend.tutor.tutor.assessor import resume_ok as quiz_resume_ok
@@ -211,6 +215,8 @@ class TutorRuntime:
             outcome: dict | None = None  # of the resumed card: the error event's message, else how the run ended
             try:
                 try:
+                    if getattr(self.deps.settings, "demo_mode", False):  # a spent demo budget: no graph work
+                        await asyncio.to_thread(demo_state.gate, self.deps.engine)
                     async with aclosing(self._stream(graph_input, cfg, session_id)) as events:
                         async for event in events:
                             if event.get("type") == "error" and (outcome or {}).get("status") != "error":
@@ -221,6 +227,9 @@ class TutorRuntime:
                 except BudgetExceeded as e:
                     outcome = {"status": "error", "message": e.message}
                     yield {"type": "error", "message": e.message}
+                except BudgetUsedUp as e:  # the visitor sees the demo's own message, not the outage one
+                    outcome = {"status": "error", "message": str(e)}
+                    yield {"type": "error", "message": str(e)}
                 except LLMUnavailable:
                     outcome = {"status": "error", "message": OUTAGE_MESSAGE}
                     yield {"type": "error", "message": OUTAGE_MESSAGE}

@@ -13,6 +13,7 @@ from typing import Callable, Literal
 
 from sqlalchemy import delete, select, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.core import trace
@@ -46,7 +47,9 @@ def _hash(raw: str) -> str:
 
 def _row(session: Session, *, lock: bool = False) -> DemoState | None:
     stmt = select(DemoState).where(DemoState.id == 1)
-    return session.scalars(stmt.with_for_update() if lock else stmt).first()
+    if lock:  # refresh an identity-map copy too: the locked read must see the committed row, not a stale one
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return session.scalars(stmt).first()
 
 
 def start(session: Session, *, budget_usd: float, minutes: int = 45, signin_minutes: int = 10, seed_slug: str,
@@ -115,9 +118,14 @@ def record_spend(engine: Engine, usd: float) -> None:
 
 
 def gate(engine: Engine) -> None:
-    """Refuse a model call once the spend has reached the budget."""
-    with engine.connect() as conn:
-        over = conn.execute(text("SELECT spent_usd >= budget_usd FROM demo_state WHERE id = 1")).scalar()
+    """Refuse a model call once the spend has reached the budget. Fails closed: a database error refuses the call as
+    `LLMUnavailable` (never a raw error out of a model span)."""
+    try:
+        with engine.connect() as conn:
+            over = conn.execute(text("SELECT spent_usd >= budget_usd FROM demo_state WHERE id = 1")).scalar()
+    except SQLAlchemyError as exc:
+        log.warning("demo budget gate: database error (%s); refusing the model call", type(exc).__name__)
+        raise LLMUnavailable("Model unavailable") from exc
     if over:
         raise BudgetUsedUp()
 

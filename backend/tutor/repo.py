@@ -37,7 +37,8 @@ def create_roadmap(session: Session, *, slug: str, title: str, source_text: str)
             value.encode("utf-8")
         except UnicodeEncodeError:
             raise ValueError(f"{label} contains characters that cannot be stored as valid text.") from None
-    demo_seed = session.scalar(select(DemoState.seed_slug))
+    # In a demo, the row lock serialises concurrent creates so only one new roadmap gets in (no row: no lock).
+    demo_seed = session.scalar(select(DemoState.seed_slug).where(DemoState.id == 1).with_for_update())
     if demo_seed is not None and session.scalar(select(Roadmap.id).where(Roadmap.slug != demo_seed).limit(1)):
         raise DemoLimit(DEMO_LIMIT_MESSAGE)
     roadmap = Roadmap(slug=slug, title=title.strip(), source_text=source_text)

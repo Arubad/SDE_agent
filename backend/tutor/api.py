@@ -1,5 +1,5 @@
-"""Platform HTTP API: health, roadmaps, public-mode passcode guard, tracing, the own MCP servers (/mcp/<name>/),
-the MCP gateway and the SPA."""
+"""Platform HTTP API: health, roadmaps, the mode guard (loopback; public-mode passcode; demo-mode visitor pass),
+tracing, the own MCP servers (/mcp/<name>/, not in demo mode), the MCP gateway and the SPA."""
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
@@ -23,6 +24,7 @@ from backend.core import config
 from backend.core.llm import LLMUnavailable
 from backend.core.trace import start_trace
 from backend.tutor.db import make_engine, migrate, session_scope
+from backend.tutor.demo import routes as demo_routes, state as demo_state
 from backend.tutor.models import Resource, Roadmap
 from backend.tutor.ingest import feed, service
 from backend.tutor.ingest.embed import make_embedder
@@ -151,6 +153,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
                 stack.callback(app.state.engine.dispose)
             else:
                 app.state.engine = engine
+            if settings.demo_mode:  # the spend gate and recorder on every LLM span, removed at shutdown
+                stack.callback(demo_state.install(app.state.engine))
             # The checkpointer needs a live database. If it is down the API still starts (and /api/health reports
             # it); the tutor routes then have no saver and must answer 503.
             app.state.saver = None
@@ -170,7 +174,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
             # Two sets from the same (thread-safe) dependencies: a FastMCP instance is never shared between event
             # loops. One is served over HTTP on this (uvicorn's) loop, the other runs inproc on the gateway's loop.
             deps = (app.state.engine, app.state.net, index, embedder, settings, on_settled)
-            http_servers, app.state.gateway = build_own_servers(*deps), build_gateway(*deps)
+            http_servers = build_own_servers(*deps) if serve_mcp is not None else None  # none in demo mode
+            app.state.gateway = build_gateway(*deps)
             app.state.gateway.start()  # a loop thread only: no server is contacted before its first use
             stack.callback(app.state.gateway.stop)
             app.state.worker_pool = None
@@ -205,7 +210,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
                         await task
 
                 stack.push_async_callback(_stop_retention)
-            await stack.enter_async_context(serve_mcp(http_servers))
+            if serve_mcp is not None:
+                await stack.enter_async_context(serve_mcp(http_servers))
             yield
 
     app = FastAPI(title="Roadmap Tutor", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -216,7 +222,52 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
         log.warning("database unavailable: %s", type(exc).__name__)
         return _error(503, "Database unavailable")
 
-    if not settings.public_mode:
+    if settings.demo_mode:
+        app.state.demo_lockout = demo_routes.Lockout()
+        demo_origin = settings.public_base_url  # validate() refuses a demo without it; then nothing gets through
+        demo_host = urlsplit(demo_origin).hostname if demo_origin else None
+
+        @app.middleware("http")
+        async def _demo_guard(request: Request, call_next):
+            # The internet-facing boundary of the live demo (Tailscale Funnel). /api/* needs this demo's Host and,
+            # when sent, its Origin; then a valid visitor pass. PREMIUM_PASSCODE is never accepted here. Open:
+            # /api/health, the SPA's static files, and POST /api/demo/redeem (which counts its own refusals).
+            path = request.url.path
+            if not path.startswith("/api/") or path == "/api/health":
+                return await call_next(request)
+            if demo_host is None or host_name(request.headers.get("host")) != demo_host:
+                return _error(403, "This API accepts only the demo's own Host header.")
+            origin = request.headers.get("origin")
+            if origin is not None and origin.strip().lower() != demo_origin:
+                return _error(403, "Cross-site requests to this API are refused.")
+            if path == demo_routes.REDEEM_PATH and request.method == "POST":
+                return await call_next(request)
+            raw = request.headers.get(demo_routes.PASS_HEADER)
+            if not raw:  # nothing presented is not a guess: refused, but not counted
+                return _error(401, demo_routes.PASS_REQUIRED)
+            lockout, key = request.app.state.demo_lockout, demo_routes.client_key(request)
+            if lockout.locked(key):
+                return _error(429, demo_routes.LOCKED_MESSAGE)
+
+            def check() -> str:
+                with session_scope(request.app.state.engine) as session:
+                    return demo_state.check_pass(session, raw, demo_routes.now())
+
+            try:
+                verdict = await run_in_threadpool(check)
+            except SQLAlchemyError as exc:  # fail closed, and not as a raw 500
+                log.warning("demo guard: database error (%s)", type(exc).__name__)
+                return _error(503, "Database unavailable")
+            if verdict == "invalid":
+                lockout.fail(key)
+                return _error(401, demo_routes.PASS_REQUIRED)
+            if verdict == "ended":
+                return _error(410, demo_routes.ENDED_MESSAGE)
+            if verdict != "ok":
+                return _error(401, demo_routes.PASS_REQUIRED)
+            return await call_next(request)
+
+    elif not settings.public_mode:
 
         @app.middleware("http")
         async def _refuse_tunnel_traffic(request: Request, call_next):
@@ -251,11 +302,14 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
             return await call_next(request)
 
     lockout_key = lockout_key_for(settings)
-    serve_mcp = mount_mcp(app, OWN_SERVERS, settings, lockout_key=lockout_key)  # before the SPA catch-all
+    serve_mcp = (None if settings.demo_mode  # no /mcp/* in a demo
+                 else mount_mcp(app, OWN_SERVERS, settings, lockout_key=lockout_key))  # before the SPA catch-all
 
     @app.get("/api/health")
     def health(request: Request):
         body = {"llm_provider": config.LLM_PROVIDER, "public_mode": settings.public_mode}
+        if settings.demo_mode:  # only in a demo, so the other modes' answer is unchanged
+            body["demo_mode"] = True
         try:
             with request.app.state.engine.connect() as conn:
                 conn.execute(text("SELECT 1"))
@@ -317,6 +371,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
     @app.post("/api/roadmaps/{slug}/parse")
     def parse_route(slug: str, request: Request):
         try:
+            if settings.demo_mode:  # refuse before any model work once the demo's budget is spent
+                demo_state.gate(request.app.state.engine)
             # The row stays locked for the model call so a concurrent approve/parse waits for it.
             with session_scope(request.app.state.engine) as session:
                 r = get_roadmap_by_slug(session, slug, lock=True)
@@ -325,6 +381,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
                 return service.parse_and_resolve(session, request.app.state.net, r)
         except service.Conflict as exc:
             return _error(409, str(exc))
+        except demo_state.BudgetUsedUp as exc:
+            return _error(503, str(exc))
         except LLMUnavailable as exc:
             return _error(503, f"Model unavailable: {exc}")
         except ValueError as exc:
@@ -463,6 +521,8 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
     app.include_router(tutor_api.router)  # before the SPA catch-all
     app.include_router(memory_api.router)
     app.include_router(approvals_api.router)
+    if settings.demo_mode:
+        app.include_router(demo_routes.router)  # under /api: the demo guard applies (redeem has its own rules)
     if settings.public_mode:  # the OAuth authorization server for remote MCP clients (A3), and their grants
         app.router.routes.extend(oauth_routes(lambda: app.state.engine, settings, lockout_key,
                                               fetch_client=oauth_fetch_client))
