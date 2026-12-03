@@ -263,7 +263,7 @@ def test_events_resume_after_id(client, engine):
 def test_events_bad_after_is_zero(client, engine):
     slug = _create(client)
     _, ids = _seed_feed(engine, slug, 2)
-    for bad in ("abc", "-4", ""):
+    for bad in ("abc", "-4", "", str(2**63), "9" * 40):  # beyond bigint: invalid, not a 500
         frames = _collect(client, f"/api/roadmaps/{slug}/events?after={bad}", lambda f: f[1] == "progress")
         assert [f[0] for f in frames if f[1] == "step"] == ids
 
@@ -274,7 +274,40 @@ def test_events_done_after_last_steps(client, engine):
     _set_status(engine, slug, "ready")
     frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[1] == "done")
     kinds = [f[1] for f in frames]
-    assert kinds == ["step", "step", "step", "progress", "done"]
+    # the tick that first sees the terminal status sends no `done`; the next, quiet one does
+    assert kinds == ["step", "step", "step", "progress", "progress", "done"]
+
+
+def test_events_line_written_after_terminal_status_arrives_before_done(client, engine, monkeypatch):
+    """The final stage line commits just after the terminal status (finalize, then announce). A tick that reads
+    the terminal status and then the steps before that line exists must not end the stream."""
+    from backend.tutor.ingest import feed
+
+    slug = _create(client)
+    rid, _ = _seed_feed(engine, slug, 1)
+    _set_status(engine, slug, "ready")
+    real, fired = feed.events_after, []
+
+    def racing(session, roadmap_id, after_id=0, limit=500):
+        rows = real(session, roadmap_id, after_id, limit)
+        if not fired:
+            fired.append(1)
+            feed.emit(engine, rid, "stage", "Ready: 1 resource, 1 chunk", "ok")
+        return rows
+
+    monkeypatch.setattr(feed, "events_after", racing)
+    frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[1] == "done")
+    texts = [f[2]["text"] for f in frames if f[1] == "step"]
+    assert texts == ["line 1", "Ready: 1 resource, 1 chunk"] and frames[-1][1] == "done"
+
+
+def test_events_big_backlog_on_a_settled_roadmap_reaches_done(client, engine):
+    slug = _create(client)
+    _, ids = _seed_feed(engine, slug, 503)
+    _set_status(engine, slug, "ready_with_gaps")
+    frames = _collect(client, f"/api/roadmaps/{slug}/events", lambda f: f[1] == "done")
+    assert [f[0] for f in frames if f[1] == "step"] == ids
+    assert frames[-1] == (None, "done", {"status": "ready_with_gaps"})
 
 
 def test_events_big_backlog_is_capped_per_tick(client, engine):

@@ -47,6 +47,7 @@ log = logging.getLogger(__name__)
 
 EVENTS_INTERVAL_S = 1.0  # progress stream cadence; tests shorten it
 FEED_BATCH = 500  # most feed lines sent per tick
+BIGINT_MAX = 2**63 - 1
 
 
 class RoadmapIn(BaseModel):
@@ -391,11 +392,13 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
     @app.get("/api/roadmaps/{slug}/events")
     async def events(slug: str, request: Request, after: str = "0"):
         """Feed lines as `step` frames (SSE id = row id; reconnect with ?after=<last id>), then `progress`, then
-        `done` once the roadmap has settled and every line has been sent."""
+        `done` once the roadmap has settled and a later tick found no new line."""
         eng = request.app.state.engine
         try:
-            cursor = max(int(after), 0)
+            cursor = int(after)
         except ValueError:
+            cursor = 0
+        if not 0 <= cursor <= BIGINT_MAX:  # a row id is a bigint; anything else is not a cursor
             cursor = 0
 
         def snapshot(after_id: int) -> tuple[list[dict], dict] | None:
@@ -403,8 +406,9 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
                 r = get_roadmap_by_slug(session, slug)
                 if r is None:
                     return None
-                # Status first, then the steps: a terminal status here means every line written before it is
-                # visible to the steps read (READ COMMITTED), so `done` never leaves a line unsent.
+                # Status first, then the steps: every line committed before the status was read is in this
+                # steps read. Lines can still commit after the terminal status (the final stage line is written
+                # once finalize has committed), so `done` waits for a later, quiet tick (see stream()).
                 session.refresh(r)
                 status = r.status
                 steps = feed.events_after(session, r.id, after_id, FEED_BATCH)
@@ -419,6 +423,7 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
         async def stream():
             nonlocal cursor
             cur = first
+            settled_before = False  # an earlier tick already saw a terminal status
             while cur is not None:
                 steps, snap = cur
                 for row in steps:
@@ -426,9 +431,11 @@ def create_app(settings: Settings, *, engine: Engine | None = None, handlers: di
                     yield f"id: {row['id']}\nevent: step\ndata: {json.dumps(row)}\n\n"
                 yield f"event: progress\ndata: {json.dumps(snap)}\n\n"
                 backlog = len(steps) >= FEED_BATCH
-                if snap["status"] in service.TERMINAL_STATUSES and not backlog:
+                terminal = snap["status"] in service.TERMINAL_STATUSES
+                if terminal and settled_before and not steps:  # a quiet tick after settling: nothing more is coming
                     yield f"event: done\ndata: {json.dumps({'status': snap['status']})}\n\n"
                     return
+                settled_before = terminal
                 if not backlog:
                     await asyncio.sleep(EVENTS_INTERVAL_S)
                 cur = await run_in_threadpool(snapshot, cursor)
