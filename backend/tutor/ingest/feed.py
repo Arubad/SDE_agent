@@ -3,10 +3,12 @@ transcripts or prompts), appended per roadmap and read back by id."""
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import select, text as sql
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Document, IngestEvent, Job, Resource
@@ -16,6 +18,7 @@ log = logging.getLogger(__name__)
 ACTORS = ("agent", "page", "playlist", "video", "pdf", "repo", "index", "resource", "stage")
 LEVELS = ("info", "ok", "warn", "error")
 MAX_TEXT = 300
+FK_VIOLATION = "23503"
 
 
 def emit(engine: Engine, roadmap_id: uuid.UUID, actor: str, text: str, level: str = "info") -> None:
@@ -27,7 +30,15 @@ def emit(engine: Engine, roadmap_id: uuid.UUID, actor: str, text: str, level: st
         if len(text) > MAX_TEXT:
             text = text[: MAX_TEXT - 1] + "…"
         with Session(engine) as s, s.begin():
+            # Held until commit, so one roadmap's lines commit in id order: a reader resuming after the last id
+            # it saw can never skip a lower id that committed late.
+            s.execute(sql("SELECT pg_advisory_xact_lock(hashtextextended(:rid, 0))"), {"rid": str(roadmap_id)})
             s.add(IngestEvent(roadmap_id=roadmap_id, actor=actor, text=text, level=level))
+    except IntegrityError as e:
+        if getattr(e.orig, "sqlstate", None) != FK_VIOLATION:
+            log.exception("feed line could not be written (roadmap %s)", roadmap_id)
+        else:  # the roadmap was deleted mid-ingest; its lines would go with it anyway
+            log.debug("feed line dropped: roadmap %s no longer exists", roadmap_id)
     except Exception:
         log.exception("feed line could not be written (roadmap %s)", roadmap_id)
 
@@ -78,21 +89,40 @@ def _plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else (many or one + 's')}"
 
 
+def _named(session: Session, job: Job, model, key: str) -> str | None:
+    """The URL, else the title, of the row the payload's `key` points at; None when there is none. Never raises."""
+    value = (job.payload or {}).get(key)
+    if not value:
+        return None
+    try:
+        row = session.get(model, uuid.UUID(str(value)))
+        return (row.url or row.title or None) if row is not None else None
+    except Exception:
+        log.exception("feed subject lookup (%s) failed for job %s", key, job.id)
+        return None
+
+
 def _subject(session: Session, job: Job) -> str:
-    """The payload's own URL (a child page carries its page URL), else the resource's URL, else its title; else
-    the job type's label."""
+    """What the line is about, most specific first: the payload's own URL (a child page carries its page URL),
+    the document being indexed, the video (one playlist resource has many), the resource; else the job type's
+    label."""
     p = job.payload or {}
     if p.get("url"):
         return p["url"]
-    try:
-        for key, model in (("resource_id", Resource), ("document_id", Document)):
-            if p.get(key):
-                row = session.get(model, uuid.UUID(str(p[key])))
-                if row is not None and (row.url or row.title):
-                    return row.url or row.title
-    except Exception:
-        log.exception("feed subject lookup failed for job %s", job.id)
-    return LABELS.get(job.type, job.type)
+    named = _named(session, job, Document, "document_id")
+    if named:
+        return named
+    if p.get("video_id"):
+        return f"https://www.youtube.com/watch?v={p['video_id']}"
+    return _named(session, job, Resource, "resource_id") or LABELS.get(job.type, job.type)
+
+
+def _lower_first(text: str) -> str:
+    """'The video has no captions' -> 'the video has no captions'; 'YouTube ...' keeps its capital."""
+    first = text.split(" ", 1)[0]
+    if first[:1].isupper() and first[1:].islower():  # a plain capitalised word, not a name like YouTube or PDF
+        return text[0].lower() + text[1:]
+    return text
 
 
 def _skipped(subject: str, code: str) -> str:
@@ -113,10 +143,15 @@ def _done(job_type: str, subject: str, result: dict | None) -> tuple[str, str]:
     if job_type == "fetch_page" and "words" in r:
         return f"{subject}: {_plural(int(r['words']), 'word')} extracted", "ok"
     if job_type == "expand_playlist" and "videos" in r:
+        if not int(r["videos"]):
+            return f"{subject}: {_lower_first(REASONS['empty_playlist'])}", "warn"
         return f"{subject}: {_plural(int(r['videos']), 'video')} found", "ok"
     if job_type == "video" and r.get("transcript_route"):
         seg = f", segments from {r['segment_route']}" if r.get("segment_route") else ""
         return f"{subject}: transcript via {r['transcript_route']}{seg}", "ok"
+    if job_type == "video" and "transcript_route" in r:  # indexed from its title and description only
+        why = f" ({_lower_first(REASONS.get(r['reason'], r['reason']))})" if r.get("reason") else ""
+        return f"{subject}: no transcript{why} → title only", "warn"
     if job_type == "pdf" and "pages" in r:
         return f"{subject}: {_plural(int(r['pages']), 'page')}", "ok"
     if job_type == "github_repo" and "files" in r:
@@ -124,6 +159,17 @@ def _done(job_type: str, subject: str, result: dict | None) -> tuple[str, str]:
     if job_type == "chunk_embed" and "chunks" in r:
         return f"{subject}: {_plural(int(r['chunks']), 'chunk')} embedded", "ok"
     return f"{subject}: done", "info"
+
+
+# The errors handlers raise with their own words; only these messages reach a line.
+OWN_ERRORS = ("PermanentError", "RetryableError")
+_ERROR = re.compile(r"([A-Za-z_]\w*):(?: (.*))?", re.DOTALL)
+
+
+def _error_parts(error: str | None) -> tuple[str | None, str]:
+    """('PermanentError', '404') from the worker's 'PermanentError: 404'; (None, '') when it has no type name."""
+    m = _ERROR.fullmatch(error or "")
+    return (m.group(1), (m.group(2) or "").strip()) if m else (None, "")
 
 
 def describe(session: Session, job: Job, status: str, result: dict | None, error: str | None
@@ -137,12 +183,17 @@ def describe(session: Session, job: Job, status: str, result: dict | None, error
     if status == "done":
         text, level = _done(job.type, subject, result)
         return actor, text, level
+    kind, message = _error_parts(error)
+    if kind not in OWN_ERRORS:  # any other error's text may carry SQL, parameters, hosts or paths: name its type
+        if status == "retry":
+            return actor, f"{subject}: temporary error, will retry", "warn"
+        return actor, f"{subject}: failed (internal error{f': {kind}' if kind else ''})", "error"
     from backend.core.redact import redact
 
-    err = redact(error or "error")
+    msg = redact(message)
     if status == "retry":
-        return actor, f"{subject}: {err}, will retry", "warn"
-    return actor, f"{subject}: failed: {err}", "error"
+        return actor, f"{subject}: {msg or 'temporary error'}, will retry", "warn"
+    return actor, f"{subject}: failed" + (f": {msg}" if msg else ""), "error"
 
 
 def job_hook(engine: Engine, job: Job, status: str, result: dict | None, error: str | None) -> None:

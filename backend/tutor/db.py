@@ -17,7 +17,8 @@ CONNECT_ARGS = {"connect_timeout": 5}
 
 
 def make_engine(url: str) -> Engine:
-    return create_engine(url, pool_pre_ping=True, connect_args=dict(CONNECT_ARGS))
+    # hide_parameters: a statement's bound values (page text, URLs) never appear in an error's message
+    return create_engine(url, pool_pre_ping=True, hide_parameters=True, connect_args=dict(CONNECT_ARGS))
 
 
 @contextmanager

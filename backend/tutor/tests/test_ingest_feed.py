@@ -50,10 +50,43 @@ def test_emit_clips_text(engine, rid):
     assert len(row["text"]) == 300 and row["text"].endswith("…")
 
 
-def test_emit_never_raises(engine, caplog):
-    with caplog.at_level(logging.ERROR):
+def test_emit_for_a_deleted_roadmap_logs_one_debug_line(engine, caplog):
+    """A roadmap deleted mid-ingest: the insert breaks its foreign key. That is expected, not an error."""
+    with caplog.at_level(logging.DEBUG, logger=feed.log.name):
         assert feed.emit(engine, uuid.uuid4(), "page", "orphan") is None
-    assert any(r.levelno == logging.ERROR for r in caplog.records)
+    mine = [r for r in caplog.records if r.name == feed.log.name]
+    assert len(mine) == 1 and mine[0].levelno == logging.DEBUG and mine[0].exc_info is None
+
+
+def test_emit_never_raises(engine, rid, caplog, monkeypatch):
+    class Broken:
+        def __init__(self, *a, **k):
+            raise RuntimeError("database down")
+
+    monkeypatch.setattr(feed, "Session", Broken)
+    with caplog.at_level(logging.ERROR):
+        assert feed.emit(engine, rid, "page", "line") is None
+    assert any(r.levelno == logging.ERROR and r.exc_info for r in caplog.records)
+
+
+def test_emit_takes_the_roadmap_lock_before_inserting(engine, rid):
+    """Per-roadmap inserts commit in id order (an advisory lock held to commit), so a reader resuming from the
+    last id it saw never skips a lower id that committed late."""
+    from sqlalchemy import event
+
+    seen = []
+
+    def spy(conn, cursor, statement, params, context, executemany):
+        seen.append(statement)
+
+    event.listen(engine, "before_cursor_execute", spy)
+    try:
+        feed.emit(engine, rid, "page", "line")
+    finally:
+        event.remove(engine, "before_cursor_execute", spy)
+    lock = next(i for i, st in enumerate(seen) if "pg_advisory_xact_lock" in st)
+    insert = next(i for i, st in enumerate(seen) if st.lstrip().upper().startswith("INSERT INTO INGEST_EVENTS"))
+    assert lock < insert
 
 
 def test_events_go_with_their_roadmap(engine, rid):
@@ -78,7 +111,7 @@ def test_unknown_level_or_actor_is_rejected_before_writing(engine, rid, caplog):
 from backend.tutor.jobs import queue  # noqa: E402
 from backend.tutor.jobs.queue import PermanentError, RetryableError  # noqa: E402
 from backend.tutor.jobs.worker import JobContext, run_until_idle  # noqa: E402
-from backend.tutor.models import Job, Resource  # noqa: E402
+from backend.tutor.models import Document, Job, Resource  # noqa: E402
 
 URL = "https://kubernetes.io/docs/concepts/workloads/pods/"
 
@@ -101,10 +134,19 @@ DESCRIBE_CASES = [
     ("ingest_resource", "done", {"enqueued": "fetch_page"}, None, "resource", "routed to", "info"),
     ("ingest_resource", "done", {"outcome": "no_url"}, None, "resource", "No URL chosen", "warn"),
     ("fetch_page", "done", {"weird": 1}, None, "page", "done", "info"),
-    ("fetch_page", "retry", None, "RetryableError: timeout", "page", "will retry", "warn"),
-    ("pdf", "retry", None, "RetryableError: timeout", "pdf", "will retry", "warn"),
-    ("fetch_page", "dead", None, "PermanentError: 404", "page", "failed: PermanentError: 404", "error"),
-    ("github_repo", "dead", None, "PermanentError: 404", "repo", "failed: PermanentError: 404", "error"),
+    ("video", "done", {"transcript_route": None, "segment_route": "whole", "reason": "no_captions"}, None, "video",
+     ": no transcript (the video has no captions) → title only", "warn"),
+    ("video", "done", {"transcript_route": None, "segment_route": "whole", "reason": "captions_blocked"}, None,
+     "video", ": no transcript (YouTube blocked the captions request) → title only", "warn"),
+    ("expand_playlist", "done", {"videos": 0}, None, "playlist", ": the playlist is empty", "warn"),
+    ("fetch_page", "retry", None, "RetryableError: timeout", "page", ": timeout, will retry", "warn"),
+    ("pdf", "retry", None, "RetryableError: timeout", "pdf", ": timeout, will retry", "warn"),
+    ("fetch_page", "dead", None, "PermanentError: 404", "page", ": failed: 404", "error"),
+    ("github_repo", "dead", None, "PermanentError: 404", "repo", ": failed: 404", "error"),
+    ("fetch_page", "dead", None, "PermanentError: ", "page", ": failed", "error"),
+    ("fetch_page", "dead", None, "KeyError: 'video_id'", "page", ": failed (internal error: KeyError)", "error"),
+    ("fetch_page", "retry", None, "KeyError: 'video_id'", "page", ": temporary error, will retry", "warn"),
+    ("fetch_page", "dead", None, None, "page", ": failed (internal error)", "error"),
 ]
 
 
@@ -115,6 +157,57 @@ def test_describe_lines(engine, rid, type_, status, result, error, actor, contai
     assert got is not None
     assert got[0] == actor and contains in got[1] and got[2] == level
     assert got[1].startswith(URL)
+    if contains.startswith(": "):  # the whole line
+        assert got[1] == URL + contains
+
+
+SQL_ERROR = ('IntegrityError: (psycopg.errors.UniqueViolation) duplicate key value violates unique constraint '
+             '"uq_sections"\nDETAIL:  Key (id)=(secret-section) already exists.\n'
+             '[SQL: INSERT INTO sections (id, text) VALUES (%(id)s, %(text)s)]\n'
+             "[parameters: {'id': 'secret-section', 'text': 'PAGE CONTENT from db.internal:5432'}]")
+
+
+@pytest.mark.parametrize("status,want,level", [
+    ("dead", ": failed (internal error: IntegrityError)", "error"),
+    ("retry", ": temporary error, will retry", "warn"),
+])
+def test_internal_error_text_never_reaches_the_feed(engine, rid, status, want, level):
+    with session_scope(engine) as s:
+        actor, text, got_level = feed.describe(s, _job("fetch_page", rid, {"url": URL}), status, None, SQL_ERROR)
+    assert text == URL + want and got_level == level
+    for leak in ("[SQL", "parameters", "secret-section", "PAGE CONTENT", "db.internal", "duplicate key"):
+        assert leak not in text
+
+
+def test_internal_error_from_a_handler_is_hidden(engine, rid):
+    """The worker formats the error as `TypeName: message` before the hook sees it; a SQLAlchemy error's
+    message carries the statement and its parameters, and none of it may reach a line."""
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    with Session(engine) as s:
+        queue.enqueue(s, type="fetch_page", roadmap_id=rid, payload={"url": URL}, key=f"fp-int:{rid}",
+                      max_attempts=1)
+        s.commit()
+
+    def handler(c, j):
+        raise IntegrityError("INSERT INTO sections (text) VALUES (%(text)s)", {"text": "PAGE CONTENT"},
+                             Exception("duplicate key"))
+
+    run_until_idle(_spy_ctx(engine), {"fetch_page": handler}, roadmap_id=rid, on_job=feed.job_hook)
+    with session_scope(engine) as s:
+        (row,) = feed.events_after(s, rid)
+    assert row["text"] == f"{URL}: failed (internal error: IntegrityError)" and row["level"] == "error"
+
+
+def test_engine_hides_statement_parameters(engine):
+    from backend.tutor.db import make_engine
+
+    eng = make_engine(engine.url.render_as_string(hide_password=False))
+    try:
+        assert eng.hide_parameters is True
+    finally:
+        eng.dispose()
 
 
 @pytest.mark.parametrize("type_", ["agent_plan", "agent_recover", "summarize_document", "recheck",
@@ -141,10 +234,32 @@ def test_describe_names_the_resource(engine, rid):
             s, _job("fetch_page", rid, {"resource_id": str(rid_res), "url": URL + "child/", "depth": 1}),
             "done", {"words": 10}, None)
         bare = feed.describe(s, _job("fetch_page", rid, {}), "done", {"words": 10}, None)
+        # a playlist's videos each name their own video, not the playlist resource
+        video = feed.describe(s, _job("video", rid, {"resource_id": str(rid_res), "video_id": "dQw4w9WgXcQ",
+                                                     "playlist_id": "PL1"}), "done", {"transcript_route": "captions"},
+                              None)
+        doc = Document(roadmap_id=rid, resource_id=rid_res, url=URL + "doc/", kind="page", title="Doc")
+        untitled_doc = Document(roadmap_id=rid, resource_id=rid_res, url="", kind="page", title="Only a title")
+        s.add_all([doc, untitled_doc])
+        s.flush()
+        index = feed.describe(s, _job("chunk_embed", rid, {"resource_id": str(rid_res), "document_id": str(doc.id)}),
+                              "done", {"chunks": 3}, None)
+        index_title = feed.describe(
+            s, _job("chunk_embed", rid, {"resource_id": str(rid_res), "document_id": str(untitled_doc.id)}),
+            "done", {"chunks": 3}, None)
+        # one failing lookup does not skip the next
+        bad_doc = feed.describe(s, _job("chunk_embed", rid, {"resource_id": str(rid_res), "document_id": "nope"}),
+                                "done", {"chunks": 3}, None)
+        bare_index = feed.describe(s, _job("chunk_embed", rid, {}), "done", {"chunks": 3}, None)
     assert by_url[1].startswith(URL)
     assert child[1].startswith(URL + "child/")  # the child page, not the root resource
     assert by_title[1].startswith("A book")
     assert bare[1].startswith("page")
+    assert video[1].startswith("https://www.youtube.com/watch?v=dQw4w9WgXcQ: ")
+    assert index[1].startswith(URL + "doc/: ")
+    assert index_title[1].startswith("Only a title: ")
+    assert bad_doc[1].startswith(URL + ": ")
+    assert bare_index[1].startswith("index: ")
 
 
 def _spy_ctx(engine):
@@ -173,6 +288,7 @@ def test_retry_then_dead_lines(engine, rid, monkeypatch):
     with session_scope(engine) as s:
         rows = feed.events_after(s, rid)
     assert [r["level"] for r in rows] == ["warn", "warn", "error"]
+    assert [r["text"] for r in rows] == [f"{URL}: timeout, will retry"] * 2 + [f"{URL}: failed: 404"]
     assert all(r["actor"] == "page" for r in rows)
 
 
