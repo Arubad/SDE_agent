@@ -170,6 +170,20 @@ def test_model_unavailable_is_retryable(engine, monkeypatch):
         summarize_document(_ctx(engine), _job(doc))
 
 
+def test_used_up_demo_budget_is_permanent_not_retried(engine, monkeypatch):
+    from backend.tutor.demo.state import BudgetUsedUp
+    from backend.tutor.jobs.queue import PermanentError
+
+    doc, _ = _doc(engine, 2)
+
+    def spent(**kw):
+        raise BudgetUsedUp("This demo's budget is used up.")
+
+    monkeypatch.setattr(summaries, "haiku_json", spent)
+    with pytest.raises(PermanentError, match="This demo's budget is used up."):
+        summarize_document(_ctx(engine), _job(doc))
+
+
 def test_chunk_embed_enqueues_summaries_once_indexed(engine):
     with session_scope(engine) as s:
         rm = create_roadmap(s, slug="ce", title="ce", source_text="x")

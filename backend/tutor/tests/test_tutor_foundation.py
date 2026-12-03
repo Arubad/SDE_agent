@@ -155,3 +155,22 @@ def test_saver_roundtrip_and_delete(db_url):
             assert (await graph.aget_state(cfg)).values == {}
 
     asyncio.run(run())
+
+
+def test_llm_retry_never_retries_a_used_up_budget(monkeypatch):
+    from backend.tutor.demo.state import BudgetUsedUp
+
+    slept, calls = [], []
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+
+    async def spent():
+        calls.append(1)
+        raise BudgetUsedUp("This demo's budget is used up.")
+
+    with pytest.raises(BudgetUsedUp):
+        asyncio.run(with_llm_retry(spent))
+    assert calls == [1] and slept == []

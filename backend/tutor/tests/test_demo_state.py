@@ -1,0 +1,144 @@
+"""Demo state: ticket, pass, clock, spend gate and the one-roadmap limit."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import text
+
+from backend.core import llm, trace
+from backend.tutor.db import session_scope
+from backend.tutor.demo import state
+from backend.tutor.repo import create_roadmap
+
+NOW = datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _clean(engine):
+    def wipe():
+        with session_scope(engine) as s:
+            s.execute(text("DELETE FROM demo_state"))
+            s.execute(text("DELETE FROM roadmaps"))
+    wipe()
+    yield
+    wipe()
+
+
+def _start(engine, **kw):
+    with session_scope(engine) as s:
+        return state.start(s, budget_usd=kw.pop("budget_usd", 1.0), seed_slug="kubernetes", now=NOW, **kw)
+
+
+def test_ticket_is_single_use_and_expires(engine):
+    ticket = _start(engine)
+    with session_scope(engine) as s:
+        raw_pass, _ = state.redeem(s, ticket, NOW)
+        assert raw_pass and raw_pass != ticket
+    with session_scope(engine) as s:
+        with pytest.raises(state.Refused) as e:
+            state.redeem(s, ticket, NOW)
+        assert str(e.value) == "invalid"
+    ticket = _start(engine)
+    with session_scope(engine) as s:
+        with pytest.raises(state.Refused) as e:
+            state.redeem(s, ticket, NOW + timedelta(minutes=10, seconds=1))
+        assert str(e.value) == "expired"
+    with session_scope(engine) as s:
+        with pytest.raises(state.Refused) as e:
+            state.redeem(s, "nope", NOW)
+        assert str(e.value) == "invalid"
+
+
+def test_only_hashes_are_stored(engine):
+    ticket = _start(engine)
+    with session_scope(engine) as s:
+        raw_pass, _ = state.redeem(s, ticket, NOW)
+    with session_scope(engine) as s:
+        row = s.execute(text("SELECT ticket_sha256, pass_sha256 FROM demo_state")).one()
+    assert ticket not in row and raw_pass not in row and len(row[0]) == 64 and len(row[1]) == 64
+
+
+def test_redeem_sets_45_minute_end(engine):
+    ticket = _start(engine)
+    with session_scope(engine) as s:
+        _, ends_at = state.redeem(s, ticket, NOW)
+    assert ends_at == NOW + timedelta(minutes=45)
+
+
+def test_check_pass_states(engine):
+    ticket = _start(engine)
+    with session_scope(engine) as s:
+        raw_pass, ends_at = state.redeem(s, ticket, NOW)
+    with session_scope(engine) as s:
+        assert state.check_pass(s, raw_pass, NOW + timedelta(minutes=1)) == "ok"
+        assert state.check_pass(s, "wrong", NOW) == "invalid"
+        assert state.check_pass(s, None, NOW) == "invalid"
+        assert state.check_pass(s, raw_pass, ends_at) == "ended"
+
+
+def test_status_ended_when_nobody_signs_in(engine):
+    _start(engine)
+    with session_scope(engine) as s:
+        before = state.status(s, NOW + timedelta(minutes=5))
+        after = state.status(s, NOW + timedelta(minutes=10, seconds=1))
+    assert before["ended"] is False and before["active"] is True
+    assert after["ended"] is True
+    assert before["budget_left_usd"] == pytest.approx(1.0)
+    assert before["signin_deadline"] == (NOW + timedelta(minutes=10)).isoformat()
+
+
+def test_record_spend_accumulates(engine):
+    _start(engine)
+    for _ in range(3):
+        state.record_spend(engine, 0.1)
+    with session_scope(engine) as s:
+        st = state.status(s, NOW)
+    assert st["spent_usd"] == pytest.approx(0.3)
+    assert st["budget_left_usd"] == pytest.approx(0.7)
+
+
+def test_gate_refuses_after_budget(engine):
+    _start(engine, budget_usd=0.10)
+    state.gate(engine)
+    state.record_spend(engine, 0.10)
+    with pytest.raises(state.BudgetUsedUp) as e:
+        state.gate(engine)
+    assert str(e.value) == "This demo's budget is used up."
+    assert isinstance(e.value, llm.LLMUnavailable)
+
+
+def test_no_demo_row_means_no_gate_and_no_limit(engine):
+    state.gate(engine)
+    state.record_spend(engine, 5.0)
+    with session_scope(engine) as s:
+        create_roadmap(s, slug="one-rm", title="One", source_text="x")
+        create_roadmap(s, slug="two-rm", title="Two", source_text="x")
+        assert state.status(s, NOW)["active"] is False
+
+
+def test_second_roadmap_refused_in_demo(engine):
+    with session_scope(engine) as s:
+        create_roadmap(s, slug="kubernetes", title="K8s", source_text="x")
+    _start(engine)
+    with session_scope(engine) as s:
+        create_roadmap(s, slug="mine", title="Mine", source_text="x")
+    with session_scope(engine) as s:
+        with pytest.raises(state.DemoLimit) as e:
+            create_roadmap(s, slug="another", title="Another", source_text="x")
+        assert str(e.value) == "A demo can add one new roadmap."
+        assert isinstance(e.value, ValueError)
+
+
+def test_install_gates_and_records_llm_spans(engine, monkeypatch):
+    monkeypatch.setattr(trace, "span_cost", lambda attrs: 0.10)
+    _start(engine, budget_usd=0.10)
+    remove = state.install(engine)
+    try:
+        with trace.Trace().span("x", kind="llm"):
+            pass
+        with pytest.raises(state.BudgetUsedUp):
+            with trace.Trace().span("y", kind="llm"):
+                pass
+    finally:
+        remove()
+    with trace.Trace().span("z", kind="llm"):
+        pass

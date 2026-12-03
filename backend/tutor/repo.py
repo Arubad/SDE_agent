@@ -7,7 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.tutor.models import Roadmap
+from backend.tutor.demo.state import DEMO_LIMIT_MESSAGE, DemoLimit
+from backend.tutor.models import DemoState, Roadmap
 
 SLUG_RE = r"^[a-z0-9][a-z0-9-]{1,62}$"
 MAX_SOURCE_CHARS = 200_000
@@ -36,6 +37,9 @@ def create_roadmap(session: Session, *, slug: str, title: str, source_text: str)
             value.encode("utf-8")
         except UnicodeEncodeError:
             raise ValueError(f"{label} contains characters that cannot be stored as valid text.") from None
+    demo_seed = session.scalar(select(DemoState.seed_slug))
+    if demo_seed is not None and session.scalar(select(Roadmap.id).where(Roadmap.slug != demo_seed).limit(1)):
+        raise DemoLimit(DEMO_LIMIT_MESSAGE)
     roadmap = Roadmap(slug=slug, title=title.strip(), source_text=source_text)
     session.add(roadmap)
     try:

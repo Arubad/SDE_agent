@@ -209,6 +209,24 @@ class IngestEvent(Base):
     level: Mapped[str] = mapped_column(Text, nullable=False, default="info", server_default="info")
 
 
+class DemoState(Base):
+    """The single row of a live demo; no row means this is not a demo. Only hashes of the ticket and pass are kept."""
+
+    __tablename__ = "demo_state"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_demo_state_single_row"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    budget_usd: Mapped[float] = mapped_column(Numeric(8, 4), nullable=False)
+    spent_usd: Mapped[float] = mapped_column(Numeric(10, 6), nullable=False, default=0, server_default="0")
+    minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    signin_deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ticket_sha256: Mapped[str] = mapped_column(Text, nullable=False)
+    pass_sha256: Mapped[str | None] = mapped_column(Text)
+    seed_slug: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class McpServerState(Base):
     """A per-server on/off override; no row means the registry's `enabled_default` applies."""
 

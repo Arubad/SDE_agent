@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from backend.core.llm import LLMUnavailable, haiku_json
 from backend.core.trace import current_trace
 from backend.tutor.db import session_scope
+from backend.tutor.demo.state import BudgetUsedUp
 from backend.tutor.jobs.queue import PermanentError, RetryableError
 from backend.tutor.models import Document, Section
 from backend.tutor.untrusted import wrap
@@ -162,6 +163,9 @@ def summarize_document(ctx, job) -> dict:
         try:
             reply = haiku_json(system=SUMMARY_SYSTEM, prompt=_prompt(doc, batch, want_card), schema=schema,
                                effort="low", max_tokens=4000, span_name="summarize_sections")
+        except BudgetUsedUp as e:  # a spent demo budget will not come back: end the job, do not retry
+            _remember_spend(ctx.engine, job, _cost(trace) - base)
+            raise PermanentError(str(e)) from e
         except LLMUnavailable as e:
             _remember_spend(ctx.engine, job, _cost(trace) - base)
             raise RetryableError(f"summaries: model unavailable: {e}") from e

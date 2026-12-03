@@ -8,6 +8,7 @@ from typing import TypeVar
 
 from backend.core.llm import LLMUnavailable
 from backend.core.trace import Trace
+from backend.tutor.demo.state import BudgetUsedUp
 
 T = TypeVar("T")
 
@@ -53,6 +54,8 @@ async def with_llm_retry(fn: Callable[[], Awaitable[T]], *, delays: tuple[float,
     for delay in RETRY_DELAYS if delays is None else delays:
         try:
             return await fn()
+        except BudgetUsedUp:
+            raise  # a spent demo budget will not come back: no waiting
         except LLMUnavailable:
             await asyncio.sleep(delay)
     return await fn()

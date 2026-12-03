@@ -416,7 +416,8 @@ def test_migration_0015_round_trip(fresh_db_url):
 
     from backend.tutor.db import _config
 
-    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0015"
+    script = ScriptDirectory.from_config(_config(fresh_db_url))
+    assert "0015" in {r.revision for r in script.walk_revisions()}
     eng = create_engine(fresh_db_url)
     try:
         migrate(fresh_db_url)
@@ -431,5 +432,27 @@ def test_migration_0015_round_trip(fresh_db_url):
         assert not inspect(eng).has_table("ingest_events")
         migrate(fresh_db_url)
         assert inspect(eng).has_table("ingest_events")
+    finally:
+        eng.dispose()
+
+
+def test_migration_0016_round_trip(fresh_db_url):
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine
+
+    from backend.tutor.db import _config
+
+    assert ScriptDirectory.from_config(_config(fresh_db_url)).get_current_head() == "0016"
+    eng = create_engine(fresh_db_url)
+    try:
+        migrate(fresh_db_url)
+        insp = inspect(eng)
+        assert {c["name"] for c in insp.get_columns("demo_state")} == {
+            "id", "budget_usd", "spent_usd", "minutes", "signin_deadline", "redeemed_at", "ends_at",
+            "ticket_sha256", "pass_sha256", "seed_slug"}
+        downgrade(fresh_db_url, "0015")
+        assert not inspect(eng).has_table("demo_state")
+        migrate(fresh_db_url)
+        assert inspect(eng).has_table("demo_state")
     finally:
         eng.dispose()
