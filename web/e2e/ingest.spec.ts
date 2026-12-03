@@ -90,6 +90,8 @@ test("agent proposal can be approved", async ({ page }) => {
 
   const progress = page.getByTestId("ingest-progress");
   await expect(progress).toBeVisible();
+  // The resource list sits in the collapsed "Jobs and resources" section under the live feed.
+  await progress.getByText("Jobs and resources").click();
   await expect(progress.getByRole("listitem").filter({ hasText: "Kubernetes introduction" })).toBeVisible();
 
   await expect(report).toBeVisible(SETTLE);
@@ -111,7 +113,8 @@ test("a 401 on the progress stream returns to the passcode screen", async ({ pag
     }),
   );
   let streamRequests = 0;
-  await page.route(`**/api/roadmaps/${fake}/events`, (route) => {
+  // Match the path only: the stream URL carries `?after=<last line id>`, which a glob would not match.
+  await page.route((url) => url.pathname === `/api/roadmaps/${fake}/events`, (route) => {
     streamRequests += 1;
     return route.fulfill({ status: 401, json: { error: "Passcode required" } });
   });
