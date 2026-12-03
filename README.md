@@ -324,12 +324,15 @@ roadmap) plans the crawl and looks for skills with too little material. Its prop
 approve them.
 
 **Live feed.** While a roadmap ingests, the progress view shows a feed above the job table: stage chips, elapsed
-time and spend, and one line per event. Lines come from the job workers (one per finished job), the ingestion agent
-(each tool call and its result, plus a run line with its cost) and the stages (plan queued, gap check, then ready,
-ready with gaps or failed). A line carries only what the ingestion report would show (URLs, titles, counts,
-outcomes, reasons), never page content, transcripts or prompts, and is clipped to 300 characters. Lines are stored in
-Postgres and deleted with their roadmap. `GET /api/roadmaps/{slug}/events` streams them as `step` events with SSE ids;
-a client that drops resumes with `?after=<last id>`.
+time for the current run and spend, and one line per event. Lines come from the job workers (one per finished job
+attempt), the ingestion agent (each tool call and its result, plus a run line with its cost) and the stages (plan
+queued or proposal resumed, all jobs finished, then ready, ready with gaps or failed). A line carries only what the
+ingestion report would show (URLs, titles, counts, outcomes, reasons), never page content, transcripts or prompts,
+and is clipped to 300 characters. A failed job shows the worker's own short reason (with secrets and emails
+redacted); any other error shows only its type, never its message. Lines are stored in Postgres and deleted with
+their roadmap. Once the roadmap settles, the feed stays on the report screen under "How this roadmap was built".
+`GET /api/roadmaps/{slug}/events` streams them as `step` events with SSE ids, then `done` once the roadmap has settled
+and no new line follows; a client that drops resumes with `?after=<last id>`.
 
 **Tutor.** Once a roadmap is ingested, a LangGraph tutor (Claude Haiku) teaches from it. What works today:
 - the teacher answers from the roadmap first and uses the web tools only for gaps, with labelled roadmap and web
