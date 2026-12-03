@@ -101,7 +101,10 @@ From `demo-worker/` (run `npm install` first):
 3. `npx wrangler login`.
 4. In `wrangler.toml`, uncomment `OWNER_TZ` and set your IANA zone (for example `Europe/London`). It sets the clock
    times in the Telegram summary; the default is `Europe/London`.
-5. Set the three secrets. Wrangler prompts for each value:
+5. `npm run deploy`. If it complains about skipped install scripts, run `npm approve-scripts` in `demo-worker/` for the
+   packages npm names (or `--all`), then deploy again. Deploy before setting the secrets: on a Worker that doesn't
+   exist yet, `wrangler secret put` asks whether to create a draft Worker.
+6. Set the three secrets. Wrangler prompts for each value:
 
    ```bash
    npx wrangler secret put TELEGRAM_BOT_TOKEN
@@ -109,11 +112,14 @@ From `demo-worker/` (run `npm install` first):
    npx wrangler secret put DEMO_SHARED_SECRET
    ```
 
-   Generate the shared secret with `openssl rand -hex 32` and keep it for the next step.
-6. `npm run deploy`. If it complains about skipped install scripts, run `npm approve-scripts` in `demo-worker/` for the
-   packages npm names (or `--all`), then deploy again.
+   Generate the shared secret with `openssl rand -hex 32` and keep it for the next step. Each `secret put` takes
+   effect on the deployed Worker; no second deploy is needed.
 7. Put the printed `https://<your-worker>.workers.dev` address into `demo.env` as `DEMO_WORKER_URL`, and the same
    secret value as `DEMO_SHARED_SECRET`.
+
+Keep the laptop's clock synced (automatic time on). `./demo` signs each call with the current time and the Worker
+refuses a signature more than 60 seconds off with `401`, so a clock that has drifted shows up as
+`Worker /live failed after 4 attempts (HTTP 401)` and no visitor gets the link.
 
 ### 5. The waiting page
 
@@ -159,6 +165,9 @@ up.
    `ingestion finished`, `80% of the budget used`, `5 minutes left`).
 6. When the demo ends (`The demo ended (time|budget|no_signin).`) it keeps the Funnel up for 45 seconds so the
    visitor's page shows that it ended, then tears down. Ctrl+C, the terminal closing or an error tear down at once.
+
+If `./demo up` fails before it posts `/live` (or you run `./demo down` then), the visitor who asked keeps waiting: the
+Telegram summary gets `./demo stopped before going live (<reason>)` and the next `./demo up` still reaches them.
 
 Teardown posts `/offline`, turns the Funnel off, runs `docker compose down -v` on the demo project and appends the
 spend to the ledger (`Recorded $0.71 (time). This month: $3.40 of $10.00.`). A step that fails is printed in red as
@@ -230,7 +239,10 @@ mounted profile or an exported cookie file) that isn't built.
 - **Keep Workers observability and tracing off** for the demo Worker. The Worker's outbound Telegram requests have the
   bot token in the URL, so logging or tracing them would store the token.
 - **Optional:** add a Cloudflare WAF rate-limiting rule on `/status`, which the waiting page polls. The Worker already
-  limits `/request`, `/lead` and `/event`.
+  limits `/request` (5 an hour per client, and 20 new requests an hour overall), `/lead` and `/event`.
+- **The Durable Object keeps 30 days of history.** It uses SQLite storage, which Cloudflare keeps for point-in-time
+  recovery for 30 days, so deleted state (the request log lines, the rate-limit counters and their salt) stays
+  recoverable that long. Only your Cloudflare account can read or restore it. Lead emails are never stored.
 - **`./demo up` builds whatever is in the working tree**: any branch, uncommitted changes included. Check out what you
   mean to show first.
 - **The cost gate checks before a call, not during it**, so concurrent calls can overshoot $1 by a few cents.
@@ -259,11 +271,19 @@ announce. Change both together. The strings today:
 | waiting | Trying to contact the owner to set up the demo tunnel… |
 | live (banner, video playing) | The live demo is ready, with the button "Open the live demo" |
 | live (redirect) | The live demo is ready, then "Opening…" |
-| unavailable (after 10 minutes) | The owner couldn't be reached right now and will contact you soon |
+| unavailable (after 10 minutes, or too many requests) | The owner couldn't be reached right now and will contact you soon |
 | busy | A demo is in progress, try again in a bit |
+| busy, then free again | The demo is free now, with the button "Try again" |
+| ended (after the visitor's demo) | This demo has ended. Thanks for trying it! |
 | error | The demo service can't be reached right now. Retrying… |
+| polling stopped (after an hour) | Check again |
 | video button | Watch the pre-recorded project instead |
 | email form | Your email, so the owner can reach you |
+
+The page polls every 4 seconds while the visitor's request waits or is live, and every 60 seconds in the unavailable,
+busy and free views; after an hour of the slower polling it stops and shows "Check again". When the page is shown
+again (phone unlocked, tab switched back, Back button) it polls at once, and if the Worker dropped the visitor's
+request meanwhile, or a demo went live that nobody holds, it asks again by itself, at most 3 times per page load.
 
 After a change, push the portfolio and check `https://arubad.github.io/demo/roadmap-tutor/?v=2` (bump the number to
 get past the cache).
@@ -280,12 +300,13 @@ Checks for you to do, once, with the real setup:
    `PRICE_TABLE_JSON` in `demo.env` (a JSON object of model name to `input`, `output`, `cache_read`,
    `cache_write_5m`, `cache_write_1h` USD per million tokens; see `backend/core/cost.py`).
 3. **No stray keys.** While a demo runs, list the variable **names** in the demo api container's environment.
-   This prints names only, never values (a plain `docker inspect` would print the API keys):
+   This prints names only, never values (a plain `docker inspect` would print the API keys); the template cuts each
+   entry at its first `=` inside Docker, so no part of a value reaches the terminal:
 
    ```bash
-   docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' \
+   docker inspect -f '{{range .Config.Env}}{{println (index (split . "=") 0)}}{{end}}' \
      $(docker ps -q --filter label=com.docker.compose.project=roadmap-tutor-demo \
-                    --filter label=com.docker.compose.service=api) | cut -d= -f1
+                    --filter label=com.docker.compose.service=api)
    ```
 
    `PREMIUM_PASSCODE` and `GEMINI_API_KEY` must not be in the list.
@@ -311,14 +332,20 @@ Checks for you to do, once, with the real setup:
    EOF
    ```
 
-   All three should print `True`, and your Telegram chat should show one summary message that updates.
+   All three should print `True`, and your Telegram chat should show one summary message that updates. Then wait a
+   minute without calling the Worker again: the summary must end with the line
+   `demo ended: owner · spent $0.00 · month $0.00 of $10` (when the three calls beat Telegram, that final summary
+   can come as a second silent message instead of an edit). The Worker answers before its Telegram calls finish, so
+   this last update, with no call after it, is the only check that those calls complete once the reply has gone.
 7. **End to end from a phone on mobile data**, with the portfolio page pushed:
    1. The Telegram message arrives when you tap the card.
    2. You run `./demo up` and the phone is redirected and signed in.
    3. On a second try, start the video first: the banner appears instead of a redirect.
    4. On a third try, close the tab before starting: a "Visitor left before the demo" message arrives within about 2
       minutes.
-   5. Afterwards `./demo status` shows the stack down and the Funnel off.
+   5. On a fourth try, lock the phone for 3 minutes while it waits, then unlock it: Telegram shows "Visitor left
+      before the demo", then a new request, and the page is waiting again; `./demo up` still reaches it.
+   6. Afterwards `./demo status` shows the stack down and the Funnel off.
 
 ## Troubleshooting
 
