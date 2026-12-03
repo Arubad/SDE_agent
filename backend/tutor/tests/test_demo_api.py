@@ -64,8 +64,14 @@ def _signed_in(client, engine, budget_usd=1.0) -> dict:
 
 # ---- settings ------------------------------------------------------------------------------------------------
 
-def test_demo_settings_validation(monkeypatch):
-    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")  # so PUBLIC_MODE's own rules are satisfied
+@pytest.fixture(autouse=True)
+def no_owner_keys(monkeypatch):
+    """The test process loads backend/.env into config; a demo refuses these two (validate)."""
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+
+
+def test_demo_settings_validation(no_owner_keys):
     ok = {"DEMO_MODE": "true", "PUBLIC_BASE_URL": BASE_URL}
     s = load_settings(ok)
     s.validate()
@@ -83,6 +89,19 @@ def test_demo_settings_validation(monkeypatch):
         load_settings({**ok, "TRANSCRIPT_ROUTES": "captions,gemini"}).validate()
     with pytest.raises(SettingsError, match="DEMO_MODE"):
         load_settings({"DEMO_MODE": "maybe"})
+
+
+def test_demo_refuses_premium_passcode_and_gemini_key(no_owner_keys, monkeypatch):
+    ok = {"DEMO_MODE": "true", "PUBLIC_BASE_URL": BASE_URL}
+    load_settings(ok).validate()
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "pw123456")
+    with pytest.raises(SettingsError, match="DEMO_MODE=true refuses PREMIUM_PASSCODE"):
+        load_settings(ok).validate()
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "g-key")
+    with pytest.raises(SettingsError, match="DEMO_MODE=true refuses GEMINI_API_KEY"):
+        load_settings(ok).validate()
+    load_settings({}).validate()  # outside a demo both are fine
 
 
 # ---- redeem, the pass, status, health ------------------------------------------------------------------------

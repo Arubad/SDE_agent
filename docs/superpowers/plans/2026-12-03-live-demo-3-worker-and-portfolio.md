@@ -99,7 +99,7 @@ implements the **Worker contract** fixed in plan 2, Task 6: endpoints, bodies, s
     3. `npx wrangler login`.
     4. `npx wrangler secret put` for each of the three secrets.
     5. `npm run deploy`.
-    6. Put the `*.workers.dev` URL into `backend/.env.demo` and into the waiting page's `WORKER_URL`.
+    6. Put the `*.workers.dev` URL into `~/RoadmapTutor/demo/demo.env` and into the waiting page's `WORKER_URL`.
 
 - [ ] **Step 1: Write the failing test.** Add `"demo-worker/src/index.ts"` to `IGNORED` in
   `backend/tests/test_deploy_isolation.py`.
@@ -316,7 +316,7 @@ implements the **Worker contract** fixed in plan 2, Task 6: endpoints, bodies, s
 - [ ] **Step 1: Owner setup.** The owner follows `demo-worker/README.md`: BotFather, `npm run chat-id`,
   `wrangler login`, the three `wrangler secret put` commands, and `npm run deploy`. Don't type the owner's
   tokens; the owner pastes them into the Wrangler prompts. Then put the deployed URL into the waiting page's
-  `WORKER_URL` (commit in the portfolio repo) and into `backend/.env.demo` together with `DEMO_SHARED_SECRET`.
+  `WORKER_URL` (commit in the portfolio repo) and into `~/RoadmapTutor/demo/demo.env` together with `DEMO_SHARED_SECRET`.
 - [ ] **Step 2: Signed smoke test.** From the laptop, send `/live`, `/progress` and `/offline` with the plan 2 host
   client (`backend/tutor/demo/worker_client.py`) against the deployed Worker. Check the 200 answers, and that the
   owner's Telegram shows one summary message that updates.

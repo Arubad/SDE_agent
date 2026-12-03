@@ -7,6 +7,7 @@ import pytest
 from qdrant_client import QdrantClient
 from sqlalchemy import delete, select, text
 
+from backend.core import config
 from backend.tutor.__main__ import main
 from backend.tutor.db import session_scope
 from backend.tutor.demo import seed
@@ -18,6 +19,15 @@ from backend.tutor.repo import create_roadmap
 BODY = ("# Pods\n\nA pod runs containers.\n\n## Probes\n\n"
         + " ".join(f"Probe sentence {i} checks container health." for i in range(30))
         + "\n\n## Limits\n\n" + " ".join(f"Limit rule {i} caps memory and cpu use." for i in range(30)))
+
+
+@pytest.fixture(autouse=True)
+def demo_config(monkeypatch):
+    """The test process loads backend/.env into config. A demo refuses PREMIUM_PASSCODE and GEMINI_API_KEY, and
+    `demo start` needs a priced Haiku model."""
+    monkeypatch.setattr(config, "PREMIUM_PASSCODE", "")
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(config, "HAIKU_MODEL", "claude-haiku-5-5")
 
 
 @pytest.fixture

@@ -6,7 +6,9 @@
                                export the Kubernetes seed from the owner's stack to ~/RoadmapTutor/demo/seed.jsonl.gz
   ./demo status                is the demo stack up, does the Funnel serve 8100, what was spent this month
 
-Only `backend/.env.demo` is read (never `backend/.env`). Every `demo ...` command runs inside a container through
+Only the demo env file is read (never `backend/.env`): `~/RoadmapTutor/demo/demo.env`, beside the seed and the ledger
+and outside the repo, or `$DEMO_ENV_FILE` when that is set. Its absolute path goes to Compose as DEMO_ENV_FILE
+(compose.demo.yaml refuses to run without it). Every `demo ...` command runs inside a container through
 `docker compose exec -T api`. Everything external (subprocess, clock, sleep, HTTP, signals) is injected into `main`.
 """
 from __future__ import annotations
@@ -30,8 +32,9 @@ from backend.tutor.demo.ledger import Ledger, month_key
 from backend.tutor.demo.worker_client import WorkerClient
 
 ROOT = Path(__file__).resolve().parents[3]
-ENV_FILE = ROOT / "backend" / ".env.demo"
 DEMO_DIR = Path.home() / "RoadmapTutor" / "demo"
+DEFAULT_ENV_FILE = DEMO_DIR / "demo.env"
+ENV_EXAMPLE = "docker/demo.env.example"
 
 PORT = 8100
 SEED_SLUG = "kubernetes"
@@ -41,6 +44,7 @@ POLL_S = 15
 STATUS_FAILURES_MAX = 3  # consecutive unreadable `demo status` calls before the demo ends as an error
 FIVE_MINUTES_S = 300
 TEARDOWN_STATUS_TIMEOUT_S = 15
+LOG_TAIL_LINES = 40  # of the demo api's logs, printed when `compose up` fails
 FINISHED = {"ready", "ready_with_gaps", "failed"}
 
 DEMO_COMPOSE = ["docker", "compose", "-f", "compose.yaml", "-f", "compose.demo.yaml", "-p", "roadmap-tutor-demo"]
@@ -55,6 +59,12 @@ RED, YELLOW, RESET = "\033[31m", "\033[33m", "\033[0m"
 
 class DemoError(Exception):
     pass
+
+
+def env_file() -> Path:
+    """The demo env file: $DEMO_ENV_FILE when set, else demo.env in DEMO_DIR. Always absolute."""
+    override = os.environ.get("DEMO_ENV_FILE", "").strip()
+    return Path(override).expanduser().resolve() if override else (DEMO_DIR / "demo.env").resolve()
 
 
 class _OwnerStop(BaseException):
@@ -137,8 +147,16 @@ class Host:
     def _env(secret: str) -> dict:
         return {**os.environ, "SEARXNG_SECRET": secret}
 
+    @staticmethod
+    def _demo_compose_env(secret: str) -> dict:
+        """The demo project's Compose environment: the env file's absolute path (os.devnull when it is missing, so
+        `ps` and `down` still work; `up` checks for it first) and a whisper-enabled image build."""
+        path = env_file()
+        return {**os.environ, "SEARXNG_SECRET": secret, "INSTALL_WHISPER": "true",
+                "DEMO_ENV_FILE": str(path) if path.is_file() else os.devnull}
+
     def compose(self, args: list[str], *, secret: str, **kw):
-        return self.run(DEMO_COMPOSE + args, cwd=str(ROOT), env=self._env(secret), **kw)
+        return self.run(DEMO_COMPOSE + args, cwd=str(ROOT), env=self._demo_compose_env(secret), **kw)
 
     def demo_cli(self, args: list[str], *, secret: str, **kw):
         return self.compose(["exec", "-T", "api", *DEMO_CLI, *args], secret=secret, capture_output=True, text=True,
@@ -222,9 +240,9 @@ class Host:
         if not public:
             name = self.tailnet_name()
             if not name:
-                self.red("PUBLIC_BASE_URL is empty in backend/.env.demo and `tailscale status --json` gave no name.")
+                self.red(f"PUBLIC_BASE_URL is empty in {env_file()} and `tailscale status --json` gave no name.")
                 return 2
-            self.red("PUBLIC_BASE_URL is empty in backend/.env.demo. Add this line, then run ./demo up again:")
+            self.red(f"PUBLIC_BASE_URL is empty in {env_file()}. Add this line, then run ./demo up again:")
             print(f"PUBLIC_BASE_URL=https://{name}", flush=True)
             return 2
         seed = DEMO_DIR / "seed.jsonl.gz"
@@ -261,7 +279,8 @@ class Host:
         s.stack_started = True
         self.log("Starting the demo stack (this builds the image the first time)...")
         if self.compose(["up", "-d", "--build", "--wait"], secret=s.secret).returncode != 0:
-            raise DemoError("compose up failed")
+            self._print_api_logs(s.secret)
+            raise DemoError("compose up failed (the api's last log lines are above)")
 
         self.log("Importing the seed...")
         with seed.open("rb") as fh:
@@ -293,6 +312,16 @@ class Host:
             self.emit(url, sys.stdout)
         self.log(f"Sign-in window closes at {deadline}. Budget ${s.budget:.2f}. Ctrl-C ends the demo.")
         return self._watch(s)
+
+    def _print_api_logs(self, secret: str) -> None:
+        try:
+            r = self.compose(["logs", "--no-color", "--tail", str(LOG_TAIL_LINES), "api"], secret=secret,
+                             capture_output=True, text=True, timeout=60)
+            text = ((r.stdout or "") + (r.stderr or "")).rstrip()
+        except (OSError, subprocess.SubprocessError) as e:
+            text = f"(could not read the logs: {e})"
+        self.warn(f"Last {LOG_TAIL_LINES} lines of the demo api's logs:")
+        self.emit(text or "(no log output)")
 
     def _wait_for_funnel(self, s: _Session) -> None:
         for _ in range(10):
@@ -441,7 +470,8 @@ class Host:
 
     # --- down / snapshot / status -------------------------------------------------------------------------------
     def down(self) -> int:
-        env = read_env(ENV_FILE) if ENV_FILE.is_file() else {}
+        path = env_file()
+        env = read_env(path) if path.is_file() else {}
         secret = os.environ.get("SEARXNG_SECRET") or SEARXNG_PLACEHOLDER
         s = _Session(worker=self._worker(env), ledger=Ledger(DEMO_DIR / "ledger.jsonl"), secret=secret)
         s.tearing_down = True
@@ -505,10 +535,11 @@ class Host:
 
     # --- helpers ------------------------------------------------------------------------------------------------
     def _demo_env(self) -> dict | None:
-        if not ENV_FILE.is_file():
-            self.red(f"{ENV_FILE} is missing: copy backend/.env.demo.example and fill it in.")
+        path = env_file()
+        if not path.is_file():
+            self.red(f"{path} is missing: copy {ENV_EXAMPLE} there and fill it in.")
             return None
-        return read_env(ENV_FILE)
+        return read_env(path)
 
     def _worker(self, env: dict) -> WorkerClient:
         url, secret = env.get("DEMO_WORKER_URL") or None, env.get("DEMO_SHARED_SECRET") or None

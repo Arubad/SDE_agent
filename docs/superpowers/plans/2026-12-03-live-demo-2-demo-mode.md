@@ -497,7 +497,7 @@ contract** fixed in Task 6 below.
 **Files:**
 - Create: `docs/platform/demo.md`. It covers:
   - one-time setup: install Tailscale and sign in (the owner does this), enable Funnel, create the public-repo
-    GitHub token, fill `backend/.env.demo`;
+    GitHub token, fill `~/RoadmapTutor/demo/demo.env` (copied from `docker/demo.env.example`; R-P2-13);
   - `./demo snapshot`, `up`, `down` and `status`;
   - the limits and what a visitor can do;
   - the keys table from spec part 5a.
@@ -509,7 +509,7 @@ contract** fixed in Task 6 below.
 
 - [ ] **Step 2: Owner steps.** These are not automated. The owner installs Tailscale, signs in, runs
   `tailscale funnel` once to approve Funnel for the tailnet, creates the GitHub token, and fills
-  `backend/.env.demo`. Never enter the owner's credentials yourself.
+  `~/RoadmapTutor/demo/demo.env` (from `docker/demo.env.example`; R-P2-13). Never enter the owner's credentials yourself.
 
 - [ ] **Step 3: First real run, with no Worker configured.**
   1. `./demo snapshot --exclude-url …`, then `./demo up`.

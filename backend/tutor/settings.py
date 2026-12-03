@@ -86,6 +86,11 @@ class Settings:
                 raise SettingsError("DEMO_MODE=true requires NOTES_EXPORT=false")
             if "gemini" in self.transcript_routes:
                 raise SettingsError("DEMO_MODE=true refuses TRANSCRIPT_ROUTES containing gemini")
+            # the owner's passcode and Google key never belong in a demo (only the demo env file reaches it)
+            if config.PREMIUM_PASSCODE:
+                raise SettingsError("DEMO_MODE=true refuses PREMIUM_PASSCODE: remove it from the demo env file")
+            if config.GEMINI_API_KEY:
+                raise SettingsError("DEMO_MODE=true refuses GEMINI_API_KEY: remove it from the demo env file")
         if self.public_mode and not config.PREMIUM_PASSCODE:
             raise SettingsError("PUBLIC_MODE=true requires PREMIUM_PASSCODE to be set")
         if self.public_mode and not self.public_base_url:

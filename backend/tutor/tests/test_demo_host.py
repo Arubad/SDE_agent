@@ -8,9 +8,11 @@ import gzip
 import hashlib
 import hmac
 import json
+import os
 import signal
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 import pytest
@@ -72,7 +74,7 @@ def kind(argv) -> str:
     if a[:2] == ["docker", "compose"]:
         if "exec" in a:
             return a[a.index("demo") + 1]  # import-seed / start / status / export-seed
-        for verb in ("up", "down", "ps"):
+        for verb in ("up", "down", "ps", "logs"):
             if verb in a:
                 return f"compose {verb}"
     return " ".join(a)
@@ -132,6 +134,8 @@ class World:
                 out = json.dumps(self.statuses.pop(0) if len(self.statuses) > 1 else self.statuses[0])
         elif k == "export-seed" and rc == 0:
             kw["stdout"].write(gzip.compress(b'{"kind":"meta"}\n'))
+        elif k == "compose logs":
+            out = "".join(f"api-1  | log line {i}\n" for i in range(40))
         return subprocess.CompletedProcess(argv, rc, stdout=out, stderr="")
 
     def popen(self, argv, **kw):
@@ -171,14 +175,14 @@ class World:
 
 @pytest.fixture
 def demo_env(tmp_path, monkeypatch):
-    """A temp demo dir with a seed and a backend/.env.demo; no SEARXNG_SECRET in the environment."""
+    """A temp demo dir with a seed and demo.env beside it; no SEARXNG_SECRET or DEMO_ENV_FILE in the environment."""
     demo_dir = tmp_path / "demo"
     demo_dir.mkdir()
     (demo_dir / "seed.jsonl.gz").write_bytes(b"SEED-BYTES")
-    env_file = tmp_path / ".env.demo"
+    env_file = demo_dir / "demo.env"
     monkeypatch.setattr(host, "DEMO_DIR", demo_dir)
-    monkeypatch.setattr(host, "ENV_FILE", env_file)
     monkeypatch.delenv("SEARXNG_SECRET", raising=False)
+    monkeypatch.delenv("DEMO_ENV_FILE", raising=False)
 
     def write(public=PUBLIC, worker=WORKER, secret=SECRET):
         env_file.write_text(
@@ -533,6 +537,7 @@ def test_up_needs_public_base_url(demo_env, capsys):
     assert call(world, ["up"]) == 2
     out = capsys.readouterr()
     assert "PUBLIC_BASE_URL=https://box.tail1234.ts.net\n" in out.out + out.err
+    assert f"PUBLIC_BASE_URL is empty in {demo_env.file}" in out.err
     assert world.events == ["tailscale status"]
 
 
@@ -548,8 +553,67 @@ def test_up_needs_the_env_file(demo_env, capsys):
     demo_env.file.unlink()
     world = World()
     assert call(world, ["up"]) == 2
-    assert ".env.demo" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert str(demo_env.file) in err and "docker/demo.env.example" in err
     assert world.events == []
+
+
+def test_env_file_lives_beside_the_seed_and_ledger():
+    assert host.DEFAULT_ENV_FILE.parts[-3:] == ("RoadmapTutor", "demo", "demo.env")
+    assert not str(host.DEFAULT_ENV_FILE).startswith(str(host.ROOT))
+
+
+def test_every_compose_call_gets_the_env_file_path_and_whisper(demo_env):
+    world = World([st(ended=True)])
+    seen = []
+    run = world.run
+    world.run = lambda argv, **kw: (seen.append((list(argv), kw.get("env"))), run(argv, **kw))[1]
+    assert call(world, ["up"]) == 0
+    compose_envs = [env for argv, env in seen if argv[:2] == ["docker", "compose"]]
+    assert len(compose_envs) >= 5  # ps, up, import-seed, start, status, down
+    for env in compose_envs:
+        assert env["DEMO_ENV_FILE"] == str(demo_env.file) and Path(env["DEMO_ENV_FILE"]).is_absolute()
+        assert env["INSTALL_WHISPER"] == "true"  # compose.yaml passes it to the image build as a build arg
+
+
+def test_demo_env_file_override(demo_env, tmp_path, monkeypatch):
+    other = tmp_path / "elsewhere" / "my-demo.env"
+    other.parent.mkdir()
+    other.write_text(demo_env.file.read_text())
+    demo_env.file.unlink()
+    monkeypatch.setenv("DEMO_ENV_FILE", str(other))
+    world = World([st(ended=True)])
+    assert call(world, ["up"]) == 0
+    assert world.envs[world.events.index("compose up")]["DEMO_ENV_FILE"] == str(other)
+
+
+def test_host_reads_only_the_demo_env_file(demo_env, monkeypatch):
+    read = []
+    real = host.read_env
+    monkeypatch.setattr(host, "read_env", lambda path: (read.append(Path(path)), real(path))[1])
+    world = World([st(ended=True)])
+    call(world, ["up"])
+    call(World(), ["down"])
+    assert read and set(read) == {demo_env.file}
+
+
+def test_down_without_the_env_file_still_tears_down(demo_env):
+    demo_env.file.unlink()
+    world = World(stack_up=True, funnel_on=True)
+    assert call(world, ["down"]) == 0
+    assert "compose down" in world.events
+    assert world.envs[world.events.index("compose down")]["DEMO_ENV_FILE"] == os.devnull
+
+
+def test_failed_compose_up_prints_the_api_logs(demo_env, capsys):
+    world = World()
+    world.fail["compose up"] = 1
+    assert call(world, ["up"]) == 1
+    logs = next(a for a in world.argv if kind(a) == "compose logs")
+    assert logs[:8] == host.DEMO_COMPOSE and logs[8:] == ["logs", "--no-color", "--tail", "40", "api"]
+    assert world.events.index("compose logs") < world.events.index("compose down")
+    err = capsys.readouterr().err
+    assert "api-1  | log line 0" in err and "api-1  | log line 39" in err and "compose up failed" in err
 
 
 def test_up_refuses_when_a_demo_is_already_running(demo_env):
@@ -741,7 +805,7 @@ def test_snapshot_writes_the_seed_from_the_owners_stack(demo_env):
                     "--exclude-url", "https://a.example/", "--exclude-url", "https://b/"]
     assert world.envs[0]["SEARXNG_SECRET"]
     assert gzip.decompress((demo_env.dir / "seed.jsonl.gz").read_bytes()) == b'{"kind":"meta"}\n'
-    assert sorted(p.name for p in demo_env.dir.iterdir()) == ["seed.jsonl.gz"]
+    assert sorted(p.name for p in demo_env.dir.iterdir()) == ["demo.env", "seed.jsonl.gz"]
 
 
 def test_snapshot_failure_keeps_the_old_seed(demo_env):
@@ -749,7 +813,7 @@ def test_snapshot_failure_keeps_the_old_seed(demo_env):
     world.fail["export-seed"] = 2
     assert call(world, ["snapshot"]) != 0
     assert (demo_env.dir / "seed.jsonl.gz").read_bytes() == b"SEED-BYTES"
-    assert sorted(p.name for p in demo_env.dir.iterdir()) == ["seed.jsonl.gz"]
+    assert sorted(p.name for p in demo_env.dir.iterdir()) == ["demo.env", "seed.jsonl.gz"]
 
 
 def test_status_command(demo_env, capsys):

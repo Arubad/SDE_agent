@@ -1,12 +1,14 @@
-# Demo overlay: a second, separate stack for the live demo.
-#   docker compose -f compose.yaml -f compose.demo.yaml -p roadmap-tutor-demo up -d
+# Demo overlay: a second, separate stack for the live demo. Run it through ./demo, which sets DEMO_ENV_FILE (the
+# absolute path of ~/RoadmapTutor/demo/demo.env, outside the repo so no image or upload can carry it) and
+# INSTALL_WHISPER=true, then runs
+#   docker compose -f compose.yaml -f compose.demo.yaml -p roadmap-tutor-demo up -d --build --wait
 # The project name gives it its own pgdata / qdrant_data volumes. The owner's stack is untouched.
 services:
   api:
     # Own image tag: a demo build must not retag the owner's roadmap-tutor-api:local.
     image: roadmap-tutor-demo-api:local
     env_file: !override
-      - path: backend/.env.demo
+      - path: "${DEMO_ENV_FILE:?run ./demo, which sets DEMO_ENV_FILE}"
         required: true
     ports: !override
       - "127.0.0.1:8100:8000"
@@ -16,6 +18,9 @@ services:
     environment:
       DEMO_MODE: "true"
       NOTES_EXPORT: "false"
+      # only the host script talks to the Worker: the api never holds its URL or the shared secret
+      DEMO_SHARED_SECRET: ""
+      DEMO_WORKER_URL: ""
 
   # Nothing but the api is reachable from the host.
   qdrant:
