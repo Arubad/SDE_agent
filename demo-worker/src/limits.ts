@@ -10,9 +10,11 @@ export const SALT_KEY = "limit-salt";
 export const PRUNED_AT_KEY = "limit-pruned-at";
 export const MAX_WINDOW_S = 3600;
 export const PRUNE_EVERY_S = 60;
+export const DELETE_MAX = 128; // Cloudflare's cap on keys per storage.delete call
 
-// Per hour: /request and /lead per client (IPv4 address or IPv6 /64), /lead overall, /event per current visitor.
-export const LIMITS = { requestPerIp: 5, leadPerIp: 3, leadGlobal: 20, eventPerVisitor: 60 } as const;
+// Per hour: /request and /lead per client (IPv4 address or IPv6 /64), /lead overall, new demo requests overall
+// (counted only when a request starts or joins a demo), /event per current visitor.
+export const LIMITS = { requestPerIp: 5, requestGlobal: 20, leadPerIp: 3, leadGlobal: 20, eventPerVisitor: 60 } as const;
 
 type Counter = { count: number; windowStart: number };
 export type LimitStorage = Pick<DurableObjectStorage, "get" | "put" | "delete" | "list">;
@@ -35,7 +37,7 @@ export async function prune(storage: LimitStorage, nowS: number): Promise<number
     if (!(nowS - c?.windowStart < MAX_WINDOW_S)) old.push(k);
     else earliest = Math.min(earliest ?? Infinity, c.windowStart + MAX_WINDOW_S);
   }
-  if (old.length) await storage.delete(old);
+  for (let i = 0; i < old.length; i += DELETE_MAX) await storage.delete(old.slice(i, i + DELETE_MAX));
   if (earliest === null) await storage.delete([SALT_KEY, PRUNED_AT_KEY]);
   else await storage.put(PRUNED_AT_KEY, nowS);
   return earliest;
@@ -46,7 +48,10 @@ export async function prune(storage: LimitStorage, nowS: number): Promise<number
 export async function touch(storage: LimitStorage, key: string, max: number, windowS: number, nowS: number):
   Promise<{ allowed: boolean; expiresAtS: number }> {
   const last = await storage.get<number>(PRUNED_AT_KEY);
-  if (typeof last !== "number" || nowS - last >= PRUNE_EVERY_S || nowS < last) await prune(storage, nowS);
+  if (typeof last !== "number" || nowS - last >= PRUNE_EVERY_S || nowS < last) {
+    // Housekeeping only: a failure must not refuse the call or throw out of the caller's lock (R-P3-21).
+    try { await prune(storage, nowS); } catch (e) { console.error(`limit prune failed: ${e instanceof Error ? e.name : typeof e}`); }
+  }
   const k = PREFIX + (await sha256Hex((await salt(storage)) + key));
   const c = await storage.get<Counter>(k);
   if (c && nowS - c.windowStart < windowS && nowS - c.windowStart < MAX_WINDOW_S) {

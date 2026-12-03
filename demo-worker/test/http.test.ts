@@ -27,6 +27,8 @@ function fakeState() {
       async put(k: string, v: unknown) { await Promise.resolve(); store.set(k, structuredClone(v)); },
       async delete(k: string | string[]) {
         await Promise.resolve();
+        // Cloudflare refuses a multi-key delete of more than 128 keys.
+        if (Array.isArray(k) && k.length > 128) throw new RangeError(`delete of ${k.length} keys (max 128)`);
         if (Array.isArray(k)) { let n = 0; for (const x of k) if (store.delete(x)) n++; return n; }
         return store.delete(k);
       },
@@ -177,7 +179,7 @@ describe("signed routes", () => {
     expect(await res.json()).toEqual({ ok: true });
     expect(stateOf()).toMatchObject({
       phase: "live", url: "https://abc-def.trycloudflare.com/demo/redeem?t=Zm9v",
-      signinDeadline: "2026-12-03T10:10:00.123456+00:00", budgetUsd: 2,
+      signinDeadline: "2026-12-03T10:10:00.123Z", budgetUsd: 2, // re-emitted as an ISO time (R-P3-26)
     });
     expect((await signed("/progress", '{"line":"caf\\u00e9 opened lesson 3"}')).status).toBe(200);
     expect(stateOf()!.lines.at(-1).text).toBe("café opened lesson 3");
@@ -274,6 +276,15 @@ describe("signed routes", () => {
     expect(stateOf()).toEqual(before);
   });
 
+  it("signin_deadline is passed on as new Date(value).toISOString() (R-P3-26)", async () => {
+    const { request, signed, stateOf, pub } = setup();
+    const { body } = await request();
+    const res = await signed("/live", JSON.stringify({ url: "https://x.trycloudflare.com/a", signin_deadline: "2026-12-03T15:40:00+05:30", budget_usd: 1 }));
+    expect(res.status).toBe(200);
+    expect(stateOf()!.signinDeadline).toBe("2026-12-03T10:10:00.000Z");
+    expect(await (await pub(`/status?visitor=${body.visitor}`)).json()).toMatchObject({ signinDeadline: "2026-12-03T10:10:00.000Z" });
+  });
+
   it("offline while a visitor waits keeps the request (R-P3-20)", async () => {
     const { request, signed, pub } = setup();
     const { body } = await request();
@@ -347,6 +358,7 @@ describe("public routes", () => {
     expect((await pub("/status?visitor=../../x")).status).toBe(400);
     await signed("/live", PY_LIVE);
     const live = await (await pub(`/status?visitor=${a.body.visitor}`)).json() as any;
+    expect(live.signinDeadline).toBe("2026-12-03T10:10:00.123Z");
     expect(live).toMatchObject({ status: "live", url: "https://abc-def.trycloudflare.com/demo/redeem?t=Zm9v" });
     expect(await (await pub(`/status?visitor=${b.body.visitor}`)).json()).toEqual({ status: "busy" });
   });
@@ -445,7 +457,7 @@ describe("rate limits", () => {
     for (let i = 0; i < 5; i++) { await request(); await reset(); }
     expect((await request()).res.status).toBe(429);
     const limitKeys = () => [...st.store.keys()].filter((k) => k.startsWith("limit:"));
-    expect(limitKeys()).toHaveLength(1);
+    expect(limitKeys()).toHaveLength(2); // IP's counter and the global /request counter
     const dump = () => JSON.stringify([...st.store.entries()]);
     expect(dump()).not.toContain(IP);
     // The key is not an unsalted hash of the IP either.
@@ -457,15 +469,15 @@ describe("rate limits", () => {
     advance(30 * 60_000);
     await request("198.51.100.7");
     await reset();
-    expect(limitKeys()).toHaveLength(2);
-    advance(30 * 60_000 + 1000); // IP's window started > 1 h ago
+    expect(limitKeys()).toHaveLength(3);
+    advance(30 * 60_000 + 1000); // IP's window (and the global one) started > 1 h ago
     await request("192.0.2.55");
     await reset();
-    expect(limitKeys()).toHaveLength(2); // IP's counter pruned; 198.51.100.7 and 192.0.2.55 remain
+    expect(limitKeys()).toHaveLength(3); // IP's and the old global counter pruned; 198.51.100.7, 192.0.2.55, a new global
     advance(31 * 60_000);
     await request("192.0.2.56");
     await reset();
-    expect(limitKeys()).toHaveLength(2); // 198.51.100.7 pruned
+    expect(limitKeys()).toHaveLength(3); // 198.51.100.7 pruned
     expect(st.store.get("limit-salt")).toBe(salt);
     expect((await request()).res.status).toBe(200); // a new hour for IP
   });
@@ -572,6 +584,23 @@ describe("fix round 1: limits privacy and cost", () => {
     const { request, reset } = setup();
     for (let i = 0; i < 5; i++) { await request(i % 2 ? "::ffff:198.51.100.9" : "198.51.100.9"); await reset(); }
     expect((await request("::ffff:198.51.100.9")).res.status).toBe(429);
+  });
+
+  it("R-P3-22: /request has a ceiling of 20 new requests an hour across all clients; busy replies don't count", async () => {
+    const { request, reset, tgCalls } = setup();
+    for (let i = 0; i < 20; i++) {
+      const { res, body } = await request(`198.51.100.${i}`);
+      expect(res.status).toBe(200);
+      expect(body.status).toBe("requested");
+      if (i < 3) expect((await request(`192.0.2.${i}`)).body.status).toBe("busy"); // not counted
+      await reset();
+    }
+    const n = tgCalls.length;
+    const { res, body } = await request("203.0.113.200");
+    expect(res.status).toBe(429);
+    expect(body).toEqual({ error: "too many requests" });
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    expect(tgCalls.length).toBe(n);
   });
 
   it("R-P3-12: /lead has a ceiling of 20 an hour across all clients", async () => {

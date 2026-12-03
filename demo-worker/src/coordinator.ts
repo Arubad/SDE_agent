@@ -33,7 +33,14 @@ export class Coordinator {
     if (cmd.op === "limit") return this.limit(a);
     let fn: (s: State, now: number) => Result;
     switch (cmd.op) {
-      case "request": if (badVisitor(true)) return json({ error: "bad visitor" }, 400); fn = (s, n) => m.request(s, n, String(a.visitor)); break;
+      case "request": {
+        if (badVisitor(true)) return json({ error: "bad visitor" }, 400);
+        const visitor = String(a.visitor);
+        // The global ceiling counts only requests that start or join a demo, in the same lock as the transition.
+        const reply = await this.run((s, n) => m.request(s, n, visitor),
+          (s) => s.visitor !== visitor && m.createsRequest(s) ? this.count("request:all", LIMITS.requestGlobal, MAX_WINDOW_S) : Promise.resolve(true));
+        return reply === null ? json({ error: "too many requests" }, 429) : json(reply);
+      }
       case "status": if (badVisitor(false)) return json({ error: "bad visitor" }, 400); fn = (s, n) => m.status(s, n, a.visitor === undefined ? undefined : String(a.visitor)); break;
       case "event":
         if (badVisitor(true)) return json({ error: "bad visitor" }, 400);
@@ -81,10 +88,16 @@ export class Coordinator {
     if (cur === null || at < cur) await this.state.storage.setAlarm(at);
   }
 
-  // Must run inside blockConcurrencyWhile.
+  // Must run inside blockConcurrencyWhile. Never throws (a throw there resets the object): a failure is logged
+  // and the alarm retries in a minute (R-P3-21).
   private async pruneLimits(): Promise<void> {
-    const next = await prune(this.state.storage, Math.floor(this.clock() / 1000));
-    if (next !== null) await this.armAt(next * 1000);
+    try {
+      const next = await prune(this.state.storage, Math.floor(this.clock() / 1000));
+      if (next !== null) await this.armAt(next * 1000);
+    } catch (e) {
+      console.error(`limit prune failed: ${e instanceof Error ? e.name : typeof e}`);
+      try { await this.armAt(this.clock() + ALARM_MS); } catch { /* nothing more to do */ }
+    }
   }
 
   async alarm(): Promise<void> {
@@ -97,10 +110,13 @@ export class Coordinator {
     return this.effectChain;
   }
 
-  private async run(fn: (s: State, now: number) => Result): Promise<m.Reply> {
+  /** Runs one transition under the lock. `admit`, when given, sees the current state first; if it says no, nothing
+   *  changes and the result is null. */
+  private async run(fn: (s: State, now: number) => Result, admit?: (s: State) => Promise<boolean>): Promise<m.Reply | null> {
     const result = await this.state.blockConcurrencyWhile(async () => {
       const now = this.clock();
       const s = ((await this.state.storage.get<State>(KEY)) ?? m.initialState());
+      if (admit && !(await admit(s))) return null;
       const r = fn(s, now);
       const changed = JSON.stringify(r.state) !== JSON.stringify(s);
       if (changed) await this.state.storage.put(KEY, r.state);
@@ -115,6 +131,7 @@ export class Coordinator {
       }
       return r;
     });
+    if (result === null) return null;
     if (result.effects.length) {
       // Serialised so two quick summaries can't both send a first message. The reply doesn't wait for
       // Telegram: the object stays alive for the pending I/O and each call has its own timeout.

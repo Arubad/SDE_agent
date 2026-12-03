@@ -9,15 +9,25 @@ function fakeState() {
   const st = {
     alarm: null as number | null,
     store,
+    // A real DO resets the object when the callback throws; count those so tests can assert none escaped.
+    lockErrors: 0,
+    deletes: [] as number[],
     blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T> {
       const p = chain.then(fn);
-      chain = p.then(() => undefined, () => undefined);
+      chain = p.then(() => undefined, () => { st.lockErrors++; });
       return p;
     },
     storage: {
       async get(k: string) { await Promise.resolve(); return store.get(k); },
       async put(k: string, v: unknown) { await Promise.resolve(); store.set(k, structuredClone(v)); },
-      async delete(k: string | string[]) { await Promise.resolve(); for (const x of [k].flat()) store.delete(x); },
+      async delete(k: string | string[]) {
+        await Promise.resolve();
+        const keys = [k].flat();
+        // Cloudflare refuses a multi-key delete of more than 128 keys.
+        if (keys.length > 128) throw new RangeError(`delete of ${keys.length} keys (max 128)`);
+        st.deletes.push(keys.length);
+        for (const x of keys) store.delete(x);
+      },
       async list(o: { prefix?: string } = {}) {
         await Promise.resolve();
         return new Map([...store].filter(([k]) => !o.prefix || k.startsWith(o.prefix)).map(([k, v]) => [k, structuredClone(v)]));
@@ -72,6 +82,7 @@ function setup(opts: { throwing?: boolean } = {}) {
   return { st, c, calls, cmd, advance, fire, drive, elapsed: () => now - 1_700_000_000_000 };
 }
 const LIVE = { url: "u", signinDeadline: "d", budgetUsd: 2 };
+const T0 = 1_700_000_000_000;
 
 describe("Coordinator", () => {
   it("two requests race: one requested, one busy, one notify", async () => {
@@ -117,7 +128,7 @@ describe("Coordinator", () => {
     await cmd("live", LIVE);
     expect(st.alarm).toBe(1_700_000_000_000 + 60_000); // not pushed back by later commands
     await cmd("offline", { reason: "owner", spentUsd: 0, monthUsd: 0 });
-    expect(st.alarm).toBeNull();
+    expect(st.alarm).toBe(T0 + 3600_000); // only the global /request counter's expiry is left
   });
 
   it("alarm runs tick and re-arms", async () => {
@@ -129,7 +140,7 @@ describe("Coordinator", () => {
     advance(60_000);
     await fire();
     expect((st.store.get("state") as any).phase).toBe("idle");
-    expect(st.alarm).toBeNull();
+    expect(st.alarm).toBe(T0 + 3600_000); // the machine's tick is gone; the counter's expiry remains
     expect(calls.some((x) => x.args[0] === "Visitor left before the demo (#1)")).toBe(true);
   });
 
@@ -247,6 +258,7 @@ describe("Coordinator", () => {
     const silent = calls.filter((c) => c.fn === "send" && (c.args[1] as any).silent === true);
     expect(silent).toHaveLength(2);
   });
+
   it("offline while requested keeps the waiting visitor: summary edit, no buzz (R-P3-20)", async () => {
     const { cmd, calls, st } = setup();
     await cmd("request", { visitor: "A" });
@@ -278,3 +290,77 @@ describe("Coordinator", () => {
     expect(calls.at(-1)).toEqual({ fn: "edit", args: [101, expect.stringMatching(/visitor left before the demo$/)] });
   });
 });
+
+describe("global /request ceiling (R-P3-22)", () => {
+  it("allows 20 new requests an hour; busy replies and the holder don't count; joining a live demo does", async () => {
+    const { c, cmd, calls, advance } = setup();
+    const raw = (op: string, args: Record<string, unknown>) =>
+      c.fetch(new Request("https://do/", { method: "POST", body: JSON.stringify({ op, args }) }));
+    for (let i = 0; i < 19; i++) {
+      expect((await cmd("request", { visitor: `V${i}` })).status).toBe("requested");
+      for (let j = 0; j < 3; j++) expect((await cmd("request", { visitor: `B${i}-${j}` })).status).toBe("busy");
+      expect((await cmd("request", { visitor: `V${i}` })).status).toBe("requested"); // the holder again
+      await cmd("live", LIVE);
+      await cmd("offline", { reason: "owner", spentUsd: 0, monthUsd: 0 });
+    }
+    await cmd("live", LIVE); // live_waiting: joining it is the 20th new request
+    expect((await cmd("request", { visitor: "J" })).status).toBe("live");
+    await cmd("offline", { reason: "owner", spentUsd: 0, monthUsd: 0 });
+    const n = calls.length;
+    const res = await raw("request", { visitor: "X" });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "too many requests" });
+    expect(calls.length).toBe(n); // no Telegram call
+    advance(3600_000);
+    expect((await cmd("request", { visitor: "X" })).status).toBe("requested");
+  });
+});
+
+describe("limiter housekeeping (R-P3-21)", () => {
+  const limitKeys = (st: ReturnType<typeof fakeState>) => [...st.store.keys()].filter((k) => k.startsWith("limit:"));
+  async function fill(n: number) {
+    const s = setup();
+    for (let i = 0; i < n; i++) expect((await s.cmd("limit", { key: `k${i}`, max: 5, windowS: 3600 })).allowed).toBe(true);
+    expect(limitKeys(s.st)).toHaveLength(n);
+    return s;
+  }
+
+  it("the alarm deletes more than 128 expired counters in chunks", async () => {
+    const { st, advance, fire } = await fill(300);
+    expect(st.alarm).toBe(T0 + 3600_000);
+    advance(3600_000);
+    await fire();
+    expect(limitKeys(st)).toEqual([]);
+    expect(st.store.has("limit-salt")).toBe(false);
+    expect(Math.max(...st.deletes)).toBeLessThanOrEqual(128);
+    expect(st.lockErrors).toBe(0);
+    expect(st.alarm).toBeNull();
+  });
+
+  it("a counting call prunes more than 128 expired counters in chunks", async () => {
+    const { st, cmd, advance } = await fill(200);
+    advance(3600_000);
+    expect((await cmd("limit", { key: "fresh", max: 5, windowS: 3600 })).allowed).toBe(true);
+    expect(limitKeys(st)).toHaveLength(1);
+    expect(st.lockErrors).toBe(0);
+  });
+
+  it("a failing prune is logged, never thrown out of the lock; limits still decide and the alarm retries", async () => {
+    const { st, cmd, advance, fire } = await fill(3);
+    const errs: unknown[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { errs.push(a); };
+    try {
+      st.storage.delete = async () => { throw new Error("storage down"); };
+      advance(3600_000);
+      expect((await cmd("limit", { key: "k0", max: 1, windowS: 3600 })).allowed).toBe(true);
+      expect((await cmd("limit", { key: "k0", max: 1, windowS: 3600 })).allowed).toBe(false);
+      st.alarm = null;
+      await fire();
+      expect(st.alarm).not.toBeNull(); // retried later
+      expect(st.lockErrors).toBe(0);
+      expect(errs.length).toBeGreaterThan(0);
+    } finally { console.error = orig; }
+  });
+});
+

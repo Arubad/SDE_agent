@@ -148,7 +148,8 @@ const SIGNED_BODIES: Record<string, (b: Json) => Json | null> = {
     if (u.protocol !== "https:") return null;
     if (typeof deadline !== "string" || deadline.length > 64 || !ISO_START.test(deadline) || !Number.isFinite(Date.parse(deadline))) return null;
     if (!finiteNonNeg(budget)) return null;
-    return { url, signinDeadline: deadline, budgetUsd: budget };
+    // One spelling for the page and the summary, whatever offset or precision the laptop sent (R-P3-26).
+    return { url, signinDeadline: new Date(deadline).toISOString(), budgetUsd: budget };
   },
   "/progress"(b) {
     if (typeof b.line !== "string") return null;
