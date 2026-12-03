@@ -81,3 +81,38 @@ def test_remove_listener():
     with trace.Trace("t").span("x", kind="llm"):
         pass
     assert calls == []
+
+
+def test_tokens_without_a_price_reach_listeners_as_unknown(caplog):
+    """A model with no price (a Foundry deployment name, a dated id) must not look free to a listener."""
+    got = []
+    remove = trace.add_llm_listener(after=got.append)
+    try:
+        with trace.Trace("t").span("x", kind="llm") as s:
+            s.set(model="my-foundry-deployment", input_tokens=1000, output_tokens=100)
+        with trace.Trace("t").span("y", kind="llm") as s:
+            s.set(model="my-foundry-deployment")  # no tokens: nothing was used, nothing to price
+    finally:
+        remove()
+    assert got == [None, 0.0]
+    assert "my-foundry-deployment" in caplog.text and "no price" in caplog.text
+    assert span_cost({"model": "my-foundry-deployment", "input_tokens": 1000}) == 0.0  # cost.py itself unchanged
+
+
+def test_a_broken_price_table_never_replaces_the_calls_own_exception(monkeypatch):
+    def broken(_attrs):
+        raise ValueError("bad PRICE_TABLE_JSON")
+
+    monkeypatch.setattr(trace, "span_cost", broken)
+    got = []
+    remove = trace.add_llm_listener(after=got.append)
+    try:
+        with pytest.raises(KeyError, match="the model call failed"):
+            with trace.Trace("t").span("x", kind="llm") as s:
+                _tokens(s)
+                raise KeyError("the model call failed")
+        with trace.Trace("t").span("y", kind="llm") as s:  # and a successful call does not raise either
+            _tokens(s)
+    finally:
+        remove()
+    assert got == [None, None]  # unknown, not free

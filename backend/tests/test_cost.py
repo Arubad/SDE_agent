@@ -29,3 +29,12 @@ def test_price_table_override(monkeypatch):
     monkeypatch.setattr(config, "PRICE_TABLE_JSON", '{"m":{"input":1}}')
     assert span_cost({"model": "m", "input_tokens": M}) == pytest.approx(1.0)
     assert span_cost({"model": "claude-haiku-5-5", "input_tokens": M}) == pytest.approx(0.10)
+
+
+def test_has_price(monkeypatch):
+    from backend.core.cost import has_price
+    assert has_price("claude-haiku-5-5") is True
+    assert has_price("my-foundry-deployment") is False
+    assert has_price(None) is False and has_price("") is False
+    monkeypatch.setattr(config, "PRICE_TABLE_JSON", '{"my-foundry-deployment":{"input":1}}')
+    assert has_price("my-foundry-deployment") is True

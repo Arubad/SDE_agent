@@ -15,20 +15,22 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from backend.core.cost import span_cost
+from backend.core.cost import has_price, span_cost
 from backend.core.redact import redact_obj
 
 _log = logging.getLogger(__name__)
 
-_listeners: list[tuple[Callable[[], None] | None, Callable[[float], None] | None]] = []
+_listeners: list[tuple[Callable[[], None] | None, Callable[[float | None], None] | None]] = []
 _listeners_lock = threading.Lock()
 
 
 def add_llm_listener(*, before: Callable[[], None] | None = None,
-                     after: Callable[[float], None] | None = None) -> Callable[[], None]:
+                     after: Callable[[float | None], None] | None = None) -> Callable[[], None]:
     """Process-global hooks on kind="llm" spans. `before()` runs as the span opens and may raise to
     refuse the call (the span is then not recorded). `after(cost_usd)` runs as it closes, even on
-    error; its exceptions are logged and swallowed. Returns a function that removes the listener."""
+    error; its exceptions are logged and swallowed. `cost_usd` is None when the cost is unknown: the
+    span used tokens of a model with no price, or the price table failed. Returns a function that
+    removes the listener."""
     entry = (before, after)
     with _listeners_lock:
         _listeners.append(entry)
@@ -41,9 +43,28 @@ def add_llm_listener(*, before: Callable[[], None] | None = None,
     return remove
 
 
-def _snapshot() -> list[tuple[Callable[[], None] | None, Callable[[float], None] | None]]:
+def _snapshot() -> list[tuple[Callable[[], None] | None, Callable[[float | None], None] | None]]:
     with _listeners_lock:
         return list(_listeners)
+
+
+_TOKEN_KEYS = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+               "cache_write_5m_tokens", "cache_write_1h_tokens")
+
+
+def _listener_cost(attrs: dict) -> float | None:
+    """The span's cost for listeners; None when unknown. Never raises: it runs in a `finally`, where an error
+    would replace the model call's own exception."""
+    try:
+        cost = span_cost(attrs)
+        if not cost and any(attrs.get(k) for k in _TOKEN_KEYS) and not has_price(attrs.get("model")):
+            _log.error("llm span used tokens but model %r has no price (PRICE_TABLE_JSON); its cost is unknown",
+                       attrs.get("model"))
+            return None
+        return cost
+    except Exception:
+        _log.exception("llm span cost failed; its cost is unknown")
+        return None
 
 
 _current: contextvars.ContextVar["Trace | None"] = contextvars.ContextVar("current_trace", default=None)
@@ -98,7 +119,7 @@ class Trace:
         finally:
             s.end = time.perf_counter()
             if listeners:
-                cost = span_cost(s.attrs)
+                cost = _listener_cost(s.attrs)
                 for _before, after in listeners:
                     if after is not None:
                         try:

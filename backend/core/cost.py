@@ -40,3 +40,8 @@ def span_cost(attrs: dict) -> float:
            + write_5m * rates.get("cache_write_5m", 0.0)
            + (write_1h + write_unsplit) * rates.get("cache_write_1h", 0.0))
     return usd / 1_000_000
+
+
+def has_price(model: str | None) -> bool:
+    """Whether `model` is in the price table (a listener that meters spend must not treat it as free otherwise)."""
+    return bool(model) and bool(_prices().get(model))

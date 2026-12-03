@@ -93,6 +93,14 @@ def _demo(args, settings) -> None:
     if cmd == "start" and not settings.demo_mode:
         print("demo start needs DEMO_MODE=true", file=sys.stderr)
         sys.exit(2)
+    if cmd == "start":
+        from backend.core import config
+        from backend.core.cost import has_price
+
+        if not has_price(config.HAIKU_MODEL):  # metering would fail closed on the first model call
+            print(f"demo start: the Haiku model {config.HAIKU_MODEL!r} (FOUNDRY_HAIKU_DEPLOYMENT) has no price; "
+                  "add it to PRICE_TABLE_JSON or use a priced model name", file=sys.stderr)
+            sys.exit(2)
     if cmd != "export-seed":  # the export is read-only on the source: no migration, no DDL
         migrate(settings.database_url)
     engine = make_engine(settings.database_url)

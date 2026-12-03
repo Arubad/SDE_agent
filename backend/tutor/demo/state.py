@@ -106,13 +106,20 @@ def status(session: Session, now: datetime) -> dict:
     }
 
 
-def record_spend(engine: Engine, usd: float) -> None:
-    """Add to the spend in its own transaction. Never raises; does nothing when there is no demo row."""
-    if not usd:
+def record_spend(engine: Engine, usd: float | None) -> None:
+    """Add to the spend in its own transaction. Never raises; does nothing when there is no demo row.
+
+    `usd=None` is a model call whose cost is unknown (no price for its model): metering fails closed and the spend
+    is raised to the budget, which ends the demo."""
+    if usd is not None and not usd:
         return
     try:
         with engine.begin() as conn:
-            conn.execute(text("UPDATE demo_state SET spent_usd = spent_usd + :usd WHERE id = 1"), {"usd": usd})
+            if usd is None:
+                log.error("demo: an LLM call's model has no price; the rest of the budget is recorded as spent")
+                conn.execute(text("UPDATE demo_state SET spent_usd = GREATEST(spent_usd, budget_usd) WHERE id = 1"))
+            else:
+                conn.execute(text("UPDATE demo_state SET spent_usd = spent_usd + :usd WHERE id = 1"), {"usd": usd})
     except Exception:
         log.exception("could not record demo spend")
 

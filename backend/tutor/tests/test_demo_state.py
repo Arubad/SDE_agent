@@ -195,3 +195,37 @@ def test_concurrent_creates_in_a_demo_add_only_one_roadmap(engine):
     assert isinstance(results["b"], state.DemoLimit), results
     with session_scope(engine) as s:
         assert s.execute(text("SELECT count(*) FROM roadmaps")).scalar() == 1
+
+
+def _spent(engine):
+    with session_scope(engine) as s:
+        return state.status(s, NOW)
+
+
+def test_unknown_spend_exhausts_the_budget(engine, caplog):
+    """Fail closed: an LLM call whose cost is unknown (no price) uses up what is left of the budget."""
+    _start(engine, budget_usd=0.50)
+    state.record_spend(engine, 0.10)
+    state.record_spend(engine, None)
+    st = _spent(engine)
+    assert st["spent_usd"] == pytest.approx(0.50) and st["budget_left_usd"] == 0.0
+    assert "no price" in caplog.text
+    with pytest.raises(state.BudgetUsedUp):
+        state.gate(engine)
+    state.record_spend(engine, None)  # never more than the budget
+    assert _spent(engine)["spent_usd"] == pytest.approx(0.50)
+
+
+def test_install_exhausts_the_budget_on_an_unpriced_model(engine, caplog):
+    _start(engine, budget_usd=1.0)
+    remove = state.install(engine)
+    try:
+        with trace.Trace().span("x", kind="llm") as s:
+            s.set(model="my-foundry-deployment", input_tokens=500, output_tokens=50)
+        with pytest.raises(state.BudgetUsedUp):
+            with trace.Trace().span("y", kind="llm"):
+                pass
+    finally:
+        remove()
+    assert _spent(engine)["budget_left_usd"] == 0.0
+    assert "my-foundry-deployment" in caplog.text

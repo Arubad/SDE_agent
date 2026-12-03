@@ -158,6 +158,21 @@ def test_start_requires_demo_mode(db_url, clean, monkeypatch, capsys):
     assert out["ticket"] and out["signin_deadline"]
 
 
+def test_start_refuses_an_unpriced_haiku_model(db_url, engine, clean, monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    monkeypatch.setenv("DEMO_MODE", "true")
+    monkeypatch.setenv("NOTES_EXPORT", "false")
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://demo.example.com")
+    monkeypatch.setattr(config, "HAIKU_MODEL", "my-foundry-deployment")
+    with pytest.raises(SystemExit) as e:
+        main(["demo", "start", "--budget", "1", "--seed-slug", "kubernetes"])
+    assert e.value.code == 2
+    out = capsys.readouterr()
+    assert out.out == "" and "my-foundry-deployment" in out.err and "PRICE_TABLE_JSON" in out.err
+    with session_scope(engine) as s:
+        assert s.scalar(text("SELECT count(*) FROM demo_state")) == 0  # no demo was started
+
+
 def test_status_lists_visitor_roadmaps(db_url, engine, clean, monkeypatch, capsys):
     monkeypatch.setenv("DATABASE_URL", db_url)
     monkeypatch.setenv("DEMO_MODE", "true")
