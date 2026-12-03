@@ -14,6 +14,7 @@ from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from backend.tutor.db import session_scope
+from backend.tutor.ingest import feed
 from backend.tutor.models import AgentAction, Document, Job, Resource, Roadmap, Section
 
 log = logging.getLogger(__name__)
@@ -141,6 +142,31 @@ def _finalize(session: Session, roadmap_id) -> None:
     session.flush()
 
 
+def _announce(engine: Engine, roadmap_id) -> None:
+    """The stage line for how the roadmap settled (nothing when it went back to `ingesting`). Never raises."""
+    try:
+        with Session(engine) as s:
+            status = s.scalar(select(Roadmap.status).where(Roadmap.id == roadmap_id))
+            rows = s.execute(select(Resource.status, Resource.stats).where(
+                Resource.roadmap_id == roadmap_id, Resource.status.notin_(SUGGESTED))).all()
+        done = [stats for st, stats in rows if st == "done"]
+        partial = sum(1 for st, _ in rows if st == "partial")
+        chunks = sum(int((stats or {}).get("chunks") or 0) for st, stats in rows if st in ("done", "partial"))
+        if status == "ready":
+            feed.emit(engine, roadmap_id, "stage", f"Ready: {len(done)} resources, {chunks} chunks", "ok")
+        elif status == "ready_with_gaps":
+            bits = [f"{len(done)} done"] if done else []
+            bits += [f"{partial} partial"] if partial else []
+            lost = sum(1 for st, _ in rows if st in ("failed", "skipped"))
+            bits += [f"{lost} not ingested"] if lost else []
+            feed.emit(engine, roadmap_id, "stage",
+                      "Ready with gaps: " + (", ".join(bits) or "nothing to index") + f", {chunks} chunks", "warn")
+        elif status == "failed":
+            feed.emit(engine, roadmap_id, "stage", "Failed: no resource could be ingested", "error")
+    except Exception:
+        log.exception("could not write the final stage line of roadmap %s", roadmap_id)
+
+
 def finalize_roadmap(engine: Engine, roadmap_id) -> None:
     """Set every resource's final status, then the roadmap's: `ready` (every crawlable resource done),
     `ready_with_gaps` (at least one done or partial, or nothing crawlable at all, e.g. only linked-only
@@ -151,6 +177,7 @@ def finalize_roadmap(engine: Engine, roadmap_id) -> None:
     try:
         with session_scope(engine) as s:
             _finalize(s, roadmap_id)
+        _announce(engine, roadmap_id)
     except Exception:
         log.exception("finalizing roadmap %s failed; marking it failed", roadmap_id)
         try:
@@ -158,6 +185,8 @@ def finalize_roadmap(engine: Engine, roadmap_id) -> None:
                 s.execute(update(Roadmap).where(Roadmap.id == roadmap_id).values(status="failed"))
         except Exception:
             log.exception("could not mark roadmap %s failed", roadmap_id)
+        else:
+            feed.emit(engine, roadmap_id, "stage", "Failed: finalizing hit an error", "error")
 
 
 def video_summary(total: int, segments: dict, transcripts_ok: int, by_route: dict) -> str:

@@ -26,7 +26,7 @@ from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from backend.tutor.db import session_scope
-from backend.tutor.ingest import report
+from backend.tutor.ingest import feed, report
 from backend.tutor.ingest.discover import discover, parse_youtube
 from backend.tutor.ingest.discover import _repo as parse_repo
 from backend.tutor.ingest.extract import extract_page
@@ -195,6 +195,10 @@ def _clip(value, n: int = 500):
     return value if isinstance(value, (int, float, bool)) or value is None else str(value)[:n]
 
 
+# the feed level of a logged tool call, by its outcome
+TOOL_LEVELS = {"ok": "info", "refused": "warn", "error": "error"}
+
+
 class _Tools:
     def __init__(self, ctx, roadmap_id, mode: str, round: int):
         if mode not in MODE_TOOLS:
@@ -211,6 +215,7 @@ class _Tools:
         with session_scope(self.engine) as s:
             s.add(AgentAction(roadmap_id=self.rid, mode=self.mode, round=self.round, tool=tool[:60],
                               args=_clip(args), outcome=outcome, summary=summary[:300]))
+        feed.emit(self.engine, self.rid, "agent", f"{tool[:60]} → {summary[:300]}", TOOL_LEVELS.get(outcome, "info"))
 
     def _resource(self, s: Session, key) -> Resource | None:
         if not isinstance(key, str):

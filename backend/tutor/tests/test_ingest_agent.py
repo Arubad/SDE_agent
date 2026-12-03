@@ -214,6 +214,45 @@ def test_recover_replaces_dead_resource(engine, tmp_path, clock):
     assert '"guide"' in first["messages"][0]["content"]  # ids and statuses are there; URLs come from kb_status
 
 
+def test_agent_tool_call_writes_a_line(engine, tmp_path, clock):
+    from backend.tutor.ingest import feed
+
+    site = _with_search(_site(tmp_path / "net", {ALT: _page("Guide", _prose("Kubernetes guide"))}),
+                        {"general:kubernetes guide": [{"title": "Guide", "url": ALT, "snippet": "A guide."}]})
+    ctx = _ctx(engine, site, min_chunks_per_skill=0)
+    rid = _roadmap(engine, "feedtools", [("guide", "article", DEAD)])
+    with fake_llm.script([
+        FakeReply(tool_uses=[("kb_status", {})]),
+        FakeReply(tool_uses=[("web_search", {"query": "kubernetes guide", "category": "general"})]),
+        FakeReply(tool_uses=[("peek_page", {"url": "http://evil.example/x"})]),
+        FakeReply(text="Done."),
+    ]):
+        _drain(ctx, rid, clock)
+    with Session(engine) as s:
+        rows = [r for r in feed.events_after(s, rid) if r["actor"] == "agent"]
+    tools = {a.tool: a for a in _actions(engine, rid)}
+    by_start = {r["text"].split(" →")[0]: r for r in rows if " → " in r["text"]}
+    assert by_start["kb_status"]["text"] == f"kb_status → {tools['kb_status'].summary}"
+    assert by_start["web_search"]["text"].startswith("web_search →")
+    assert by_start["kb_status"]["level"] == "info"
+    assert by_start["peek_page"]["level"] == "warn"  # a refused call
+    assert tools["peek_page"].outcome == "refused"
+
+
+def test_agent_run_line_has_cost(engine, tmp_path, clock):
+    from backend.tutor.ingest import feed
+
+    ctx = _ctx(engine, _plan_site(tmp_path), crawl_max_pages=3, min_chunks_per_skill=0)
+    rid = _roadmap(engine, "feedrun", [("docs", "doc", "https://plan.test/docs/")], agent=True)
+    with fake_llm.script([FakeReply(text="Nothing to change.")]):
+        _drain(ctx, rid, clock)
+    run = next(a for a in _actions(engine, rid) if a.tool == "run")
+    with Session(engine) as s:
+        lines = [r["text"] for r in feed.events_after(s, rid) if r["actor"] == "agent"]
+    expect = f"agent run finished: {run.args['stop']}, {run.args['steps']} steps, ${float(run.cost_usd):.4f}"
+    assert expect in lines
+
+
 def _dead_by_dns(ctx):
     real = ctx.net.fetcher._resolver
 

@@ -191,3 +191,43 @@ def test_job_completes_when_feed_write_fails(engine, rid, monkeypatch):
                    on_job=feed.job_hook)
     with Session(engine) as s:
         assert s.get(Job, jid).status == "done"
+
+
+def test_stage_lines_in_order(engine, tmp_path):
+    from datetime import datetime, timezone
+
+    from backend.tutor.ingest import handlers as H
+    from backend.tutor.tests.test_ingestion_flow import _ctx as flow_ctx
+    from backend.tutor.tests.test_ingestion_flow import _e2e_site, _roadmap as flow_roadmap
+
+    now = [datetime.now(timezone.utc)]
+    from datetime import timedelta
+
+    from sqlalchemy.orm import Session
+
+    ctx = flow_ctx(engine, _e2e_site(tmp_path))
+    real_clock = queue.clock
+    queue.clock = lambda: now[0]
+    try:
+        rid = flow_roadmap(engine, "stagefeed", [("docs", "doc", "https://flow.test/docs/"),
+                                                 ("gone", "article", "https://flow.test/gone")])
+        hook = H.settled_hook(ctx.engine, ctx.settings)
+        for _ in range(40):
+            run_until_idle(ctx, H.HANDLERS, roadmap_id=rid, on_settled=hook, on_job=feed.job_hook)
+            with Session(engine) as s:
+                if queue.is_roadmap_settled(s, rid):
+                    break
+            now[0] += timedelta(seconds=queue.BACKOFF_CAP_S * 2)
+        with session_scope(engine) as s:
+            rows = [r for r in feed.events_after(s, rid) if r["actor"] == "stage"]
+        try:
+            texts = [r["text"] for r in rows]
+            assert texts[0] == "Plan: 2 resources queued"
+            assert texts[1].startswith("All jobs finished")
+            assert texts[2].startswith("Ready with gaps")
+            assert len(texts) == 3 and rows[2]["level"] == "warn"
+        finally:
+            with session_scope(engine) as s:
+                s.delete(s.get(Roadmap, rid))
+    finally:
+        queue.clock = real_clock

@@ -5,10 +5,11 @@ import ipaddress
 import socket
 from urllib.parse import urlparse
 
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from backend.tutor.ingest import feed
 from backend.tutor.jobs import queue
 from backend.tutor.models import Resource, Roadmap
 from backend.tutor.roadmap.parse import normalize_spec, parse_roadmap
@@ -125,6 +126,27 @@ def approve(session: Session, roadmap: Roadmap, spec: RoadmapSpec, choices: dict
             enqueue_ingest(session, res)
     roadmap.status = "ingesting"
     session.flush()
+    _emit_after_commit(session, roadmap.id, "Plan: " + _plural(len(pending), "resource") + " queued")
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def _emit_after_commit(session: Session, roadmap_id, text: str) -> None:
+    """Write a stage line once `session` has committed (the feed writes in its own transaction, which could
+    neither see this one's rows nor get past its lock); a rollback drops it."""
+    engine = session.get_bind()
+
+    def write(_session) -> None:
+        event.remove(session, "after_rollback", drop)
+        feed.emit(engine, roadmap_id, "stage", text)
+
+    def drop(_session) -> None:
+        event.remove(session, "after_commit", write)
+
+    event.listen(session, "after_commit", write, once=True)
+    event.listen(session, "after_rollback", drop, once=True)
 
 
 def enqueue_ingest(session: Session, res: Resource) -> None:

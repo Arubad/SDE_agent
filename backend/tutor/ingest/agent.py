@@ -29,6 +29,7 @@ from backend.agent.loop import default_model_turn, run_tool_loop
 from backend.core.llm import LLMUnavailable
 from backend.core.trace import Trace
 from backend.tutor.db import session_scope
+from backend.tutor.ingest import feed
 from backend.tutor.ingest.agent_tools import kb_status, make_tools, spent_usd
 from backend.tutor.models import AgentAction, Roadmap
 
@@ -93,6 +94,8 @@ def _record_run(engine: Engine, roadmap_id, mode: str, round: int, *, stop: str,
         s.add(AgentAction(roadmap_id=roadmap_id, mode=mode, round=round, tool="run",
                           args={"stop": stop, "steps": steps, "actions": actions}, outcome=outcome,
                           summary=notes[:NOTES_CHARS], cost_usd=round_cost(cost)))
+    feed.emit(engine, roadmap_id, "agent", f"agent run finished: {stop}, {steps} steps, ${round_cost(cost):.4f}",
+              "error" if outcome == "error" else "info")
 
 
 def round_cost(cost: float) -> float:
