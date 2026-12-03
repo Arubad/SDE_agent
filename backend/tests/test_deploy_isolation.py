@@ -39,6 +39,7 @@ IGNORED = [
     "evals/redteam/promptfooconfig.yaml",
     "evals/redteam/node_modules/promptfoo/package.json",
     "demo",
+    "demo-worker/src/index.ts",
     "docker/demo.env.example",
 ]
 SHIPPED = [

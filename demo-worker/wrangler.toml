@@ -1,0 +1,15 @@
+name = "roadmap-tutor-demo"
+main = "src/index.ts"
+compatibility_date = "2026-12-03"
+
+[vars]
+ALLOWED_ORIGIN = "https://arubad.github.io"
+# OWNER_TZ = "Europe/London"  # set to your IANA zone
+
+[[durable_objects.bindings]]
+name = "COORD"
+class_name = "Coordinator"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Coordinator"]

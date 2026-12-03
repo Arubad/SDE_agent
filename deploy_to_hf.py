@@ -18,6 +18,7 @@ IGNORE_PATTERNS = [
     "**/.env",
     "deploy_to_hf.py",
     "demo",
+    "demo-worker/**",
     "Dockerfile",
     ".dockerignore",
     ".github/**",
