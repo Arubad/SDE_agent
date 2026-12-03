@@ -14,19 +14,21 @@ export async function sha256Hex(data: string | Bytes): Promise<string> {
   return hex(await crypto.subtle.digest("SHA-256", bytes(data)));
 }
 
+const hmacKey = (secret: string, usage: "sign" | "verify") =>
+  crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [usage]);
+
+const message = async (ts: number | string, method: string, path: string, body: string | Bytes) =>
+  enc.encode(`${ts}\n${method}\n${path}\n${await sha256Hex(body)}`);
+
 export async function sign(secret: string, ts: number | string, method: string, path: string, body: string | Bytes): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const message = `${ts}\n${method}\n${path}\n${await sha256Hex(body)}`;
-  return hex(await crypto.subtle.sign("HMAC", key, enc.encode(message)));
+  return hex(await crypto.subtle.sign("HMAC", await hmacKey(secret, "sign"), await message(ts, method, path, body)));
 }
 
-// Equal-length strings compared without an early exit; lengths are public (always 64 for a valid signature).
-export function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
+const fromHex = (h: string): Bytes => {
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(2 * i, 2 * i + 2), 16);
+  return out;
+};
 
 /** `ts` is the X-Demo-Timestamp header as received: it must be a plain integer string. */
 export async function verify(
@@ -34,6 +36,7 @@ export async function verify(
 ): Promise<boolean> {
   if (!secret || !/^\d{1,12}$/.test(ts) || !/^[0-9a-f]{64}$/.test(signature)) return false;
   if (Math.abs(nowS - Number(ts)) > MAX_SKEW_S) return false;
-  // The timestamp is signed as the exact header text, like every other part of the request.
-  return constantTimeEqual(await sign(secret, ts, method, path, body), signature);
+  // The timestamp is signed as the exact header text, like every other part of the request. subtle.verify
+  // recomputes the MAC and compares it in constant time.
+  return crypto.subtle.verify("HMAC", await hmacKey(secret, "verify"), fromHex(signature), await message(ts, method, path, body));
 }

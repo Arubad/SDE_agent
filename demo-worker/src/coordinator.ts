@@ -4,7 +4,7 @@ import type { Effect, Result, State } from "./machine";
 import type { Notifier } from "./notifier";
 import { formatSummary } from "./summary";
 import { makeNotifier } from "./telegram";
-import { allow, MAX_WINDOW_S } from "./limits";
+import { LIMITS, MAX_WINDOW_S, prune, touch } from "./limits";
 
 const KEY = "state";
 const ALARM_MS = 60_000;
@@ -38,6 +38,7 @@ export class Coordinator {
       case "event":
         if (badVisitor(true)) return json({ error: "bad visitor" }, 400);
         if (typeof a.type !== "string" || !Object.hasOwn(m.EVENT_TEXT, a.type)) return json({ error: "bad event type" }, 400);
+        if (await this.eventLimited(String(a.visitor))) return json({ error: "too many requests" }, 429);
         fn = (s, n) => m.event(s, n, String(a.visitor), a.type); break;
       case "live": fn = (s, n) => m.live(s, n, { url: a.url, signinDeadline: a.signinDeadline, budgetUsd: a.budgetUsd }); break;
       case "progress": fn = (s, n) => m.progress(s, n, String(a.line)); break;
@@ -53,13 +54,47 @@ export class Coordinator {
     if (typeof key !== "string" || key === "" || key.length > 512) return json({ error: "bad key" }, 400);
     if (!Number.isInteger(max) || max < 1) return json({ error: "bad max" }, 400);
     if (!Number.isInteger(windowS) || windowS < 1 || windowS > MAX_WINDOW_S) return json({ error: "bad window" }, 400);
-    const allowed = await this.state.blockConcurrencyWhile(() =>
-      allow(this.state.storage, key, max, windowS, Math.floor(this.clock() / 1000)));
+    const allowed = await this.state.blockConcurrencyWhile(() => this.count(key, max, windowS));
     return json({ allowed });
+  }
+
+  // Counts only events from the current visitor, so made-up visitor ids never create counters.
+  private async eventLimited(visitor: string): Promise<boolean> {
+    return this.state.blockConcurrencyWhile(async () => {
+      const s = await this.state.storage.get<State>(KEY);
+      if (!s || s.phase === "idle" || s.visitor === undefined || s.visitor !== visitor) return false;
+      return !(await this.count(`event:${visitor}`, LIMITS.eventPerVisitor, MAX_WINDOW_S));
+    });
+  }
+
+  // Must run inside blockConcurrencyWhile. Keeps the invariant: while any counter exists, an alarm is set no
+  // later than the earliest counter's expiry (a new or touched counter never expires before an existing one).
+  private async count(key: string, max: number, windowS: number): Promise<boolean> {
+    const r = await touch(this.state.storage, key, max, windowS, Math.floor(this.clock() / 1000));
+    await this.armAt(r.expiresAtS * 1000);
+    return r.allowed;
+  }
+
+  // Arms the alarm for `at` unless one is already due sooner: the machine's 60 s tick is never pushed back.
+  private async armAt(at: number): Promise<void> {
+    const cur = await this.state.storage.getAlarm();
+    if (cur === null || at < cur) await this.state.storage.setAlarm(at);
+  }
+
+  // Must run inside blockConcurrencyWhile.
+  private async pruneLimits(): Promise<void> {
+    const next = await prune(this.state.storage, Math.floor(this.clock() / 1000));
+    if (next !== null) await this.armAt(next * 1000);
   }
 
   async alarm(): Promise<void> {
     await this.run(m.tick);
+    await this.state.blockConcurrencyWhile(() => this.pruneLimits());
+  }
+
+  /** Resolves once every queued Telegram effect has finished (for tests; replies don't wait on them). */
+  settled(): Promise<void> {
+    return this.effectChain;
   }
 
   private async run(fn: (s: State, now: number) => Result): Promise<m.Reply> {
@@ -70,18 +105,22 @@ export class Coordinator {
       const changed = JSON.stringify(r.state) !== JSON.stringify(s);
       if (changed) await this.state.storage.put(KEY, r.state);
       if (r.state.phase === "idle") {
-        if (changed) await this.state.storage.deleteAlarm();
-      } else if ((await this.state.storage.getAlarm()) === null) {
-        // Only arm when none is scheduled: re-arming on every poll would push tick out forever.
-        await this.state.storage.setAlarm(now + ALARM_MS);
+        if (changed) {
+          await this.state.storage.deleteAlarm();
+          await this.pruneLimits(); // re-arms for the rate-limit counters, if any remain
+        }
+      } else {
+        // Never pushed back by later commands, or polls would stop the tick forever.
+        await this.armAt(now + ALARM_MS);
       }
       return r;
     });
     if (result.effects.length) {
-      // Serialised so two quick summaries can't both send a first message.
-      const p = this.effectChain.then(() => this.runEffects(result));
+      // Serialised so two quick summaries can't both send a first message. The reply doesn't wait for
+      // Telegram: the object stays alive for the pending I/O and each call has its own timeout.
+      const p = this.effectChain.then(() => this.runEffects(result)).catch(() => {});
       this.effectChain = p;
-      await p;
+      this.state.waitUntil?.(p);
     }
     return result.reply;
   }

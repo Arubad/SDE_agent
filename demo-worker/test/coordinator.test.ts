@@ -17,6 +17,11 @@ function fakeState() {
     storage: {
       async get(k: string) { await Promise.resolve(); return store.get(k); },
       async put(k: string, v: unknown) { await Promise.resolve(); store.set(k, structuredClone(v)); },
+      async delete(k: string | string[]) { await Promise.resolve(); for (const x of [k].flat()) store.delete(x); },
+      async list(o: { prefix?: string } = {}) {
+        await Promise.resolve();
+        return new Map([...store].filter(([k]) => !o.prefix || k.startsWith(o.prefix)).map(([k, v]) => [k, structuredClone(v)]));
+      },
       async setAlarm(t: number) { st.alarm = t; },
       async getAlarm() { return st.alarm; },
       async deleteAlarm() { st.alarm = null; },
@@ -49,11 +54,12 @@ function setup(opts: { throwing?: boolean } = {}) {
   const c = new Coordinator(st as unknown as DurableObjectState, {} as Env, { makeNotifier: () => n, now: () => now });
   const cmd = async (op: string, args: Record<string, unknown> = {}) => {
     const res = await c.fetch(new Request("https://do/", { method: "POST", body: JSON.stringify({ op, args }) }));
+    await c.settled(); // replies don't wait for Telegram; let queued effects finish before asserting on them
     return (await res.json()) as Record<string, any>;
   };
   const advance = (ms: number) => { now += ms; };
   // Fires the alarm like a real DO: the schedule is cleared when it fires.
-  const fire = async () => { st.alarm = null; await c.alarm(); };
+  const fire = async () => { st.alarm = null; await c.alarm(); await c.settled(); };
   // Drive time forward in steps, firing the alarm whenever it is due, calling poll() each step.
   const drive = async (ms: number, step: number, poll?: () => Promise<unknown>) => {
     const end = now + ms;

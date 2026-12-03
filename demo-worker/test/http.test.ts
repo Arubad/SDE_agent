@@ -62,7 +62,7 @@ async function pySign(secret: string, ts: number, method: string, path: string, 
 type TgImpl = (url: string, init: RequestInit) => Promise<Response>;
 const tgOk: TgImpl = (() => { let id = 500; return async () => new Response(JSON.stringify({ ok: true, result: { message_id: id++ } })); })();
 
-function setup(opts: { secret?: string | null; tg?: TgImpl; makeNotifier?: (env: Env) => Notifier } = {}) {
+function setup(opts: { secret?: string | null; tg?: TgImpl; makeNotifier?: (env: Env) => Notifier; failOps?: string[] } = {}) {
   const st = fakeState();
   let now = 1_800_000_000_000;
   const names: string[] = [];
@@ -76,7 +76,15 @@ function setup(opts: { secret?: string | null; tg?: TgImpl; makeNotifier?: (env:
     { now: () => now, ...(opts.makeNotifier ? { makeNotifier: opts.makeNotifier } : {}) });
   env.COORD = {
     idFromName(n: string) { names.push(n); return { name: n }; },
-    get() { return { fetch: (input: RequestInfo | URL, init?: RequestInit) => coord.fetch(new Request(input, init)) }; },
+    get() {
+      return {
+        async fetch(input: RequestInfo | URL, init?: RequestInit) {
+          const req = new Request(input, init);
+          if (opts.failOps?.includes(((await req.clone().json()) as any).op)) return new Response("boom", { status: 500 });
+          return coord.fetch(req);
+        },
+      };
+    },
   } as unknown as DurableObjectNamespace;
 
   const tgCalls: { url: string; body: any; init: RequestInit }[] = [];
@@ -87,7 +95,9 @@ function setup(opts: { secret?: string | null; tg?: TgImpl; makeNotifier?: (env:
     return (opts.tg ?? tgOk)(url, init);
   }));
 
-  const call = (path: string, init: RequestInit = {}) => worker.fetch(new Request(BASE + path, init), env);
+  const raw = (path: string, init: RequestInit = {}) => worker.fetch(new Request(BASE + path, init), env);
+  // Replies don't wait for Telegram; settle queued effects before tests look at Telegram calls.
+  const call = async (path: string, init: RequestInit = {}) => { const r = await raw(path, init); await coord.settled(); return r; };
   const pub = (path: string, o: { method?: string; body?: string; origin?: string | null; ip?: string; type?: string } = {}) => {
     const headers: Record<string, string> = { "CF-Connecting-IP": o.ip ?? IP };
     if (o.origin !== null) headers.Origin = o.origin ?? ORIGIN;
@@ -110,7 +120,10 @@ function setup(opts: { secret?: string | null; tg?: TgImpl; makeNotifier?: (env:
   };
   const reset = () => signed("/offline", '{"reason":"owner","spent_usd":0.0,"month_usd":0.0}');
   const stateOf = () => st.store.get("state") as Record<string, any> | undefined;
-  return { st, env, names, tgCalls, call, pub, signed, request, reset, stateOf, advance: (ms: number) => { now += ms; } };
+  // Fires the alarm like a real DO: the schedule is cleared when it fires.
+  const fire = async () => { st.alarm = null; await coord.alarm(); await coord.settled(); };
+  return { st, env, coord, names, tgCalls, raw, call, pub, signed, request, reset, stateOf, fire, now: () => now,
+    advance: (ms: number) => { now += ms; } };
 }
 
 // json.dumps(payload, separators=(",", ":")) as worker_client.py sends it: floats keep ".0", non-ASCII is \u-escaped.
@@ -441,6 +454,145 @@ describe("rate limits", () => {
       { key: "k", max: 1.5, windowS: 60 }, { key: "k", max: 1, windowS: 7200 }, { key: 5, max: 1, windowS: 60 }]) {
       const res = await stub.fetch("https://coord/", { method: "POST", body: JSON.stringify({ op: "limit", args }) });
       expect(res.status, JSON.stringify(args)).toBe(400);
+    }
+  });
+});
+
+describe("fix round 1: limits privacy and cost", () => {
+  const limitKeys = (st: ReturnType<typeof fakeState>) => [...st.store.keys()].filter((k) => k.startsWith("limit"));
+
+  it("I1/M6: a limited call leaves nothing behind after an hour, with no further calls", async () => {
+    const { request, reset, st, advance, fire, now } = setup();
+    const t0 = now();
+    await request();
+    await reset(); // idle: the machine's alarm is deleted, the limit alarm takes over
+    expect(limitKeys(st).length).toBeGreaterThan(0);
+    expect(st.alarm).toBe(t0 + 3600_000);
+    advance(3600_000);
+    await fire();
+    expect(limitKeys(st)).toEqual([]); // counters, salt and prune marker all gone
+    expect(st.alarm).toBeNull();
+  });
+
+  it("I1: the alarm follows the earliest counter and re-arms for the rest", async () => {
+    const { pub, st, advance, fire, now } = setup();
+    const t0 = now();
+    await pub("/lead", { body: '{"email":"a@b.co"}' });
+    advance(20 * 60_000);
+    await pub("/lead", { body: '{"email":"a@b.co"}', ip: "198.51.100.7" });
+    expect(st.alarm).toBe(t0 + 3600_000);
+    advance(40 * 60_000);
+    await fire();
+    expect(st.alarm).toBe(t0 + 80 * 60_000); // the 198.51.100.7 counter (and lead:all) remain
+    advance(20 * 60_000);
+    await fire();
+    expect(limitKeys(st)).toEqual([]);
+    expect(st.alarm).toBeNull();
+  });
+
+  it("I1: a limit alarm never replaces the machine's 60 s tick; abandonment still fires at 2-3 min", async () => {
+    const { pub, request, st, advance, fire, now, stateOf, tgCalls } = setup();
+    await pub("/lead", { body: '{"email":"a@b.co"}' }); // idle, alarm at +1 h for the counter
+    const t0 = now();
+    expect(st.alarm).toBe(t0 + 3600_000);
+    await request("198.51.100.7");
+    expect(st.alarm).toBeLessThanOrEqual(now() + 60_000);
+    let t = 0;
+    while (stateOf()!.phase !== "idle" && t < 4 * 60_000) {
+      advance(10_000); t += 10_000;
+      if (st.alarm !== null && now() >= st.alarm) await fire();
+      expect(st.alarm).not.toBeNull();
+      if (stateOf()!.phase !== "idle") expect(st.alarm!).toBeLessThanOrEqual(now() + 60_000);
+    }
+    expect(stateOf()!.phase).toBe("idle");
+    expect(t).toBeGreaterThanOrEqual(2 * 60_000);
+    expect(t).toBeLessThanOrEqual(3 * 60_000);
+    expect(tgCalls.some((c) => c.body.text === "Visitor left before the demo (#1)")).toBe(true);
+    expect(st.alarm).toBe(t0 + 3600_000); // back to the earliest counter's expiry
+  });
+
+  it("I2: events with made-up visitor ids create no counters", async () => {
+    const { request, pub, st } = setup();
+    await request();
+    const before = limitKeys(st).sort();
+    for (let i = 0; i < 30; i++) {
+      const visitor = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+      const res = await pub("/event", { body: JSON.stringify({ visitor, type: "video_started" }), type: "text/plain" });
+      expect(res.status).toBe(200);
+    }
+    expect(limitKeys(st).sort()).toEqual(before);
+  });
+
+  it("I2: pruning lists the counters at most once a minute", async () => {
+    const { request, st, advance } = setup();
+    let lists = 0;
+    const orig = st.storage.list;
+    st.storage.list = async (o) => { lists++; return orig(o); };
+    for (let i = 0; i < 10; i++) { await request(`198.51.100.${i}`); advance(1000); }
+    expect(lists).toBeLessThanOrEqual(2);
+    advance(60_000);
+    await request("192.0.2.1");
+    expect(lists).toBeLessThanOrEqual(3);
+  });
+
+  it("I3: IPv6 clients are limited by their /64", async () => {
+    const { request, reset } = setup();
+    for (let i = 1; i <= 5; i++) {
+      expect((await request(`2001:db8:1:2::${i}`)).res.status).toBe(200);
+      await reset();
+    }
+    expect((await request("2001:0db8:0001:0002:ffff:ffff:ffff:ffff")).res.status).toBe(429);
+    expect((await request("2001:db8:1:3::1")).res.status).toBe(200);
+  });
+
+  it("I3: IPv4-mapped IPv6 shares the IPv4 address's counter", async () => {
+    const { request, reset } = setup();
+    for (let i = 0; i < 5; i++) { await request(i % 2 ? "::ffff:198.51.100.9" : "198.51.100.9"); await reset(); }
+    expect((await request("::ffff:198.51.100.9")).res.status).toBe(429);
+  });
+
+  it("R-P3-12: /lead has a ceiling of 20 an hour across all clients", async () => {
+    const { pub, tgCalls } = setup();
+    for (let i = 0; i < 20; i++) expect((await pub("/lead", { body: '{"email":"a@b.co"}', ip: `198.51.100.${i}` })).status).toBe(200);
+    const n = tgCalls.length;
+    expect((await pub("/lead", { body: '{"email":"a@b.co"}', ip: "192.0.2.77" })).status).toBe(429);
+    expect(tgCalls.length).toBe(n);
+  });
+
+  it("M6: the next active hour gets a fresh salt", async () => {
+    const { request, reset, st, advance, fire } = setup();
+    await request();
+    await reset();
+    const salt = st.store.get("limit-salt");
+    advance(3600_000);
+    await fire();
+    expect(st.store.has("limit-salt")).toBe(false);
+    await request();
+    expect(st.store.get("limit-salt")).not.toBe(salt);
+  });
+
+  it("M1: with Telegram hung, /request answers without waiting for the timeout", async () => {
+    const hang: TgImpl = (_url, init) => new Promise((_, reject) => {
+      init.signal!.addEventListener("abort", () => reject(init.signal!.reason));
+    });
+    const { raw, coord, stateOf } = setup({ tg: hang, makeNotifier: (env) => makeNotifier(env, { timeoutMs: 400 }) });
+    const t = performance.now();
+    const res = await raw("/request", { method: "POST", headers: { Origin: ORIGIN, "CF-Connecting-IP": IP } });
+    const took = performance.now() - t;
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).status).toBe("requested");
+    expect(took).toBeLessThan(200);
+    expect(stateOf()!.phase).toBe("requested");
+    await coord.settled();
+  });
+
+  it("M3: a failing limiter or coordinator answers JSON with the CORS headers", async () => {
+    for (const [op, path] of [["limit", "/request"], ["request", "/request"], ["status", "/status"], ["limit", "/lead"]]) {
+      const { pub } = setup({ failOps: [op] });
+      const res = await pub(path, path === "/lead" ? { body: '{"email":"a@b.co"}' } : {});
+      expect(res.status, `${op} ${path}`).toBe(500);
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+      expect(((await res.json()) as any).error).toEqual(expect.any(String));
     }
   });
 });

@@ -2,15 +2,15 @@ import type { Env } from "./env";
 import { EVENT_TEXT } from "./machine";
 import { verify, type Bytes } from "./sign";
 import { makeNotifier } from "./telegram";
+import { ipBucket, LIMITS } from "./limits";
 
 // The Worker's HTTP layer. Public routes serve the portfolio waiting page (one allowed Origin, CORS);
 // signed routes serve the owner's laptop (HMAC, no Origin, no CORS). Everything goes to the one Coordinator.
-// Privacy: the client IP (CF-Connecting-IP) is only passed to the rate limiter, which stores a salted hash;
+// Privacy: the client IP (CF-Connecting-IP, IPv6 cut to its /64) is only passed to the rate limiter, which stores a salted hash;
 // no request headers are logged and nothing IP/UA-derived reaches Telegram.
 
 export const MAX_BODY = 4096;
 const HOUR_S = 3600;
-const LIMITS = { request: 5, lead: 3, event: 60 }; // per hour: /request and /lead per IP, /event per visitor
 const PUBLIC: Record<string, string> = { "/request": "POST", "/status": "GET", "/lead": "POST", "/event": "POST" };
 const SIGNED = new Set(["/live", "/progress", "/offline"]);
 const REASONS = new Set(["time", "budget", "owner", "no_signin", "error"]);
@@ -62,18 +62,20 @@ async function publicRoute(req: Request, env: Env, path: string): Promise<Respon
     return json(body, status, cors);
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.error }, e.status, cors);
-    throw e;
+    // Still readable by the page: an error with the CORS headers, never a bare 500.
+    console.error(`worker error on ${path}: ${e instanceof Error ? e.name : typeof e}`);
+    return json({ error: "internal error" }, 500, cors);
   }
 }
 
 type Handler = (req: Request, env: Env) => Promise<[Json, number]>;
 
-const clientIp = (req: Request) => req.headers.get("CF-Connecting-IP") ?? "unknown";
+const client = (req: Request) => ipBucket(req.headers.get("CF-Connecting-IP") ?? "unknown");
 
 const PUBLIC_HANDLERS: Record<string, Handler> = {
   async "/request"(req, env) {
     await readBody(req);
-    if (!(await allowed(env, `request:${clientIp(req)}`, LIMITS.request))) throw new HttpError(429, "too many requests");
+    if (!(await allowed(env, `request:${client(req)}`, LIMITS.requestPerIp))) throw new HttpError(429, "too many requests");
     const visitor = randomHex(16);
     const r = await coord(env, "request", { visitor });
     return r.status === 200 ? [{ visitor, ...r.body }, 200] : [r.body, r.status];
@@ -92,7 +94,7 @@ const PUBLIC_HANDLERS: Record<string, Handler> = {
     const b = parseObject(await readBody(req));
     if (typeof b.visitor !== "string" || !VISITOR.test(b.visitor)) throw new HttpError(400, "bad visitor");
     if (typeof b.type !== "string" || !Object.hasOwn(EVENT_TEXT, b.type)) throw new HttpError(400, "bad event type");
-    if (!(await allowed(env, `event:${b.visitor}`, LIMITS.event))) throw new HttpError(429, "too many requests");
+    // Rate-limited inside the coordinator, and only for the current visitor (made-up ids create no counters).
     const r = await coord(env, "event", { visitor: b.visitor, type: b.type });
     return [r.body, r.status];
   },
@@ -103,7 +105,8 @@ const PUBLIC_HANDLERS: Record<string, Handler> = {
     const note = b.note ?? "";
     if (typeof email !== "string" || email.length > MAX_EMAIL || !EMAIL.test(email)) throw new HttpError(400, "bad email");
     if (typeof note !== "string" || note.length > MAX_NOTE) throw new HttpError(400, "bad note");
-    if (!(await allowed(env, `lead:${clientIp(req)}`, LIMITS.lead))) throw new HttpError(429, "too many requests");
+    if (!(await allowed(env, `lead:${client(req)}`, LIMITS.leadPerIp))) throw new HttpError(429, "too many requests");
+    if (!(await allowed(env, "lead:all", LIMITS.leadGlobal))) throw new HttpError(429, "too many requests");
     // The email goes to Telegram only; it is never stored.
     const sent = await makeNotifier(env).send(`Email from demo visitor: ${email}` + (note ? `\n${note}` : ""), { silent: false });
     return sent === null ? [{ ok: false, error: "not delivered" }, 502] : [{ ok: true }, 200];
@@ -206,6 +209,6 @@ async function coord(env: Env, op: string, args: Json): Promise<{ status: number
 
 async function allowed(env: Env, key: string, max: number): Promise<boolean> {
   const r = await coord(env, "limit", { key, max, windowS: HOUR_S });
-  if (r.status !== 200) throw new Error("rate limiter failed");
+  if (r.status !== 200) throw new HttpError(500, "rate limiter failed");
   return r.body.allowed === true;
 }
