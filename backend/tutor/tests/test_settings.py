@@ -215,3 +215,10 @@ def test_whisper_settings_defaults_and_overrides():
     assert (s.whisper_model, s.whisper_max_duration_s) == ("large-v3", 120)
     with pytest.raises(SettingsError, match="WHISPER_MAX_DURATION_S"):
         load_settings({"WHISPER_MAX_DURATION_S": "59"})
+
+
+@pytest.mark.parametrize("raw, expected", [(None, None), ("", None), ("  ", None),
+                                           ("http://127.0.0.1:6006", "http://127.0.0.1:6006"),
+                                           ("http://127.0.0.1:6006/", "http://127.0.0.1:6006")])
+def test_phoenix_ui_url(raw, expected):
+    assert load_settings({} if raw is None else {"PHOENIX_UI_URL": raw}).phoenix_ui_url == expected

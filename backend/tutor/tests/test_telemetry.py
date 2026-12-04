@@ -107,3 +107,32 @@ def test_no_endpoint_is_noop():
     assert setup_tracing(None) is None
     trace = Trace("chat")
     export_trace(trace, None)
+
+
+def test_export_uses_the_trace_otel_id():
+    provider, exporter = _provider()
+    trace = Trace("chat")
+    with trace.span("route"):
+        pass
+    export_trace(trace, provider)
+    assert len(trace.otel_id) == 32 and int(trace.otel_id, 16) != 0
+    assert {s.context.trace_id for s in exporter.get_finished_spans()} == {int(trace.otel_id, 16)}
+    assert trace.summary()["otel_trace_id"] == trace.otel_id
+
+
+def test_otel_ids_are_unique():
+    assert len({Trace("chat").otel_id for _ in range(200)}) == 200
+
+
+@pytest.mark.parametrize("settings, expected", [
+    ({"phoenix_ui_url": "http://127.0.0.1:6006"}, "http://127.0.0.1:6006/redirects/traces/{id}"),
+    ({"phoenix_ui_url": None}, None),
+    ({"phoenix_ui_url": "http://127.0.0.1:6006", "demo_mode": True}, None),  # never shown to a demo visitor
+])
+def test_phoenix_trace_url(settings, expected):
+    from backend.tutor.settings import Settings
+    from backend.tutor.telemetry import phoenix_trace_url
+
+    trace = Trace("chat")
+    url = phoenix_trace_url(Settings(**settings), trace)
+    assert url == (expected.format(id=trace.otel_id) if expected else None)

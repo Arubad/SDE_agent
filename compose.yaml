@@ -21,6 +21,8 @@ services:
       DATABASE_URL: postgresql+psycopg://tutor:tutor@postgres:5432/tutor
       PLATFORM_QDRANT_URL: http://qdrant:6333
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://phoenix:6006/v1/traces
+      # the address your browser opens Phoenix at: each chat turn in the Agent timeline links to its trace there
+      PHOENIX_UI_URL: http://127.0.0.1:6006
       SKIP_DOTENV: "1"
       # pinned so a HOST/PORT/WEB_DIST in backend/.env cannot break the port mapping or the SPA path
       HOST: 0.0.0.0

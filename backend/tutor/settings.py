@@ -38,6 +38,9 @@ class Settings:
     # the MCP resource URLs (`<base>/mcp/<name>`) from it.
     public_base_url: str | None = None
     otel_endpoint: str | None = None
+    # PHOENIX_UI_URL: where the owner's browser reaches Phoenix (http://127.0.0.1:6006). Set, each chat turn's trace
+    # links to its page there; never in demo mode. No trailing `/`.
+    phoenix_ui_url: str | None = None
     web_dist: Path = REPO_ROOT / "web" / "dist"
     mcp_registry: Path = REPO_ROOT / "backend" / "tutor" / "mcp" / "servers.json"
     host: str = "127.0.0.1"
@@ -208,6 +211,7 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
         demo_mode=demo_mode,
         public_base_url=_public_base_url(env.get("PUBLIC_BASE_URL")),
         otel_endpoint=env.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") or None,
+        phoenix_ui_url=(env.get("PHOENIX_UI_URL") or "").strip().rstrip("/") or None,
         web_dist=Path(env["WEB_DIST"]) if env.get("WEB_DIST") else d.web_dist,
         mcp_registry=Path(env["MCP_REGISTRY"]) if env.get("MCP_REGISTRY") else d.mcp_registry,
         host=env.get("HOST") or d.host,

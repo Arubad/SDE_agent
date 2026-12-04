@@ -67,6 +67,9 @@ def test_demo_compose_overrides():
     # only the host script needs the Worker URL and secret: the api never sees them
     assert api["environment"]["DEMO_SHARED_SECRET"] == ""
     assert api["environment"]["DEMO_WORKER_URL"] == ""
+    # the owner's stack links each turn to Phoenix; the demo never does
+    assert base["api"]["environment"]["PHOENIX_UI_URL"] == "http://127.0.0.1:6006"
+    assert api["environment"]["PHOENIX_UI_URL"] == ""
 
     for name, svc in base.items():
         if name != "api" and "ports" in svc:

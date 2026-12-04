@@ -193,6 +193,8 @@ def test_turn_streams_events_and_done(client, engine):
     assert [d["name"] for n, d in events if n == "node"] == ["coordinator", "session_start_prepare", "planner"]
     assert "plan" in [n for n, _ in events]
     assert events[-1][0] == "done" and "trace_id" in events[-1][1]["trace"]
+    assert len(events[-1][1]["trace"]["otel_trace_id"]) == 32
+    assert "phoenix_url" not in events[-1][1]["trace"]  # PHOENIX_UI_URL unset
     assert r.text.endswith("\n\n")
     assert client.get(f"/api/sessions/{sid}").json()["today"]["session"] is not None
 
@@ -480,3 +482,11 @@ def test_a_mid_stream_exception_ends_with_an_error_frame(engine, tmp_path, caplo
     assert events == [("node", {"type": "node", "name": "coordinator"}),
                       ("error", {"type": "error", "message": "Something went wrong; your session is saved."})]
     assert any("boom" in (r.exc_text or "") or "boom" in str(r.exc_info) for r in caplog.records)
+
+
+def test_done_trace_links_to_phoenix_when_configured(engine, tmp_path):
+    _roadmap(engine)
+    app = _app(engine, tmp_path, settings={"phoenix_ui_url": "http://127.0.0.1:6006"})
+    with local_client(app) as c:
+        trace = _sse(_turn(c, _start(c), {"action": "start"}))[-1][1]["trace"]
+    assert trace["phoenix_url"] == f"http://127.0.0.1:6006/redirects/traces/{trace['otel_trace_id']}"

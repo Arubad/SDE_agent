@@ -96,6 +96,8 @@ class Span:
 class Trace:
     def __init__(self, name: str = "request"):
         self.id = uuid.uuid4().hex[:12]
+        # The OpenTelemetry trace id the export uses (32 hex), so a link to the trace in Phoenix is known up front.
+        self.otel_id = uuid.uuid4().hex
         self.name = name
         self.t0 = time.perf_counter()
         self.wall_t0: float = time.time()
@@ -138,6 +140,7 @@ class Trace:
         prompt_tokens = cache_read + cache_write + input_tokens
         return {
             "trace_id": self.id,
+            "otel_trace_id": self.otel_id,
             "name": self.name,
             "total_ms": round((time.perf_counter() - self.t0) * 1000),
             "llm_calls": self.llm_calls,

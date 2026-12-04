@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 from typing import Any
 
 from opentelemetry import trace as otel_trace
@@ -14,7 +15,7 @@ from opentelemetry.sdk.trace.export import (
     SpanExporter,
     SpanExportResult,
 )
-from opentelemetry.trace import Status, StatusCode
+from opentelemetry.trace import NonRecordingSpan, SpanContext, Status, StatusCode, TraceFlags
 
 from backend.core.redact import redact_obj
 from backend.core.trace import Trace
@@ -109,7 +110,12 @@ def export_trace(trace: Trace, provider) -> None:
             return int((trace.wall_t0 + (t - trace.t0)) * 1e9)
 
         end_of_trace = max([s.end or s.start for s in trace.spans] + [trace.t0])
-        root = tracer.start_span(trace.name, start_time=ns(trace.t0), attributes={"trace.id": trace.id})
+        # The root joins the trace id chosen when the Trace was made (trace.otel_id), so phoenix_trace_url works.
+        parent = otel_trace.set_span_in_context(NonRecordingSpan(SpanContext(
+            trace_id=int(trace.otel_id, 16), span_id=random.getrandbits(64) or 1, is_remote=True,
+            trace_flags=TraceFlags(TraceFlags.SAMPLED))))
+        root = tracer.start_span(trace.name, context=parent, start_time=ns(trace.t0),
+                                 attributes={"trace.id": trace.id})
         ctx = otel_trace.set_span_in_context(root)
         for s in trace.spans:
             attrs = {k: _primitive(v) for k, v in redact_obj(s.attrs).items()}
@@ -125,3 +131,12 @@ def export_trace(trace: Trace, provider) -> None:
         root.end(end_time=ns(end_of_trace))
     except Exception as e:  # telemetry must never break a request
         _warn_once("OpenTelemetry export failed", e)
+
+
+def phoenix_trace_url(settings, trace: Trace) -> str | None:
+    """The trace's page in Phoenix (its shareable `/redirects/traces/<otel id>` route), for the owner only: None when
+    PHOENIX_UI_URL is unset or in demo mode, where a visitor could not reach the owner's Phoenix anyway."""
+    base = getattr(settings, "phoenix_ui_url", None)
+    if not base or getattr(settings, "demo_mode", False):
+        return None
+    return f"{base}/redirects/traces/{trace.otel_id}"

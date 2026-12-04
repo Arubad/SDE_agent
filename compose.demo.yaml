@@ -21,6 +21,8 @@ services:
       # only the host script talks to the Worker: the api never holds its URL or the shared secret
       DEMO_SHARED_SECRET: ""
       DEMO_WORKER_URL: ""
+      # a visitor cannot reach the owner's Phoenix (demo mode never links to it either)
+      PHOENIX_UI_URL: ""
 
   # Nothing but the api is reachable from the host.
   qdrant:

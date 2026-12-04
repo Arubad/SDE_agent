@@ -51,7 +51,7 @@ from backend.core.trace import Trace, start_trace
 from backend.tutor.demo import state as demo_state
 from backend.tutor.demo.state import BudgetUsedUp
 from backend.tutor.models import Roadmap, TutorSession
-from backend.tutor.telemetry import export_trace
+from backend.tutor.telemetry import export_trace, phoenix_trace_url
 from backend.tutor.tutor.assessor import resume_ok as quiz_resume_ok
 from backend.tutor.tutor.budget import OUTAGE_MESSAGE, BudgetExceeded
 from backend.tutor.tutor.graph import TutorDeps
@@ -237,7 +237,10 @@ class TutorRuntime:
                     await self._record_outcome(resumed, outcome or {"status": "completed"})
                 finished = True
                 await self._finish(session_id, trace)
-                yield {"type": "done", "trace": redact_obj(trace.summary())}
+                summary = redact_obj(trace.summary())
+                if url := phoenix_trace_url(self.deps.settings, trace):
+                    summary["phoenix_url"] = url
+                yield {"type": "done", "trace": summary}
             finally:
                 if not finished:  # an exception propagates, or the consumer left early
                     # Shielded: a consumer cancelled mid-turn (a client disconnect cancels the response's scope)
