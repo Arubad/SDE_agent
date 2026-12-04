@@ -104,6 +104,10 @@ export interface TurnTrace {
   cache_write_tokens: number;
   cost_usd: number;
   spans: Span[];
+  /** The OpenTelemetry trace id (32 hex); absent on turns recorded before it existed. */
+  otel_trace_id?: string;
+  /** The trace's page in Phoenix: only on the owner's stack, never in the demo. */
+  phoenix_url?: string;
   [k: string]: unknown;
 }
 
@@ -287,6 +291,40 @@ export function lanes(spans: { start_ms: number; duration_ms: number }[]): numbe
     ends[lane] = start_ms + duration_ms;
   }
   return out;
+}
+
+export interface WaterfallRow {
+  span: Span;
+  /** Where the bar starts and how wide it is, as percentages of the turn's time axis. */
+  leftPct: number;
+  widthPct: number;
+}
+
+const MIN_BAR_PCT = 0.5;
+
+/**
+ * A turn's spans in start order, each placed on the turn's time axis. The axis is the turn's `total_ms`, or longer if
+ * a span ends after it; a 0 ms span still gets a visible sliver, and no bar runs past the end of the track.
+ */
+export function waterfall(t: TurnTrace): WaterfallRow[] {
+  const axis = Math.max(t.total_ms, ...t.spans.map((s) => s.start_ms + s.duration_ms), 1);
+  return t.spans
+    .map((span, i) => ({ span, i }))
+    .sort((a, b) => a.span.start_ms - b.span.start_ms || a.i - b.i)
+    .map(({ span }) => {
+      const widthPct = Math.min(100, Math.max((span.duration_ms / axis) * 100, MIN_BAR_PCT));
+      const leftPct = Math.min((span.start_ms / axis) * 100, 100 - widthPct);
+      return { span, leftPct, widthPct };
+    });
+}
+
+const SHOWN_IN_ROW = new Set(["name", "kind", "start_ms", "duration_ms", "status"]);
+
+/** A span's recorded attributes as [key, text] pairs (objects as JSON), minus what its row already shows. */
+export function spanDetails(span: Span): [string, string][] {
+  return Object.entries(span)
+    .filter(([k, v]) => !SHOWN_IN_ROW.has(k) && v !== null && v !== undefined)
+    .map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)]);
 }
 
 /** Cache reads as a share of every prompt token (fresh input, cache reads and cache writes); 0 with no tokens. */

@@ -7,11 +7,14 @@ import {
   quizAnswers,
   initial,
   lanes,
+  spanDetails,
+  waterfall,
   messagesFromServer,
   reduce,
   runTurn,
   stripContext,
   turnErrorText,
+  type Span,
   type TurnTrace,
 } from "./chat";
 
@@ -118,6 +121,39 @@ describe("lanes", () => {
   it("handles no spans and a fully parallel set", () => {
     expect(lanes([])).toEqual([]);
     expect(lanes([{ start_ms: 0, duration_ms: 5 }, { start_ms: 1, duration_ms: 5 }, { start_ms: 2, duration_ms: 5 }])).toEqual([[0], [1], [2]]);
+  });
+});
+
+const turn = (spans: Partial<Span>[], total_ms = 100): TurnTrace => ({
+  trace_id: "t1", total_ms, llm_calls: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0,
+  cache_write_tokens: 0, cost_usd: 0,
+  spans: spans.map((s, i) => ({ name: `s${i}`, kind: "step", start_ms: 0, duration_ms: 0, ...s })),
+});
+
+describe("waterfall", () => {
+  it("places each span on the turn's time axis, in start order", () => {
+    const rows = waterfall(turn([{ name: "b", start_ms: 50, duration_ms: 25 }, { name: "a", start_ms: 0, duration_ms: 50 }]));
+    expect(rows.map((r) => [r.span.name, r.leftPct, r.widthPct])).toEqual([["a", 0, 50], ["b", 50, 25]]);
+  });
+  it("gives a 0 ms span a visible sliver and keeps it inside the track", () => {
+    const [row] = waterfall(turn([{ start_ms: 100, duration_ms: 0 }]));
+    expect(row.widthPct).toBe(0.5);
+    expect(row.leftPct + row.widthPct).toBeLessThanOrEqual(100);
+  });
+  it("survives a turn of 0 ms and spans that end after total_ms", () => {
+    expect(waterfall(turn([{ duration_ms: 0 }], 0))[0]).toMatchObject({ leftPct: 0, widthPct: 0.5 });
+    const [row] = waterfall(turn([{ start_ms: 0, duration_ms: 200 }], 100));
+    expect(row.widthPct).toBe(100);
+    expect(waterfall(turn([]))).toEqual([]);
+  });
+});
+
+describe("spanDetails", () => {
+  it("lists the recorded attributes, objects as JSON, without the fields the row already shows", () => {
+    const span = { name: "mcp:knowledge.search", kind: "tool", start_ms: 3, duration_ms: 9, status: "ok",
+                   args: '{"q":"pods"}', ok: true, latency_ms: 9, meta: { k: [1, 2] }, missing: null };
+    expect(spanDetails(span)).toEqual([["args", '{"q":"pods"}'], ["ok", "true"], ["latency_ms", "9"],
+                                       ["meta", '{"k":[1,2]}']]);
   });
 });
 

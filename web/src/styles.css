@@ -824,6 +824,93 @@ thead th {
   cursor: pointer;
 }
 
+.trace-head {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  margin: 0;
+}
+
+.waterfall {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wf-row summary {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(4rem, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.wf-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-track {
+  position: relative;
+  height: 10px;
+  background: var(--bg);
+  border-radius: 3px;
+}
+
+.wf-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--muted);
+}
+
+.wf-llm { background: var(--accent); }
+.wf-tool { background: #2f9e74; }
+.wf-node { background: #8a7ad1; }
+.wf-bad .wf-bar { background: #d04545; }
+.wf-bad .wf-ms { color: #d04545; font-weight: 600; }
+
+.wf-ms {
+  font: 0.75rem var(--font-mono);
+  white-space: nowrap;
+}
+
+.wf-attrs {
+  margin: 4px 0 8px 1rem;
+  font: 0.75rem var(--font-mono);
+}
+
+.wf-attrs div {
+  display: flex;
+  gap: 8px;
+}
+
+.wf-attrs dt {
+  color: var(--muted);
+  flex: none;
+}
+
+.wf-attrs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .wf-row summary {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wf-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
 .lane {
   display: flex;
   flex-wrap: wrap;

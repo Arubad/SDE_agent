@@ -64,6 +64,11 @@ test("consent, ingest, session with a quiz, curated summary on the next session,
   await expect(page.getByRole("log", { name: "Conversation" }).getByText("Fake answer.").first()).toBeVisible(SETTLE);
   const timeline = page.getByRole("region", { name: "Agent timeline" });
   await expect(timeline.getByText(/^Turn \d+/).first()).toBeVisible();
+  // Expanding the newest turn shows its trace: one row per span, no Phoenix link (the E2E server sets none).
+  await timeline.getByText(/^Turn \d+/).first().click();
+  const traceRows = timeline.getByRole("list", { name: "Trace" }).first().getByRole("listitem");
+  await expect(traceRows.first()).toBeVisible();
+  await expect(timeline.getByRole("link", { name: "Open in Phoenix" })).toHaveCount(0);
 
   // 5. Quiz me: the card from Quiz.json, with the composer still usable while it is pending.
   await page.getByRole("button", { name: "Quiz me" }).click();
