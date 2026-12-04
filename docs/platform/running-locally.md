@@ -227,6 +227,10 @@ Phoenix runs at http://127.0.0.1:6006 and receives the API's traces over OTLP HT
 logged once and ignored. Phoenix's own login is off because it is reachable only from this machine. Stop it
 with `docker compose --profile observability down`.
 
+Each chat turn in the web app's Agent timeline has an "Open in Phoenix" link to its trace. Compose sets
+`PHOENIX_UI_URL=http://127.0.0.1:6006` for this; the link needs the `observability` profile running. Unset it to
+hide the link. The live demo never shows it (a visitor sees the in-app trace waterfall instead).
+
 ## Sharing it publicly with a Cloudflare tunnel
 
 This publishes the app on a public HTTPS URL for as long as it runs. Only do it on purpose.

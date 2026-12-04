@@ -126,6 +126,14 @@ again in a minute."}` and ends. The checkpoint keeps the state of the last compl
 comes last and carries the redacted trace summary; the session's `cost_usd` grows by the turn's cost and its
 `last_turn_at` is stamped.
 
+The summary carries the short `trace_id` (the `x-trace-id` header and the logs), the 32-hex `otel_trace_id` the
+trace is exported under, and the spans. The web app's **Agent timeline** shows it per turn: the totals, the nodes
+that ran, the tool calls in lanes, and a trace waterfall with one row per span on the turn's time axis. Expanding a
+span lists its recorded attributes (model and tokens, tool `args` / `ok` / `refused` / `reason`, cache `hit`,
+`error`); tool outputs and model prompts are not recorded, so they are not shown. With `PHOENIX_UI_URL` set (compose
+sets `http://127.0.0.1:6006`) the summary also carries `phoenix_url`, Phoenix's `/redirects/traces/<otel_trace_id>`
+page, and the turn shows "Open in Phoenix". Demo mode never adds the link: a visitor sees the waterfall only.
+
 Any other exception after the stream has started is logged and ends the stream with `{"type": "error", "message":
 "Something went wrong; your session is saved."}` and no `done` (its trace summary died with the turn; the cost is
 still recorded). The UI shows that message and reloads the saved session (M2). Session ids are canonicalised
