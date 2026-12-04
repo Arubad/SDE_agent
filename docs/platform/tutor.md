@@ -507,7 +507,7 @@ active plan the route returns 404: "No active study plan yet. Start a tutor sess
 The curator syncs the folder after each session, and so do deleting a session and resetting progress. The web app's
 "Update notes folder" button (`POST /api/roadmaps/{slug}/notes`) rebuilds it, and "Download notes (.zip)"
 (`GET /api/roadmaps/{slug}/notes.zip`) works even when folder writes are off. `NOTES_DIR` defaults to
-`~/RoadmapTutor/notes`, outside the repo on purpose (`deploy_to_hf.py` uploads the repo root). Compose bind-mounts
+`~/RoadmapTutor/notes`, outside the repo on purpose (notes are the learner's data). Compose bind-mounts
 that host folder, or `NOTES_HOST_DIR` if set, at `/app/exports/notes`, so the folder the web app reports is the
 container path. You can point it at an Obsidian vault. A relative `NOTES_DIR` is resolved against the repo root, which
 puts it inside the repo again: keep it elsewhere, because the HF deploy script can sweep up folders in the repo.

@@ -1,6 +1,6 @@
 # Roadmap Tutor demo worker
 
-A Cloudflare Worker with one Durable Object (`Coordinator`) that runs the live-demo handshake between the portfolio waiting page and the owner's tunnel. It is never shipped to the HF Space.
+A Cloudflare Worker with one Durable Object (`Coordinator`) that runs the live-demo handshake between the portfolio waiting page and the owner's tunnel.
 
 ## Owner setup
 

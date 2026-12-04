@@ -1,10 +1,9 @@
-# Runtime dependencies for the Hugging Face Space (see backend/requirements.txt for dev/ingest/eval)
+# Runtime dependencies of the legacy chat app (backend.server); requirements-platform.txt adds the platform's.
+# See backend/requirements.txt for dev/ingest/eval.
 fastapi>=0.115.0
 uvicorn>=0.30.0
 python-dotenv>=1.0.1
 pydantic>=2.7
-gradio>=5.0.0
-spaces
 
 # LLMs
 anthropic>=2.7.0          # Claude Haiku 5.5 on Microsoft Foundry (premium tier)
@@ -17,5 +16,5 @@ sentence-transformers>=6.0.0  # BAAI/bge-small-en-v1.5 embeddings (+ optional cr
 llama-index-core>=0.14.0  # SentenceSplitter used when chunking newly ingested videos
 
 # Tools / MCP
-fastmcp>=3.4,<4         # HF installs gradio[mcp], which requires mcp<2; fastmcp 4 needs mcp>=2
+fastmcp>=3.4,<4         # kept until the MCP 2 upgrade (fastmcp 4 needs mcp>=2); gradio[mcp] no longer pins it
 youtube-transcript-api>=1.2.0

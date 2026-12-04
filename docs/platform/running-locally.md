@@ -140,7 +140,7 @@ report.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `NOTES_DIR` | `~/RoadmapTutor/notes` | Where session notes are synced. May be an Obsidian vault. Kept outside the repo because `deploy_to_hf.py` uploads the repo root; a relative path resolves against the repo root, so a folder inside the repo can be swept up by that script. Compose sets `/app/exports/notes` and bind-mounts `${NOTES_HOST_DIR:-~/RoadmapTutor/notes}` there. |
+| `NOTES_DIR` | `~/RoadmapTutor/notes` | Where session notes are synced. May be an Obsidian vault. Kept outside the repo because notes are the learner's data; a relative path resolves against the repo root, so a folder inside the repo can be swept up by that script. Compose sets `/app/exports/notes` and bind-mounts `${NOTES_HOST_DIR:-~/RoadmapTutor/notes}` there. |
 | `NOTES_EXPORT` | `true` | `false` stops every write to `NOTES_DIR`. The zip download still works. |
 
 The calendar is `GET /api/roadmaps/{slug}/plan.ics` (import it into your calendar app), and the tutor tab has
@@ -287,7 +287,7 @@ To let someone try the platform for a capped 45 minutes on your machine, without
 The full platform needs an always-on host with about 8 GB of RAM (the API with its embedding models,
 Qdrant, Postgres, search, a headless browser, Phoenix and headroom for Whisper), a persistent disk, HTTPS, and
 per-visitor isolation and abuse limits, because it stores memory. The free hosts don't fit. A Hugging Face Space is one container with no Docker, no persistent
-disk and a YouTube-blocked IP, and this one must stay on ZeroGPU. Render's free tier sleeps and has 512 MB of
+disk and a YouTube-blocked IP. Render's free tier sleeps and has 512 MB of
 RAM and no Docker. GCP's free e2-micro has 1 GB of RAM, and AWS's free plan is time-limited credits. Paying
 for it costs, roughly, $8–15 a month for a budget 4 vCPU / 8 GB VPS (Hetzner-class) or $40–50 on mainstream
 clouds (DigitalOcean, AWS Lightsail). Managed Postgres (Neon) and Qdrant Cloud have free tiers, then about $20

@@ -66,8 +66,8 @@ class Settings:
     working_memory_tokens: int = 12_000  # the tutor's working-memory window
     ingest_summaries: bool = True  # INGEST_SUMMARIES: summarise sections after ingestion
     ingest_summary_budget_usd: float = 0.50  # per roadmap; past it summary jobs are skipped
-    # NOTES_DIR: may be the learner's own Obsidian vault. Outside the repo on purpose: deploy_to_hf.py uploads the repo
-    # root, so a notes folder inside it could be swept up. A relative NOTES_DIR resolves against the repo root.
+    # NOTES_DIR: may be the learner's own Obsidian vault. Outside the repo on purpose: notes are the learner's data,
+    # and a folder inside the repo could be committed by mistake. A relative NOTES_DIR resolves against the repo root.
     notes_dir: Path = Path.home() / "RoadmapTutor" / "notes"
     whisper_model: str = "base"  # WHISPER_MODEL: faster-whisper model for the opt-in "whisper" transcript route
     whisper_max_duration_s: int = 3600  # WHISPER_MAX_DURATION_S: longer videos are not downloaded or transcribed

@@ -1,16 +1,3 @@
----
-title: Tutor Agent - Agentic RAG Tutor
-emoji: 🧠
-colorFrom: indigo
-colorTo: purple
-sdk: gradio
-sdk_version: 6.31.0
-python_version: "3.12"
-app_file: app.py
-pinned: false
-license: mit
----
-
 # Tutor Agent: an agentic RAG tutor for software engineering
 
 A software engineering tutor that answers from a curated knowledge base (*Software Engineering at
@@ -18,7 +5,8 @@ Google*, the System Design Primer, MIT Missing Semester, Google eng-practices) a
 video you paste. It is built as an **MCP tool server + an explicit agent loop + a measured RAG
 pipeline**, and every design choice below is backed by an eval run you can reproduce.
 
-**Live demo:** https://huggingface.co/spaces/Arushh1050/sde-mastery-hub
+**Live demo:** on request, from [the portfolio](https://arubad.github.io/demo/roadmap-tutor/). The
+[Roadmap Tutor platform](#roadmap-tutor-platform) runs on the owner's laptop and opens to one visitor at a time.
 
 The next version, a [Roadmap Tutor platform](#roadmap-tutor-platform) that teaches from your own study roadmap,
 runs as a local Docker stack and is described at the end of this page.
@@ -81,9 +69,9 @@ runs as a local Docker stack and is described at the end of this page.
 - **A cost-aware product.** Free and passcode tiers, one LLM call per free-tier message, a
   semantic cache, an LLM-call budget, and fallback to the retrieved passages when the model's
   quota runs out.
-- **Debugging production deployments.** Fixed ZeroGPU startup detection for a uvicorn-served
-  app, resolved a dependency conflict between `gradio[mcp]` and FastMCP 4, and made model loading
-  thread-safe under concurrent requests.
+- **Debugging production deployments.** While it ran as a Hugging Face Space (now retired): fixed
+  ZeroGPU startup detection for a uvicorn-served app, resolved a dependency conflict between
+  `gradio[mcp]` and FastMCP 4, and made model loading thread-safe under concurrent requests.
 
 ## Architecture
 
@@ -268,10 +256,10 @@ robust model, is needed to measure their effect end to end.
 
 ## Using the MCP server from Claude Desktop or Cursor
 
-Remote, over Streamable HTTP (needs the passcode):
+Remote, over Streamable HTTP (needs the passcode), with the server running on port 8001 as below:
 ```json
 { "mcpServers": { "sde-knowledge": {
-    "url": "https://arushh1050-sde-mastery-hub.hf.space/mcp/",
+    "url": "http://127.0.0.1:8001/mcp/",
     "headers": { "Authorization": "Bearer <passcode>" } } } }
 ```
 Local, over stdio: `python -m backend.mcp_server` (see [backend/mcp.json](backend/mcp.json)).
@@ -302,14 +290,13 @@ the Qdrant secrets are present, it also runs the retrieval eval on the test spli
 build if hit@5 drops below 0.85.
 
 ## Deployment
-The app runs as a Gradio-SDK Space: [app.py](app.py) mounts a small Gradio page inside the FastAPI
-app. The Space runs on ZeroGPU hardware (free accounts can no longer run Gradio Spaces on
-`cpu-basic`), so `app.py` registers a `@spaces.GPU` function and runs ZeroGPU's startup hook
-itself. Everything actually runs on CPU. Deploy with `python deploy_to_hf.py`.
+The Hugging Face Space this app used to run on is retired. The platform below runs as a local Docker
+Compose stack, and the portfolio's live demo opens it to a visitor on request
+([docs/platform/demo.md](docs/platform/demo.md)).
 
 ## Roadmap Tutor platform
 The next version is a roadmap tutor that runs as a local Docker Compose stack (API and web app, Postgres,
-Qdrant, SearXNG, a headless browser, optional Phoenix tracing), separate from the Space above. Phases 1–6b of its
+Qdrant, SearXNG, a headless browser, optional Phoenix tracing). Phases 1–6b of its
 [design](docs/superpowers/specs/2026-11-19-roadmap-tutor-design.md) are built; the timeline polish is still to come. Start it with
 `export SEARXNG_SECRET=$(openssl rand -hex 32)` and `docker compose up -d --wait`; it serves
 http://127.0.0.1:8000, and an optional Cloudflare Tunnel shares it behind the passcode. Setup, the tunnel, the
@@ -451,7 +438,6 @@ re-recorded is in [docs/platform/evals.md](docs/platform/evals.md). Numbers are 
 
 ## Project layout
 ```
-app.py                     HF entrypoint (FastAPI + Gradio mount + ZeroGPU shim)
 backend/server.py          /chat (SSE), /auth, /health, /api/stats, /mcp mount
 backend/mcp_server.py      MCP tools, resources, prompts
 backend/agent/             orchestrator (pipeline), tool-use loop, injection guard, citations, access tiers, cache
@@ -462,7 +448,7 @@ backend/eval/              question sets, retrieval / answer / agent / injection
 backend/tests/             offline unit tests
 backend/ingest.py          original scraping pipeline (GitHub, web, PDF) that built the legacy index
 
-Roadmap Tutor platform (local Docker stack, not shipped to the Space)
+Roadmap Tutor platform (local Docker stack)
 backend/tutor/             API, roadmap parsing, ingestion workers, MCP gateway and servers, LangGraph tutor, OAuth
 backend/tutor/eval/        routing, memory, tutor, fault, cost, ingestion evals; recordings/ and results/
 web/                       React web app (roadmaps, tutor chat, skill map, approvals, memory, settings)

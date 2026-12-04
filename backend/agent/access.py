@@ -17,7 +17,7 @@ class TooManyAttempts(Exception):
 
 
 def client_ip(headers, fallback: str = "unknown") -> str:
-    # HF Spaces sits behind a proxy; the first X-Forwarded-For hop is the visitor
+    # Behind a reverse proxy (the retired HF Space had one) the first X-Forwarded-For hop is the visitor
     fwd = headers.get("x-forwarded-for", "")
     return fwd.split(",")[0].strip() or fallback
 

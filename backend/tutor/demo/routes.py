@@ -1,7 +1,7 @@
 """Demo-mode HTTP pieces: the visitor sign-in (`POST /api/demo/redeem`), `GET /api/demo/status`, the per-visitor
 lockout and its key. The guard itself is the demo branch of the mode middleware in `backend.tutor.api`.
 
-The lockout is separate from `backend.agent.access` (frozen, shared with the HF Space) but uses the same numbers:
+The lockout is separate from `backend.agent.access` (the legacy chat app's, left frozen) but uses the same numbers:
 `config.PASSCODE_MAX_FAILURES` (5) failures per `access.WINDOW_S` (15 minutes) per key."""
 from __future__ import annotations
 

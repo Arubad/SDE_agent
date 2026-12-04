@@ -292,8 +292,3 @@ person:
   also count as correct there); `service.approve` reads resources with an unordered SELECT, pinned in the eval
   harness only.
 
-## Open items
-
-- **The Space deploy would upload the red-team tooling.** `deploy_to_hf.py` is left untouched (owner constraint), and
-  its `IGNORE_PATTERNS` do not cover `evals/`. Before the next Space deploy the owner must add `"evals/**"` to
-  `IGNORE_PATTERNS`, or delete `evals/redteam/node_modules/` and `evals/redteam/.promptfoo/` first.
